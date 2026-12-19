@@ -80,24 +80,24 @@ describe('splitFullName', () => {
   const MR: NamePartType[] = ['given', 'father-name', 'surname'];
 
   it('collapses extra whitespace', () => {
-    expect(splitFullName('Parnil   Sachin Deshpande', MR)).toEqual([
-      { type: 'given', value: 'Parnil' },
-      { type: 'father-name', value: 'Sachin' },
-      { type: 'surname', value: 'Deshpande' },
+    expect(splitFullName('Vinod   Raghunath Gokhale', MR)).toEqual([
+      { type: 'given', value: 'Vinod' },
+      { type: 'father-name', value: 'Raghunath' },
+      { type: 'surname', value: 'Gokhale' },
     ]);
-    expect(splitFullName('  Parnil \t Sachin\n Deshpande  ', MR)).toHaveLength(3);
+    expect(splitFullName('  Vinod \t Raghunath\n Gokhale  ', MR)).toHaveLength(3);
   });
 
   it('empty and single-token input', () => {
     expect(splitFullName('   ', MR)).toEqual([]);
-    expect(splitFullName('Parnil', MR)).toEqual([{ type: 'given', value: 'Parnil' }]);
-    expect(splitFullName('Deshpande', ['surname', 'given'])).toEqual([{ type: 'given', value: 'Deshpande' }]);
+    expect(splitFullName('Vinod', MR)).toEqual([{ type: 'given', value: 'Vinod' }]);
+    expect(splitFullName('Gokhale', ['surname', 'given'])).toEqual([{ type: 'given', value: 'Gokhale' }]);
   });
 
   it('fewer tokens: first, then surname last, middle slots in order', () => {
-    expect(splitFullName('Parnil Deshpande', MR)).toEqual([
-      { type: 'given', value: 'Parnil' },
-      { type: 'surname', value: 'Deshpande' },
+    expect(splitFullName('Vinod Gokhale', MR)).toEqual([
+      { type: 'given', value: 'Vinod' },
+      { type: 'surname', value: 'Gokhale' },
     ]);
     expect(splitFullName('Asha Vinayak Joshi', ['given', 'father-name', 'husband-name', 'surname'])).toEqual([
       { type: 'given', value: 'Asha' },
@@ -114,10 +114,10 @@ describe('splitFullName', () => {
   });
 
   it('more tokens: extras join the middle slot', () => {
-    expect(splitFullName('Parnil Sachin Ramesh Deshpande', MR)).toEqual([
-      { type: 'given', value: 'Parnil' },
-      { type: 'father-name', value: 'Sachin Ramesh' },
-      { type: 'surname', value: 'Deshpande' },
+    expect(splitFullName('Vinod Raghunath Ramesh Gokhale', MR)).toEqual([
+      { type: 'given', value: 'Vinod' },
+      { type: 'father-name', value: 'Raghunath Ramesh' },
+      { type: 'surname', value: 'Gokhale' },
     ]);
   });
 

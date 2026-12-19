@@ -1,0 +1,29 @@
+{
+  "name": "@ft/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@ft/core": "workspace:*",
+    "@ft/dates": "workspace:*",
+    "@ft/names": "workspace:*",
+    "@ft/kinship": "workspace:*",
+    "@ft/packs": "workspace:*",
+    "@ft/pack-india": "workspace:*",
+    "@ft/api-contract": "workspace:*",
+    "@ft/sync": "workspace:*",
+    "hono": "^4.13.27",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.176.0",
+    "@cloudflare/vitest-plugin": "^1.13.0"
+  }
+}

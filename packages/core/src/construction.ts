@@ -41,7 +41,7 @@ export function clonePrivacy(p: PrivacyDefaults): PrivacyDefaults {
 
 /** A random UUID (v4) from the platform's Web Crypto. */
 export function newId(): string {
-  return globalThis.crypto.randomUUID();
+  return crypto.randomUUID();
 }
 
 /** A new, empty tree whose only member is the owner. */

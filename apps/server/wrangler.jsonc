@@ -1,0 +1,26 @@
+// Cloudflare Worker for the family-tree service: API, tree Durable Objects, media.
+// Secrets (set with `wrangler secret put`): SESSION_SECRET.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "family-tree",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "TREE", "class_name": "TreeDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TreeDO"] }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "family-tree-accounts",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media" }],
+  "vars": {
+    "APP_ORIGIN": "http://localhost:5173",
+    "EMAIL_MODE": "log"
+  }
+}

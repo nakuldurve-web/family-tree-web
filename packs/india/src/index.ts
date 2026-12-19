@@ -1,4 +1,12 @@
 /* PUBLIC API CONTRACT — the India culture pack (variants: mr, hi, en-IN). */
-import type { CulturePack } from '@ft/packs';
-export const indiaPack: CulturePack = undefined as unknown as CulturePack; // replaced by implementation (validated JSON)
-export function registerIndiaPack(): CulturePack { throw new Error('@ft/pack-india: not implemented'); }
+export { indiaPack, registerIndiaPack, INDIA_PACK_ID, INDIA_VARIANTS, type IndiaVariantId } from './pack';
+export {
+  examplePath,
+  noteConfidence,
+  reviewRows,
+  reviewTableMarkdown,
+  REVIEW_NOTE_PREFIX,
+  type Confidence,
+  type ReviewCell,
+  type ReviewRow,
+} from './review';

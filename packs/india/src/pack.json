@@ -1,0 +1,375 @@
+{
+  "id": "india",
+  "version": "1.0.0",
+  "name": { "en": "India", "mr-IN": "भारत", "hi-IN": "भारत" },
+  "description": {
+    "en": "Kinship terms, family fields, naming patterns, tithi calendars and reminders for Indian families, in Marathi, Hindi and Indian English.",
+    "mr-IN": "मराठी, हिंदी आणि भारतीय इंग्रजीमध्ये नात्यांची नावे, कौटुंबिक माहिती, नावांची पद्धत, तिथी आणि स्मरणपत्रे.",
+    "hi-IN": "मराठी, हिंदी और भारतीय अंग्रेज़ी में रिश्तों के नाम, पारिवारिक जानकारी, नामों की पद्धति, तिथि और रिमाइंडर।"
+  },
+  "variants": [
+    {
+      "id": "mr",
+      "label": { "en": "Marathi", "mr-IN": "मराठी", "hi-IN": "मराठी" },
+      "locale": "mr-IN",
+      "calendar": "hindu-amanta",
+      "script": "Deva",
+      "direction": "ltr",
+      "names": {
+        "display": {
+          "full": ["given", "father-name", "husband-name", "surname"],
+          "short": ["given"],
+          "formal": ["honorific", "given", "father-name", "husband-name", "surname"],
+          "sort": ["surname", "given", "father-name", "husband-name"],
+          "initials": ["given", "father-name", "husband-name", "surname"]
+        },
+        "computed": [
+          { "part": "father-name", "from": "birth-father", "sourcePart": "given", "when": "always", "sex": "male" },
+          { "part": "father-name", "from": "birth-father", "sourcePart": "given", "when": "unmarried" },
+          { "part": "husband-name", "from": "current-husband", "sourcePart": "given", "when": "married", "sex": "female" }
+        ],
+        "preferKind": ["married", "birth"],
+        "scripts": ["Deva", "Latn"]
+      }
+    },
+    {
+      "id": "hi",
+      "label": { "en": "Hindi", "mr-IN": "हिंदी", "hi-IN": "हिन्दी" },
+      "locale": "hi-IN",
+      "calendar": "hindu-purnimanta",
+      "script": "Deva",
+      "direction": "ltr"
+    },
+    {
+      "id": "en-IN",
+      "label": { "en": "Indian English", "mr-IN": "भारतीय इंग्रजी", "hi-IN": "भारतीय अंग्रेज़ी" },
+      "locale": "en-IN",
+      "calendar": "hindu-amanta",
+      "script": "Latn",
+      "direction": "ltr"
+    }
+  ],
+  "defaultVariant": "mr",
+  "kinship": {
+    "rules": [
+      { "pattern": "F", "terms": { "mr": "बाबा", "hi": "पिताजी", "en-IN": "father" }, "note": "Address words vary by family (mr: वडील is the formal word, also पप्पा, अण्णा; hi: पापा, बाबूजी); families can override." },
+      { "pattern": "M", "terms": { "mr": "आई", "hi": "माँ", "en-IN": "mother" } },
+
+      { "pattern": "F.F", "terms": { "hi": "दादा", "en-IN": "paternal grandfather" } },
+      { "pattern": "F.M", "terms": { "hi": "दादी", "en-IN": "paternal grandmother" } },
+      { "pattern": "M.F", "terms": { "hi": "नाना", "en-IN": "maternal grandfather" } },
+      { "pattern": "M.M", "terms": { "hi": "नानी", "en-IN": "maternal grandmother" } },
+      { "pattern": "Par.F", "terms": { "mr": "आजोबा", "en-IN": "grandfather" } },
+      { "pattern": "Par.M", "terms": { "mr": "आजी", "en-IN": "grandmother" } },
+
+      { "pattern": "F.F.F", "terms": { "hi": "परदादा", "en-IN": "paternal great-grandfather" } },
+      { "pattern": "F.F.M", "terms": { "hi": "परदादी", "en-IN": "paternal great-grandmother" } },
+      { "pattern": "F.M.F", "terms": { "hi": "परदादा", "en-IN": "paternal great-grandfather" }, "note": "needs native-speaker review (hi: medium): the father's mother's father; some families say परनाना (the father's नाना)." },
+      { "pattern": "F.M.M", "terms": { "hi": "परदादी", "en-IN": "paternal great-grandmother" }, "note": "needs native-speaker review (hi: medium): the father's mother's mother; some families say परनानी (the father's नानी)." },
+      { "pattern": "M.F.F", "terms": { "hi": "परनाना", "en-IN": "maternal great-grandfather" } },
+      { "pattern": "M.F.M", "terms": { "hi": "परनानी", "en-IN": "maternal great-grandmother" } },
+      { "pattern": "M.M.F", "terms": { "hi": "परनाना", "en-IN": "maternal great-grandfather" }, "note": "needs native-speaker review (hi: medium): the mother's mother's father." },
+      { "pattern": "M.M.M", "terms": { "hi": "परनानी", "en-IN": "maternal great-grandmother" }, "note": "needs native-speaker review (hi: medium): the mother's mother's mother." },
+      { "pattern": "Par.Par.F", "terms": { "mr": "पणजोबा", "en-IN": "great-grandfather" } },
+      { "pattern": "Par.Par.M", "terms": { "mr": "पणजी", "en-IN": "great-grandmother" } },
+
+      { "pattern": "F.F.B", "terms": { "hi": "दादा", "mr": "आजोबा", "en-IN": "grand-uncle (grandfather's brother)" }, "note": "needs native-speaker review (hi: medium; mr: medium; en-IN: medium): a grandfather's brother is usually called by the grandfather word, often qualified (बड़े/छोटे दादा, मोठे/धाकटे आजोबा)." },
+      { "pattern": "F.F.B.W", "terms": { "hi": "दादी", "mr": "आजी", "en-IN": "grand-aunt (grandfather's brother's wife)" }, "note": "needs native-speaker review (hi: medium; mr: medium; en-IN: medium): usually called by the grandmother word, often qualified." },
+      { "pattern": "M.F.B", "terms": { "hi": "नाना", "mr": "आजोबा", "en-IN": "grand-uncle (grandfather's brother)" }, "note": "needs native-speaker review (hi: medium; mr: medium; en-IN: medium): a maternal grandfather's brother is usually called by the grandfather word." },
+      { "pattern": "M.F.B.W", "terms": { "hi": "नानी", "mr": "आजी", "en-IN": "grand-aunt (grandfather's brother's wife)" }, "note": "needs native-speaker review (hi: medium; mr: medium; en-IN: medium): usually called by the grandmother word." },
+
+      { "pattern": "F.eB", "terms": { "hi": "ताऊ", "en-IN": "uncle (father's elder brother)" } },
+      { "pattern": "F.yB", "terms": { "hi": "चाचा", "en-IN": "uncle (father's younger brother)" } },
+      { "pattern": "F.B", "terms": { "hi": "ताऊ/चाचा", "mr": "काका", "en-IN": "uncle (father's brother)" }, "note": "Used when the uncle's age relative to the father is unknown: hi shows both words until birth order is entered. mr uses काका for all of the father's brothers (families may qualify: मोठे काका, धाकटे काका)." },
+      { "pattern": "F.eB.W", "terms": { "hi": "ताई", "en-IN": "aunt (father's elder brother's wife)" } },
+      { "pattern": "F.yB.W", "terms": { "hi": "चाची", "en-IN": "aunt (father's younger brother's wife)" } },
+      { "pattern": "F.B.W", "terms": { "hi": "ताई/चाची", "mr": "काकू", "en-IN": "aunt (father's brother's wife)" }, "note": "Used when the uncle's age relative to the father is unknown: hi shows both words until birth order is entered. mr uses काकू for the wife of any of the father's brothers." },
+      { "pattern": "F.Z", "terms": { "hi": "बुआ", "mr": "आत्या", "en-IN": "aunt (father's sister)" } },
+      { "pattern": "F.Z.H", "terms": { "hi": "फूफा", "mr": "मामा", "en-IN": "uncle (father's sister's husband)" }, "note": "needs native-speaker review (mr: low): many Marathi families call the father's sister's husband मामा; आतोबा is also used." },
+      { "pattern": "M.B", "terms": { "hi": "मामा", "mr": "मामा", "en-IN": "uncle (mother's brother)" } },
+      { "pattern": "M.B.W", "terms": { "hi": "मामी", "mr": "मामी", "en-IN": "aunt (mother's brother's wife)" } },
+      { "pattern": "M.Z", "terms": { "hi": "मौसी", "mr": "मावशी", "en-IN": "aunt (mother's sister)" } },
+      { "pattern": "M.Z.H", "terms": { "hi": "मौसा", "mr": "काका", "en-IN": "uncle (mother's sister's husband)" }, "note": "needs native-speaker review (mr: low): काका is a common address for the mother's sister's husband; मावसा and मावसोबा are also used." },
+
+      { "pattern": "eB", "terms": { "hi": "भैया", "mr": "दादा", "en-IN": "elder brother" } },
+      { "pattern": "yB", "terms": { "hi": "छोटा भाई", "mr": "धाकटा भाऊ", "en-IN": "younger brother" } },
+      { "pattern": "B", "terms": { "hi": "भाई", "mr": "भाऊ", "en-IN": "brother" } },
+      { "pattern": "eZ", "terms": { "hi": "दीदी", "mr": "ताई", "en-IN": "elder sister" } },
+      { "pattern": "yZ", "terms": { "hi": "छोटी बहन", "mr": "धाकटी बहीण", "en-IN": "younger sister" } },
+      { "pattern": "Z", "terms": { "hi": "बहन", "mr": "बहीण", "en-IN": "sister" } },
+      { "pattern": "Sb", "terms": { "mr": "भावंड", "en-IN": "sibling" } },
+
+      { "pattern": "eB.W", "terms": { "hi": "भाभी", "mr": "वहिनी" } },
+      { "pattern": "yB.W", "when": { "viewerSex": "male" }, "terms": { "hi": "बहू" }, "note": "needs native-speaker review (hi: low): an elder brother traditionally treats his younger brother's wife as a बहू; regional words include भयहू and भावज, and many families use her name." },
+      { "pattern": "B.W", "terms": { "hi": "भाभी", "mr": "भावजय", "en-IN": "sister-in-law (brother's wife)" }, "note": "needs native-speaker review (hi: medium; mr: medium): भाभी is certain for an elder brother's wife and usual from sisters for any brother's wife; भावजय is the general Marathi word, वहिनी the usual address." },
+      { "pattern": "eZ.H", "terms": { "hi": "जीजा" } },
+      { "pattern": "yZ.H", "terms": { "hi": "बहनोई" }, "note": "needs native-speaker review (hi: medium): जीजा is mainly for an elder sister's husband; बहनोई is the general word." },
+      { "pattern": "Z.H", "when": { "viewerSex": "male" }, "terms": { "mr": "मेहुणा" }, "note": "needs native-speaker review (mr: medium): मेहुणा is reciprocal between a man and his wife's brother; दाजी is a common address in some regions." },
+      { "pattern": "Z.H", "when": { "viewerSex": "female" }, "terms": { "mr": "भाऊजी" }, "note": "needs native-speaker review (mr: low): a woman's sister's husband; दाजी and जिजाजी are also used." },
+      { "pattern": "Z.H", "terms": { "hi": "जीजा", "en-IN": "brother-in-law (sister's husband)" }, "note": "needs native-speaker review (hi: medium): used when the sister's age is unknown." },
+
+      { "pattern": "H", "terms": { "hi": "पति", "mr": "पती", "en-IN": "husband" } },
+      { "pattern": "W", "terms": { "hi": "पत्नी", "mr": "पत्नी", "en-IN": "wife" } },
+      { "pattern": "Sp", "terms": { "hi": "जीवनसाथी", "mr": "जोडीदार", "en-IN": "spouse" }, "note": "needs native-speaker review (hi: medium; mr: medium): neutral words for a spouse whose sex is not recorded." },
+
+      { "pattern": "Spo.F", "terms": { "hi": "ससुर", "mr": "सासरे", "en-IN": "father-in-law" } },
+      { "pattern": "Spo.M", "terms": { "hi": "सास", "mr": "सासू", "en-IN": "mother-in-law" } },
+
+      { "pattern": "W.B", "when": { "viewerSex": "male" }, "terms": { "hi": "साला", "mr": "मेहुणा" }, "note": "साला is the kinship word but is also a common insult; many families say साले साहब or use the name." },
+      { "pattern": "W.Z", "when": { "viewerSex": "male" }, "terms": { "hi": "साली", "mr": "मेव्हणी" }, "note": "मेहुणी is an equally common Marathi spelling." },
+      { "pattern": "H.eB", "when": { "viewerSex": "female" }, "terms": { "hi": "जेठ" } },
+      { "pattern": "H.yB", "when": { "viewerSex": "female" }, "terms": { "hi": "देवर", "mr": "दीर" } },
+      { "pattern": "H.B", "when": { "viewerSex": "female" }, "terms": { "hi": "जेठ/देवर", "mr": "दीर" }, "note": "needs native-speaker review (mr: medium): दीर is certain for the husband's younger brother; for an elder brother families also say मोठे दीर or भाऊजी. hi shows both words until birth order is entered." },
+      { "pattern": "H.Z", "when": { "viewerSex": "female" }, "terms": { "hi": "ननद", "mr": "नणंद" } },
+      { "pattern": "Spo.B", "terms": { "en-IN": "brother-in-law" } },
+      { "pattern": "Spo.Z", "terms": { "en-IN": "sister-in-law" } },
+
+      { "pattern": "W.Z.H", "when": { "viewerSex": "male" }, "terms": { "hi": "साढ़ू", "mr": "साडू" } },
+      { "pattern": "W.B.W", "when": { "viewerSex": "male" }, "terms": { "hi": "सलहज" }, "note": "needs native-speaker review (hi: medium): the wife's brother's wife." },
+      { "pattern": "H.eB.W", "when": { "viewerSex": "female" }, "terms": { "hi": "जेठानी" } },
+      { "pattern": "H.yB.W", "when": { "viewerSex": "female" }, "terms": { "hi": "देवरानी" } },
+      { "pattern": "H.B.W", "when": { "viewerSex": "female" }, "terms": { "hi": "जेठानी/देवरानी", "mr": "जाऊ" }, "note": "mr uses जाऊ for the wife of an elder or younger brother of the husband; hi shows both words until birth order is entered." },
+      { "pattern": "H.Z.H", "when": { "viewerSex": "female" }, "terms": { "hi": "ननदोई" }, "note": "needs native-speaker review (hi: medium): the husband's sister's husband." },
+      { "pattern": "W.Z.H", "when": { "viewerSex": "male" }, "terms": { "en-IN": "co-brother" } },
+      { "pattern": "H.B.W", "when": { "viewerSex": "female" }, "terms": { "en-IN": "co-sister" } },
+      { "pattern": "Spo.B.W", "terms": { "en-IN": "sister-in-law" } },
+      { "pattern": "Spo.Z.H", "terms": { "en-IN": "brother-in-law" } },
+
+      { "pattern": "S", "terms": { "hi": "बेटा", "mr": "मुलगा", "en-IN": "son" } },
+      { "pattern": "D", "terms": { "hi": "बेटी", "mr": "मुलगी", "en-IN": "daughter" } },
+      { "pattern": "C", "terms": { "hi": "संतान", "mr": "अपत्य", "en-IN": "child" } },
+      { "pattern": "S.W", "terms": { "hi": "बहू", "mr": "सून", "en-IN": "daughter-in-law" } },
+      { "pattern": "D.H", "terms": { "hi": "दामाद", "mr": "जावई", "en-IN": "son-in-law" } },
+      { "pattern": "Ch.Spo.F", "terms": { "hi": "समधी", "mr": "व्याही", "en-IN": "child's father-in-law" }, "note": "needs native-speaker review (en-IN: medium): Indian English often borrows samdhi / vyahi." },
+      { "pattern": "Ch.Spo.M", "terms": { "hi": "समधन", "mr": "व्याहीण", "en-IN": "child's mother-in-law" }, "note": "needs native-speaker review (en-IN: medium): Indian English often borrows samdhan / vyahin." },
+      { "pattern": "Spo.S", "terms": { "hi": "सौतेला बेटा", "mr": "सावत्र मुलगा", "en-IN": "stepson" } },
+      { "pattern": "Spo.D", "terms": { "hi": "सौतेली बेटी", "mr": "सावत्र मुलगी", "en-IN": "stepdaughter" } },
+
+      { "pattern": "S.S", "terms": { "hi": "पोता" } },
+      { "pattern": "S.D", "terms": { "hi": "पोती" } },
+      { "pattern": "D.S", "terms": { "hi": "नाती" } },
+      { "pattern": "D.D", "terms": { "hi": "नातिन" } },
+      { "pattern": "Ch.S", "terms": { "mr": "नातू", "en-IN": "grandson" } },
+      { "pattern": "Ch.D", "terms": { "mr": "नात", "en-IN": "granddaughter" } },
+      { "pattern": "Ch.C", "terms": { "mr": "नातवंड", "en-IN": "grandchild" } },
+      { "pattern": "S.S.S", "terms": { "hi": "परपोता" } },
+      { "pattern": "S.S.D", "terms": { "hi": "परपोती" } },
+      { "pattern": "Ch.Ch.S", "terms": { "mr": "पणतू", "en-IN": "great-grandson" } },
+      { "pattern": "Ch.Ch.D", "terms": { "mr": "पणती", "en-IN": "great-granddaughter" } },
+
+      { "pattern": "B.S", "when": { "viewerSex": "female" }, "terms": { "mr": "भाचा" }, "note": "needs native-speaker review (mr: medium): in Marathi a woman's brother's son is her भाचा (आत्या and भाचा); a man's is his पुतण्या (काका and पुतण्या)." },
+      { "pattern": "B.D", "when": { "viewerSex": "female" }, "terms": { "mr": "भाची" }, "note": "needs native-speaker review (mr: medium): in Marathi a woman's brother's daughter is her भाची; a man's is his पुतणी." },
+      { "pattern": "B.S", "when": { "viewerSex": "male" }, "terms": { "mr": "पुतण्या" } },
+      { "pattern": "B.D", "when": { "viewerSex": "male" }, "terms": { "mr": "पुतणी" } },
+      { "pattern": "B.S", "terms": { "hi": "भतीजा", "en-IN": "nephew (brother's son)" } },
+      { "pattern": "B.D", "terms": { "hi": "भतीजी", "en-IN": "niece (brother's daughter)" } },
+      { "pattern": "Z.S", "terms": { "hi": "भांजा", "mr": "भाचा", "en-IN": "nephew (sister's son)" } },
+      { "pattern": "Z.D", "terms": { "hi": "भांजी", "mr": "भाची", "en-IN": "niece (sister's daughter)" } },
+      { "pattern": "H.B.S", "when": { "viewerSex": "female" }, "terms": { "hi": "भतीजा", "mr": "पुतण्या" } },
+      { "pattern": "H.B.D", "when": { "viewerSex": "female" }, "terms": { "hi": "भतीजी", "mr": "पुतणी" } },
+      { "pattern": "H.Z.S", "when": { "viewerSex": "female" }, "terms": { "hi": "भांजा", "mr": "भाचा" } },
+      { "pattern": "H.Z.D", "when": { "viewerSex": "female" }, "terms": { "hi": "भांजी", "mr": "भाची" } },
+      { "pattern": "W.Z.S", "when": { "viewerSex": "male" }, "terms": { "hi": "भांजा", "mr": "भाचा" }, "note": "needs native-speaker review (hi: medium; mr: low): a husband usually uses his wife's word for her sister's son." },
+      { "pattern": "W.Z.D", "when": { "viewerSex": "male" }, "terms": { "hi": "भांजी", "mr": "भाची" }, "note": "needs native-speaker review (hi: medium; mr: low): a husband usually uses his wife's word for her sister's daughter." },
+      { "pattern": "W.B.S", "when": { "viewerSex": "male" }, "terms": { "hi": "भतीजा", "mr": "भाचा" }, "note": "needs native-speaker review (hi: medium; mr: low): a husband usually uses his wife's word for her brother's son." },
+      { "pattern": "W.B.D", "when": { "viewerSex": "male" }, "terms": { "hi": "भतीजी", "mr": "भाची" }, "note": "needs native-speaker review (hi: medium; mr: low): a husband usually uses his wife's word for her brother's daughter." },
+      { "pattern": "Spo.Sib.S", "terms": { "en-IN": "nephew" } },
+      { "pattern": "Spo.Sib.D", "terms": { "en-IN": "niece" } },
+      { "pattern": "Sib.S", "terms": { "en-IN": "nephew" } },
+      { "pattern": "Sib.D", "terms": { "en-IN": "niece" } },
+
+      { "pattern": "F.B.S", "terms": { "hi": "चचेरा भाई", "mr": "चुलत भाऊ" } },
+      { "pattern": "F.B.D", "terms": { "hi": "चचेरी बहन", "mr": "चुलत बहीण" } },
+      { "pattern": "F.Z.S", "terms": { "hi": "फुफेरा भाई", "mr": "आतेभाऊ" }, "note": "आत्येभाऊ is an equally common Marathi spelling." },
+      { "pattern": "F.Z.D", "terms": { "hi": "फुफेरी बहन", "mr": "आतेबहीण" }, "note": "आत्येबहीण is an equally common Marathi spelling." },
+      { "pattern": "M.B.S", "terms": { "hi": "ममेरा भाई", "mr": "मामेभाऊ" } },
+      { "pattern": "M.B.D", "terms": { "hi": "ममेरी बहन", "mr": "मामेबहीण" } },
+      { "pattern": "M.Z.S", "terms": { "hi": "मौसेरा भाई", "mr": "मावसभाऊ" } },
+      { "pattern": "M.Z.D", "terms": { "hi": "मौसेरी बहन", "mr": "मावसबहीण" } },
+      { "pattern": "Par.Sib.S", "terms": { "en-IN": "cousin brother" } },
+      { "pattern": "Par.Sib.D", "terms": { "en-IN": "cousin sister" } },
+      { "pattern": "Par.Sib.C", "terms": { "en-IN": "cousin" } },
+      { "pattern": "Par.Sib.S.W", "terms": { "hi": "भाभी", "mr": "वहिनी", "en-IN": "sister-in-law (cousin brother's wife)" }, "note": "needs native-speaker review (hi: medium; mr: medium): a cousin brother's wife is usually addressed like an elder brother's wife." },
+      { "pattern": "Par.Sib.D.H", "terms": { "hi": "जीजा", "en-IN": "brother-in-law (cousin sister's husband)" }, "note": "needs native-speaker review (hi: medium): a cousin sister's husband is usually addressed like a sister's husband." },
+
+      { "pattern": "F.W", "terms": { "hi": "सौतेली माँ", "mr": "सावत्र आई", "en-IN": "stepmother" } },
+      { "pattern": "M.H", "terms": { "hi": "सौतेले पिता", "mr": "सावत्र वडील", "en-IN": "stepfather" } },
+      { "pattern": "Par.Spo.S", "terms": { "hi": "सौतेला भाई", "mr": "सावत्र भाऊ", "en-IN": "stepbrother" } },
+      { "pattern": "Par.Spo.D", "terms": { "hi": "सौतेली बहन", "mr": "सावत्र बहीण", "en-IN": "stepsister" } }
+    ],
+    "fallback": {
+      "words": {
+        "mr": {
+          "F": "वडील", "M": "आई", "P": "पालक",
+          "S": "मुलगा", "D": "मुलगी", "C": "अपत्य",
+          "B": "भाऊ", "Z": "बहीण", "Sb": "भावंड",
+          "H": "पती", "W": "पत्नी", "Sp": "जोडीदार",
+          "eB": "मोठे भाऊ", "yB": "धाकटे भाऊ", "eZ": "मोठी बहीण", "yZ": "धाकटी बहीण",
+          "eSb": "मोठे भावंड", "ySb": "धाकटे भावंड"
+        },
+        "hi": {
+          "F": "पिता", "M": "माँ", "P": "माता/पिता",
+          "S": "बेटे", "D": "बेटी", "C": "संतान",
+          "B": "भाई", "Z": "बहन", "Sb": "भाई/बहन",
+          "H": "पति", "W": "पत्नी", "Sp": "जीवनसाथी",
+          "eB": "बड़े भाई", "yB": "छोटे भाई", "eZ": "बड़ी बहन", "yZ": "छोटी बहन",
+          "eSb": "बड़े भाई/बहन", "ySb": "छोटे भाई/बहन"
+        },
+        "en-IN": {
+          "F": "father", "M": "mother", "P": "parent",
+          "S": "son", "D": "daughter", "C": "child",
+          "B": "brother", "Z": "sister", "Sb": "sibling",
+          "H": "husband", "W": "wife", "Sp": "spouse",
+          "eB": "elder brother", "yB": "younger brother", "eZ": "elder sister", "yZ": "younger sister",
+          "eSb": "elder sibling", "ySb": "younger sibling"
+        }
+      },
+      "possessive": {
+        "mr": "{owner} यांचे {thing}",
+        "hi": "{owner} के {thing}",
+        "en-IN": "{owner}'s {thing}"
+      },
+      "self": { "mr": "तुम्ही", "hi": "आप", "en-IN": "you" }
+    }
+  },
+  "names": {
+    "display": {
+      "full": ["honorific", "given", "middle", "surname"],
+      "short": ["given"],
+      "formal": ["honorific", "given", "surname"],
+      "sort": ["surname", "given", "middle"],
+      "initials": ["given", "middle", "surname"]
+    },
+    "preferKind": ["married", "birth"],
+    "scripts": ["Deva", "Latn"]
+  },
+  "fields": [
+    {
+      "key": "gotra",
+      "label": { "en": "Gotra", "mr-IN": "गोत्र", "hi-IN": "गोत्र" },
+      "help": {
+        "en": "Clan lineage passed down the father's line. Women keep their birth gotra by default. Special-category data: shown only with consent.",
+        "mr-IN": "वडिलांच्या वंशानुसार चालत आलेले गोत्र.",
+        "hi-IN": "पिता के वंश से चला आ रहा गोत्र।"
+      },
+      "type": "text",
+      "sensitivity": "special",
+      "group": "special",
+      "inherit": "patrilineal",
+      "keepOnMarriage": true,
+      "disabledIn": ["EEA", "GB", "SA"]
+    },
+    {
+      "key": "kuldevi",
+      "label": { "en": "Kuldevi", "mr-IN": "कुलदेवी", "hi-IN": "कुलदेवी" },
+      "help": {
+        "en": "The family goddess, followed down the father's line; a married woman usually follows her husband's family. Special-category data: shown only with consent.",
+        "mr-IN": "कुटुंबाची कुलदेवी.",
+        "hi-IN": "परिवार की कुलदेवी।"
+      },
+      "type": "text",
+      "sensitivity": "special",
+      "group": "special",
+      "inherit": "patrilineal",
+      "keepOnMarriage": false
+    },
+    {
+      "key": "kuldevata",
+      "label": { "en": "Kuldevata", "mr-IN": "कुलदैवत", "hi-IN": "कुलदेवता" },
+      "help": {
+        "en": "The family deity, followed down the father's line; a married woman usually follows her husband's family. Special-category data: shown only with consent.",
+        "mr-IN": "कुटुंबाचे कुलदैवत.",
+        "hi-IN": "परिवार के कुलदेवता।"
+      },
+      "type": "text",
+      "sensitivity": "special",
+      "group": "special",
+      "inherit": "patrilineal",
+      "keepOnMarriage": false
+    },
+    {
+      "key": "native-place",
+      "label": { "en": "Native place (gaon)", "mr-IN": "मूळ गाव", "hi-IN": "पैतृक गाँव" },
+      "help": {
+        "en": "The family's ancestral village or town, passed down the father's line.",
+        "mr-IN": "कुटुंबाचे मूळ गाव.",
+        "hi-IN": "परिवार का पैतृक गाँव या शहर।"
+      },
+      "type": "place",
+      "sensitivity": "normal",
+      "group": "attributes",
+      "inherit": "patrilineal",
+      "keepOnMarriage": true
+    }
+  ],
+  "calendars": ["gregorian", "hindu-amanta", "hindu-purnimanta"],
+  "reminders": [
+    {
+      "id": "birthday-gregorian",
+      "label": { "en": "Birthday", "mr-IN": "वाढदिवस", "hi-IN": "जन्मदिन" },
+      "source": { "kind": "event", "eventType": "birth", "observeBy": "gregorian" },
+      "defaultOn": true,
+      "leadDays": [1, 0]
+    },
+    {
+      "id": "birthday-tithi",
+      "label": { "en": "Birthday by tithi", "mr-IN": "तिथीनुसार वाढदिवस", "hi-IN": "तिथि के अनुसार जन्मदिन" },
+      "source": { "kind": "event", "eventType": "birth", "observeBy": "hindu" },
+      "tithiObservance": "sunrise",
+      "defaultOn": false,
+      "leadDays": [1, 0]
+    },
+    {
+      "id": "shraddha",
+      "label": { "en": "Shraddha (death anniversary by tithi)", "mr-IN": "श्राद्ध", "hi-IN": "श्राद्ध" },
+      "source": { "kind": "event", "eventType": "death", "observeBy": "hindu" },
+      "tithiObservance": "aparahna",
+      "defaultOn": true,
+      "leadDays": [7, 1]
+    },
+    {
+      "id": "death-anniversary-gregorian",
+      "label": { "en": "Death anniversary", "mr-IN": "पुण्यतिथी", "hi-IN": "पुण्यतिथि" },
+      "source": { "kind": "event", "eventType": "death", "observeBy": "gregorian" },
+      "defaultOn": false,
+      "leadDays": [1, 0]
+    },
+    {
+      "id": "wedding-anniversary",
+      "label": { "en": "Wedding anniversary", "mr-IN": "लग्नाचा वाढदिवस", "hi-IN": "शादी की सालगिरह" },
+      "source": { "kind": "event", "eventType": "marriage", "observeBy": "gregorian" },
+      "defaultOn": true,
+      "leadDays": [1, 0]
+    },
+    {
+      "id": "pitru-paksha",
+      "label": { "en": "Pitru Paksha begins", "mr-IN": "पितृपक्ष प्रारंभ", "hi-IN": "पितृ पक्ष आरंभ" },
+      "source": { "kind": "fixed", "observance": "pitru-paksha-start" },
+      "defaultOn": true,
+      "leadDays": [7, 1]
+    },
+    {
+      "id": "sarva-pitri-amavasya",
+      "label": { "en": "Sarva Pitri Amavasya", "mr-IN": "सर्वपित्री अमावस्या", "hi-IN": "सर्व पितृ अमावस्या" },
+      "source": { "kind": "fixed", "observance": "sarva-pitri-amavasya" },
+      "defaultOn": true,
+      "leadDays": [3, 0]
+    }
+  ],
+  "privacyDefaults": {
+    "livingAdult": { "contact": "admins", "special": "self" },
+    "minor": {
+      "names": "members",
+      "relationships": "members",
+      "dates": "admins",
+      "places": "admins",
+      "contact": "admins",
+      "attributes": "admins",
+      "special": "self",
+      "media": "admins",
+      "notes": "admins"
+    }
+  },
+  "linkKinds": ["birth", "adoptive", "step", "foster", "dattak"],
+  "tieKinds": ["sworn", "guardian", "godparent", "other"]
+}

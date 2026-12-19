@@ -1,0 +1,13 @@
+{
+  "name": "@ft/tree-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": { "@ft/core": "workspace:*", "@ft/api-contract": "workspace:*" }
+}

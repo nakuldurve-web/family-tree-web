@@ -135,19 +135,19 @@ describe('resolveName: Marathi computed middle names', () => {
       ],
     };
     const s = tree({
-      persons: [person('sachin', 'male'), person('parnil', 'male'), person('wife', 'female')],
+      persons: [person('raghunath', 'male'), person('vinod', 'male'), person('wife', 'female')],
       names: [
-        name('n1', 'sachin', parts({ given: 'Sachin', surname: 'Deshpande' })),
-        name('n2', 'parnil', parts({ given: 'Parnil', surname: 'Deshpande' })),
-        name('n3', 'wife', parts({ given: 'Meera', surname: 'Deshpande' })),
+        name('n1', 'raghunath', parts({ given: 'Raghunath', surname: 'Gokhale' })),
+        name('n2', 'vinod', parts({ given: 'Vinod', surname: 'Gokhale' })),
+        name('n3', 'wife', parts({ given: 'Meera', surname: 'Gokhale' })),
       ],
-      links: [link('l', 'parnil', 'sachin')],
-      unions: [union('u', 'parnil', 'wife')],
+      links: [link('l', 'vinod', 'raghunath')],
+      unions: [union('u', 'vinod', 'wife')],
     });
-    expect(resolveName(s, 'parnil', rules).text).toBe('Parnil Sachin Deshpande');
-    expect(resolveName(s, 'wife', rules).text).toBe('Meera Parnil Deshpande');
+    expect(resolveName(s, 'vinod', rules).text).toBe('Vinod Raghunath Gokhale');
+    expect(resolveName(s, 'wife', rules).text).toBe('Meera Vinod Gokhale');
     // With the plain example rules a married man loses the father-name.
-    expect(resolveName(s, 'parnil', MARATHI_RULES).text).toBe('Parnil Deshpande');
+    expect(resolveName(s, 'vinod', MARATHI_RULES).text).toBe('Vinod Gokhale');
   });
 
   it('father = the birth parent who is not the mother when his sex is unknown', () => {
