@@ -5,6 +5,8 @@
  * Complements property.test.ts, which projects for the owner only and covers
  * fewer op kinds: here governance ops, suggestions, privacy overrides and five
  * viewers (owner, admin, editor, contributor, viewer with a claimed node) run.
+ * Projections get the state before the op, so they include entity.forget and the
+ * place companions core adds.
  */
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
@@ -129,6 +131,7 @@ describe('random multi-user core sessions', () => {
         let state = seeded();
         steps.forEach(([b, actor], i) => {
           expectWire(OpBodySchema, b, 'body');
+          const before = state;
           const r = tryApply(state, b, actor, NOW + i + 1);
           if (!r) return;
           applied++;
@@ -138,10 +141,11 @@ describe('random multi-user core sessions', () => {
           const undone = tryApply(state, { type: 'batch', ops: r.inverse }, OWNER, NOW + i + 1);
           if (undone) expectWire(TreeStateSchema, undone.state, 'undone state');
           for (const viewer of USERS) {
-            const projected = projectOp(b, state, viewer, TODAY);
+            // With `before`, projections also announce places entering or leaving the viewer's copy.
+            const projected = projectOp(b, state, viewer, TODAY, before);
             if (projected) expectWire(OpBodySchema, projected, `projected for ${viewer}`);
             if (undone) {
-              const projectedUndo = projectOp({ type: 'batch', ops: r.inverse }, undone.state, viewer, TODAY);
+              const projectedUndo = projectOp({ type: 'batch', ops: r.inverse }, undone.state, viewer, TODAY, state);
               if (projectedUndo) expectWire(OpBodySchema, projectedUndo, `projected undo for ${viewer}`);
             }
             expectWire(TreeStateSchema, projectState(state, viewer, TODAY), `snapshot for ${viewer}`);

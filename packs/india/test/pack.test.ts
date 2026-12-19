@@ -1,7 +1,7 @@
 /** The pack as data: validation, registration, and the shape the plan asks for. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PRIVACY } from '@ft/core';
-import { checkRules } from '@ft/kinship';
+import { checkPattern, checkRules, type KinshipWord } from '@ft/kinship';
 import {
   checkPack,
   clearPacks,
@@ -18,7 +18,7 @@ import {
   validatePack,
 } from '@ft/packs';
 import packJson from '../src/pack.json';
-import { INDIA_PACK_ID, INDIA_VARIANTS, indiaPack, registerIndiaPack } from '../src/index';
+import { INDIA_PACK_ID, INDIA_VARIANTS, REVIEW_NOTE_PREFIX, indiaPack, registerIndiaPack } from '../src/index';
 
 /** Devanagari letters and marks, plus the separators terms use ("ताऊ/चाचा", "चचेरा भाई", "श्री."). */
 const DEVANAGARI_TEXT = /^[\u0900-\u097F]+(?:[ /-][\u0900-\u097F]+)*$/;
@@ -114,18 +114,32 @@ describe('kinship terms', () => {
     }
   });
 
-  it('fallback words cover every step for every variant, in the variant\'s script', () => {
-    const { words, possessive, self } = indiaPack.kinship.fallback;
+  it('fallback words cover every step for every variant, in the variant\'s script (plain and oblique forms)', () => {
+    const { words, self } = indiaPack.kinship.fallback;
     const keys = ['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp', 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb'];
+    const forms = (w: KinshipWord): string[] => (typeof w === 'string' ? [w] : [w.word, ...(w.oblique !== undefined ? [w.oblique] : [])]);
     for (const variant of INDIA_VARIANTS) {
-      const table = words[variant] as Record<string, string>;
+      const table = words[variant] as Record<string, KinshipWord>;
       expect(Object.keys(table).sort()).toEqual([...keys].sort());
-      for (const w of Object.values(table)) expect(w).toMatch(variant === 'en-IN' ? /^[a-z ]+$/ : DEVANAGARI_TEXT);
-      expect(possessive[variant]).toMatch(/\{owner\}.*\{thing\}/);
+      for (const w of Object.values(table)) for (const f of forms(w)) expect(f).toMatch(variant === 'en-IN' ? /^[a-z ]+$/ : DEVANAGARI_TEXT);
       expect(self[variant]).toBeTruthy();
     }
+    // Indian English words have no oblique forms.
+    for (const w of Object.values(words['en-IN'] ?? {})) expect(typeof w).toBe('string');
+  });
+
+  it('possessive templates agree with the possessed word in Marathi and Hindi', () => {
+    const { possessive } = indiaPack.kinship.fallback;
     expect(possessive['en-IN']).toBe("{owner}'s {thing}");
-    expect(possessive.hi).toBe('{owner} के {thing}');
+    // Marathi: the suffix joins the owner's oblique form; च्या whenever the phrase owns a further possessive.
+    expect(possessive.mr).toEqual({ m: '{owner}चा {thing}', f: '{owner}ची {thing}', n: '{owner}चे {thing}', oblique: '{owner}च्या {thing}' });
+    // Hindi: का / की, and के for a masculine (or sex-neutral) word that owns a further possessive.
+    expect(possessive.hi).toEqual({
+      m: '{owner} का {thing}',
+      f: '{owner} की {thing}',
+      n: '{owner} के {thing}',
+      oblique: { m: '{owner} के {thing}', f: '{owner} की {thing}', n: '{owner} के {thing}' },
+    });
   });
 
   it('covers the relationships the plan lists', () => {
@@ -143,18 +157,55 @@ describe('kinship terms', () => {
 
   it('in-law rules that assume a husband or a wife carry a viewer-sex condition', () => {
     // Every variant: Indian English co-brother/co-sister assume the viewer's sex as much as साडू/जाऊ do.
+    // Qualifiers ("H~current") do not change that. Labels that name the spouse outright ("ex-husband's son",
+    // "husband's ex-wife") assume nothing about the viewer, so they need no condition.
+    const namesTheSpouse = /^(?:ex-)?(?:husband|wife|spouse)'s /;
+    let checked = 0;
     for (const rule of rules) {
-      const first = rule.pattern.split('.')[0];
-      if ((first === 'H' || first === 'W') && rule.pattern.includes('.')) {
+      const first = rule.pattern.split('.')[0]?.replace(/~.*$/, '');
+      if ((first === 'H' || first === 'W') && rule.pattern.includes('.') && !namesTheSpouse.test(rule.terms['en-IN'] ?? '')) {
         expect(rule.when?.viewerSex, rule.pattern).toBe(first === 'H' ? 'female' : 'male');
+        checked++;
       }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+
+  it('qualified rules come before the unqualified rule for the same path (first match wins)', () => {
+    rules.forEach((rule, i) => {
+      if (!rule.pattern.includes('~')) return;
+      expect(checkPattern(rule.pattern), rule.pattern).toBeNull();
+      const plain = rule.pattern.replace(/~[a-z]+/g, '');
+      const j = rules.findIndex((r) => r.pattern === plain && JSON.stringify(r.when ?? {}) === JSON.stringify(rule.when ?? {}));
+      if (j >= 0) expect(i, `${rule.pattern} must come before ${plain}`).toBeLessThan(j);
+    });
+  });
+});
+
+describe('review metadata', () => {
+  const rules = indiaPack.kinship.rules;
+
+  it('every rule is a draft with a confidence for each variant it names', () => {
+    for (const rule of rules) {
+      expect(rule.review?.status, rule.pattern).toBe('draft');
+      expect(Object.keys(rule.review?.confidence ?? {}).sort(), rule.pattern).toEqual(Object.keys(rule.terms).sort());
     }
   });
 
-  it('notes flag uncertain terms with the review marker', () => {
-    const flagged = rules.filter((r) => r.note?.startsWith('needs native-speaker review'));
-    expect(flagged.length).toBeGreaterThan(10);
-    for (const r of flagged) expect(r.note).toMatch(/^needs native-speaker review \((?:(?:mr|hi|en-IN): (?:low|medium)(?:; )?)+\): \S/);
+  it('confidence lives in the review field, not in the note text', () => {
+    for (const rule of rules) {
+      if (rule.note === undefined) continue;
+      expect(rule.note.toLowerCase(), rule.pattern).not.toContain(REVIEW_NOTE_PREFIX);
+      expect(rule.note, rule.pattern).not.toMatch(/\((?:mr|hi|en-IN): (?:low|medium|high)/);
+      // Human-readable: a sentence, not a code.
+      expect(rule.note, rule.pattern).toMatch(/^[A-Z\u0900-\u097F].*[.)]$/);
+    }
+  });
+
+  it('every term rated below high has a note saying why', () => {
+    const unsure = rules.filter((r) => Object.values(r.review?.confidence ?? {}).some((c) => c !== 'high'));
+    expect(unsure.length).toBeGreaterThan(20);
+    for (const rule of unsure) expect(rule.note, rule.pattern).toBeTruthy();
   });
 });
 
@@ -172,12 +223,14 @@ describe('names', () => {
     const mr = indiaPack.variants.find((v) => v.id === 'mr')?.names;
     expect(mr?.display.full).toEqual(['given', 'father-name', 'husband-name', 'surname']);
     expect(mr?.display.short).toEqual(['given']);
-    expect(mr?.computed).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ part: 'father-name', from: 'birth-father', sourcePart: 'given', when: 'unmarried' }),
-        expect.objectContaining({ part: 'husband-name', from: 'current-husband', sourcePart: 'given', when: 'married', sex: 'female' }),
-      ]),
-    );
+    // A dattak (or adopted) child's father is the adoptive one; a widow counts as married and keeps her late husband's name.
+    const fatherLinks = ['dattak', 'adoptive', 'birth'];
+    const married = ['current', 'widowed'];
+    expect(mr?.computed).toEqual([
+      { part: 'father-name', from: 'birth-father', sourcePart: 'given', when: 'always', sex: 'male', linkKinds: fatherLinks },
+      { part: 'father-name', from: 'birth-father', sourcePart: 'given', when: 'unmarried', statuses: married, linkKinds: fatherLinks },
+      { part: 'husband-name', from: 'latest-husband', sourcePart: 'given', when: 'married', sex: 'female', statuses: married },
+    ]);
     expect(indiaPack.variants.filter((v) => v.names !== undefined).map((v) => v.id)).toEqual(['mr']);
   });
 });

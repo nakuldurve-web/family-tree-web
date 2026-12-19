@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { DEFAULT_PRIVACY, FIELD_GROUPS, type Audience, type FieldGroup, type PrivacyDefaults } from '@ft/core';
+import { DEFAULT_PRIVACY, FIELD_GROUPS, canSee, type Audience, type FieldGroup, type PrivacyDefaults, type TreeState } from '@ft/core';
 import { mergePrivacyDefaults, narrowerAudience, type CulturePack } from '../src/index';
-import { testPack } from './fixtures';
+import { TreeBuilder, gdate, testPack } from './fixtures';
 
 const CATS = ['livingAdult', 'minor', 'deceased'] as const;
+const TODAY = { year: 2023, month: 11, day: 14 };
 const packWith = (id: string, privacyDefaults: CulturePack['privacyDefaults']): CulturePack => {
   const p: CulturePack = { ...testPack(), id };
   if (privacyDefaults === undefined) delete p.privacyDefaults;
@@ -12,21 +13,47 @@ const packWith = (id: string, privacyDefaults: CulturePack['privacyDefaults']): 
   return p;
 };
 
-/** Larger = narrower; `{ only }` sits between admins and self. */
-function rank(a: Audience): number {
-  if (typeof a === 'object') return 3;
-  return { members: 0, editors: 1, admins: 2, self: 4 }[a];
+/**
+ * `a` admits nobody `b` does not, in every tree (core's semantics): 'self' is the narrowest;
+ * members ⊇ editors ⊇ admins; `{ only }` lists admit the listed people's claimants on top of
+ * 'self', so a list is within a longer list and within 'members', but not within 'editors' or
+ * 'admins' (a listed claimant need not be an editor), and those are not within a list either.
+ */
+function within(a: Audience, b: Audience): boolean {
+  if (a === 'self' || b === 'members') return true;
+  if (typeof a === 'object') return typeof b === 'object' && a.only.every((id) => b.only.includes(id));
+  if (typeof b === 'object' || b === 'self') return false;
+  const order = { members: 0, editors: 1, admins: 2 };
+  return order[a] >= order[b];
 }
+/** Whether a pack override and a base can be combined without widening: comparable, or two lists. */
+const combinable = (a: Audience, b: Audience): boolean => within(a, b) || within(b, a) || (typeof a === 'object' && typeof b === 'object');
 const normalise = (a: Audience): Audience => (typeof a === 'object' ? { only: [...a.only].sort() } : a);
 
 describe('narrowerAudience', () => {
-  it('orders members < editors < admins < only < self', () => {
-    const order: Audience[] = ['members', 'editors', 'admins', { only: ['p1'] }, 'self'];
+  it('orders members < editors < admins < self', () => {
+    const order: Audience[] = ['members', 'editors', 'admins', 'self'];
     for (let i = 0; i < order.length; i++) {
       for (let j = 0; j < order.length; j++) {
         const expected = order[Math.max(i, j)];
         expect(narrowerAudience(order[i]!, order[j]!)).toEqual(expected);
       }
+    }
+  });
+
+  it('{ only } is narrower than members and wider than self', () => {
+    const only = { only: ['p1'] };
+    expect(narrowerAudience('members', only)).toEqual(only);
+    expect(narrowerAudience(only, 'members')).toEqual(only);
+    expect(narrowerAudience('self', only)).toBe('self');
+    expect(narrowerAudience(only, 'self')).toBe('self');
+  });
+
+  it('{ only } and editors or admins are not comparable (a listed claimant need not be an admin): the first is kept', () => {
+    const only = { only: ['p1'] };
+    for (const role of ['editors', 'admins'] as const) {
+      expect(narrowerAudience(role, only)).toBe(role);
+      expect(narrowerAudience(only, role)).toEqual(only);
     }
   });
 
@@ -80,11 +107,67 @@ describe('mergePrivacyDefaults', () => {
     expect(out.minor.names).toEqual({ only: ['p1'] });
   });
 
-  it('{ only } beats admins and loses to self', () => {
-    const out = mergePrivacyDefaults(DEFAULT_PRIVACY, [packWith('a', { deceased: { contact: { only: ['p1'] }, special: { only: ['p2'] } }, livingAdult: { special: { only: ['p3'] } } })]);
-    expect(out.deceased.contact).toEqual({ only: ['p1'] }); // base admins
-    expect(out.deceased.special).toEqual({ only: ['p2'] }); // base admins
+  it('{ only } narrows members, never replaces admins or editors (not comparable: the base stays), and loses to self', () => {
+    const out = mergePrivacyDefaults(DEFAULT_PRIVACY, [
+      packWith('a', { deceased: { contact: { only: ['p1'] }, special: { only: ['p2'] } }, livingAdult: { special: { only: ['p3'] }, names: { only: ['p4'] } } }),
+    ]);
+    expect(out.deceased.contact).toBe('admins'); // base admins
+    expect(out.deceased.special).toBe('admins'); // base admins
     expect(out.livingAdult.special).toBe('self'); // base self
+    expect(out.livingAdult.names).toEqual({ only: ['p4'] }); // base members
+    const editorsBase = structuredClone(DEFAULT_PRIVACY);
+    editorsBase.livingAdult.places = 'editors';
+    expect(mergePrivacyDefaults(editorsBase, [packWith('a', { livingAdult: { places: { only: ['p1'] } } })]).livingAdult.places).toBe('editors');
+  });
+
+  it('a base { only } list keeps out admins and editors, and narrows with another list', () => {
+    const base = structuredClone(DEFAULT_PRIVACY);
+    base.livingAdult.notes = { only: ['p1', 'p2'] };
+    const merge = (o: Audience) => mergePrivacyDefaults(base, [packWith('a', { livingAdult: { notes: o } })]).livingAdult.notes;
+    expect(merge('admins')).toEqual({ only: ['p1', 'p2'] });
+    expect(merge('editors')).toEqual({ only: ['p1', 'p2'] });
+    expect(merge('members')).toEqual({ only: ['p1', 'p2'] });
+    expect(merge({ only: ['p2', 'p3'] })).toEqual({ only: ['p2'] });
+    expect(merge('self')).toBe('self');
+  });
+
+  it('two packs that each narrow the base, but not comparably with each other, give self (in either order)', () => {
+    const a = packWith('a', { livingAdult: { names: 'admins' } });
+    const b = packWith('b', { livingAdult: { names: { only: ['p1'] } } });
+    expect(mergePrivacyDefaults(DEFAULT_PRIVACY, [a, b]).livingAdult.names).toBe('self');
+    expect(mergePrivacyDefaults(DEFAULT_PRIVACY, [b, a]).livingAdult.names).toBe('self');
+  });
+
+  it('a pack { only } list can not open an admins default to a claimant who is not an admin (core canSee)', () => {
+    // u-other (a contributor) claims p3; pD is deceased, whose contact details default to admins.
+    const state = new TreeBuilder().person('p3').person('pD', { living: 'deceased' }).member('u-other', 'contributor').claim('p3', 'u-other').build();
+    const merged = mergePrivacyDefaults(DEFAULT_PRIVACY, [packWith('a', { deceased: { contact: { only: ['p3'] } } })]);
+    const withPrivacy = (privacy: PrivacyDefaults): TreeState => ({ ...state, settings: { ...state.settings, privacy } });
+    expect(canSee(withPrivacy(DEFAULT_PRIVACY), 'u-other', 'pD', 'contact', TODAY)).toBe(false);
+    expect(canSee(withPrivacy(merged), 'u-other', 'pD', 'contact', TODAY)).toBe(false);
+  });
+
+  it('a base cell core reads as self (missing or malformed) stays self: a pack can not widen it (core canSee)', () => {
+    // Core's privacy projection treats a missing or malformed default as 'self' (e.g. settings
+    // written before a field group existed), so a pack 'members' override must not open it.
+    const state = new TreeBuilder().person('pD', { living: 'deceased' }).member('u-other', 'contributor').build();
+    const base = structuredClone(DEFAULT_PRIVACY);
+    delete (base.deceased as Partial<Record<FieldGroup, Audience>>).contact;
+    (base.deceased as Record<string, unknown>).notes = { only: 'pD' };
+    const merged = mergePrivacyDefaults(base, [packWith('a', { deceased: { contact: 'members', notes: 'members' } })]);
+    const withPrivacy = (privacy: PrivacyDefaults): TreeState => ({ ...state, settings: { ...state.settings, privacy } });
+    for (const group of ['contact', 'notes'] as const) {
+      expect(canSee(withPrivacy(base), 'u-other', 'pD', group, TODAY)).toBe(false);
+      expect(canSee(withPrivacy(merged), 'u-other', 'pD', group, TODAY)).toBe(false);
+      expect(merged.deceased[group]).toBe('self');
+    }
+  });
+
+  it('does not throw on a base without a category table (core reads every cell of it as self)', () => {
+    const base = structuredClone(DEFAULT_PRIVACY) as Partial<PrivacyDefaults>;
+    delete base.minor;
+    const merged = mergePrivacyDefaults(base as PrivacyDefaults, [packWith('a', { minor: { names: 'members' } })]);
+    expect(merged.minor?.names ?? 'self').toBe('self');
   });
 
   it('does not mutate the base or the packs', () => {
@@ -113,21 +196,63 @@ describe('mergePrivacyDefaults', () => {
   const overridesArb = fc.record({ livingAdult: tableArb, minor: tableArb, deceased: tableArb }, { requiredKeys: [] });
   const packsArb = fc.array(overridesArb, { maxLength: 4 }).map((list) => list.map((o, i) => packWith(`p${i}`, o)));
 
-  it('is at least as narrow as the base and every override, cell by cell (property)', () => {
+  const baseArb: fc.Arbitrary<PrivacyDefaults> = fc.record({
+    livingAdult: fc.record(Object.fromEntries(FIELD_GROUPS.map((g) => [g, audienceArb])) as Record<FieldGroup, fc.Arbitrary<Audience>>),
+    minor: fc.record(Object.fromEntries(FIELD_GROUPS.map((g) => [g, audienceArb])) as Record<FieldGroup, fc.Arbitrary<Audience>>),
+    deceased: fc.record(Object.fromEntries(FIELD_GROUPS.map((g) => [g, audienceArb])) as Record<FieldGroup, fc.Arbitrary<Audience>>),
+  });
+
+  it('never wider than the base, and within every override it can be combined with, cell by cell (property)', () => {
     fc.assert(
-      fc.property(packsArb, (packs) => {
-        const out = mergePrivacyDefaults(DEFAULT_PRIVACY, packs);
+      fc.property(fc.oneof(fc.constant(DEFAULT_PRIVACY), baseArb), packsArb, (base, packs) => {
+        const out = mergePrivacyDefaults(base, packs);
         for (const cat of CATS) {
           for (const g of FIELD_GROUPS) {
             const got = out[cat][g];
-            expect(rank(got)).toBeGreaterThanOrEqual(rank(DEFAULT_PRIVACY[cat][g]));
-            for (const p of packs) {
-              const o = p.privacyDefaults?.[cat]?.[g];
-              if (o !== undefined) expect(rank(got)).toBeGreaterThanOrEqual(rank(o));
+            const b = base[cat][g];
+            expect(within(got, b)).toBe(true);
+            const overrides = packs.map((p) => p.privacyDefaults?.[cat]?.[g]).filter((o): o is Audience => o !== undefined);
+            for (const o of overrides) if (combinable(o, b)) expect(within(got, o)).toBe(true);
+            // Overrides that cannot be combined with the base are ignored.
+            if (overrides.every((o) => !combinable(o, b))) expect(normalise(got)).toEqual(normalise(b));
+          }
+        }
+      }),
+    );
+  });
+
+  it('never lets core show a group to a viewer the base audience would not (property, core canSee)', () => {
+    // pA adult (claimed by u-a), pM minor managed by pG (claimed by u-g), pD deceased; u-c claims pC.
+    const tree = new TreeBuilder()
+      .person('pA').person('pG').person('pC').person('pD', { living: 'deceased' })
+      .person('pM', { managedBy: ['pG'] }).born('pM', gdate(2015, 3, 1))
+      .member('u-admin', 'admin').member('u-editor', 'editor').member('u-a', 'viewer').member('u-g', 'viewer').member('u-c', 'contributor')
+      .claim('pA', 'u-a').claim('pG', 'u-g').claim('pC', 'u-c')
+      .build();
+    const persons = ['pA', 'pM', 'pD'];
+    const viewers = ['u-owner', 'u-admin', 'u-editor', 'u-a', 'u-g', 'u-c', 'u-nobody'];
+    const aud: fc.Arbitrary<Audience> = fc.oneof(
+      fc.constantFrom<Audience>('members', 'editors', 'admins', 'self'),
+      fc.record({ only: fc.uniqueArray(fc.constantFrom('pA', 'pM', 'pD', 'pC', 'pG'), { minLength: 1 }) }),
+    );
+    const table = fc.record(Object.fromEntries(FIELD_GROUPS.map((g) => [g, aud])) as Record<FieldGroup, fc.Arbitrary<Audience>>);
+    const partial = fc.dictionary(fc.constantFrom(...FIELD_GROUPS), aud) as fc.Arbitrary<Partial<Record<FieldGroup, Audience>>>;
+    const over = fc.record({ livingAdult: partial, minor: partial, deceased: partial }, { requiredKeys: [] });
+    const withPrivacy = (privacy: PrivacyDefaults): TreeState => ({ ...tree, settings: { ...tree.settings, privacy } });
+    fc.assert(
+      fc.property(fc.record({ livingAdult: table, minor: table, deceased: table }), fc.array(over, { maxLength: 3 }), (base, overrides) => {
+        const merged = mergePrivacyDefaults(base, overrides.map((o, i) => packWith(`p${i}`, o)));
+        const before = withPrivacy(base);
+        const after = withPrivacy(merged);
+        for (const pid of persons) {
+          for (const g of FIELD_GROUPS) {
+            for (const viewer of viewers) {
+              if (canSee(after, viewer, pid, g, TODAY)) expect(canSee(before, viewer, pid, g, TODAY)).toBe(true);
             }
           }
         }
       }),
+      { numRuns: 60 },
     );
   });
 

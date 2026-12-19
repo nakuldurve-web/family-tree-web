@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { resolvePackVariant } from '@ft/packs';
+import { fieldForKey, groupForAttribute, resolvePackVariant } from '@ft/packs';
 import { indiaPack } from '@ft/pack-india';
-import { emptyTree, validateState, type TreeState } from '@ft/core';
+import { ATTRIBUTE_GROUPS, emptyTree, validateState, type TreeState } from '@ft/core';
 import type { DateParts, FamilyDate } from '@ft/dates';
 import { TreeStateSchema } from '@ft/api-contract';
 import { exportGedcom, importGedcom, type GedcomVersion } from '../src';
@@ -125,7 +125,18 @@ const treeArb = fc.record({
   links: fc.array(fc.record({ child: fc.nat(), parent: fc.nat(), kind: linkKindArb, union: fc.option(fc.nat(), { nil: undefined }), rank: fc.option(fc.integer({ min: 1, max: 4 }), { nil: undefined }) }), { maxLength: 10 }),
   events: fc.array(fc.record({ person: fc.nat(), type: personEventArb, date: fc.option(dateArb, { nil: undefined }), place: fc.option(word, { nil: undefined }), description: fc.option(word, { nil: undefined }) }), { maxLength: 8 }),
   notes: fc.array(fc.record({ person: fc.option(fc.nat(), { nil: undefined }), body: textArb }), { maxLength: 3 }),
-  attrs: fc.array(fc.record({ person: fc.nat(), key: fc.constantFrom('custom.a', 'custom.b', 'india.gotra'), value: fc.oneof(word, fc.integer({ min: -5, max: 500 }), fc.boolean(), fc.constant(null)) }), { maxLength: 4 }),
+  attrs: fc.array(
+    fc.record(
+      {
+        person: fc.nat(),
+        key: fc.constantFrom('custom.a', 'custom.b', 'india.gotra', 'india.native-place'),
+        value: fc.oneof(word, fc.integer({ min: -5, max: 500 }), fc.boolean(), fc.constant(null)),
+        group: fc.constantFrom(...ATTRIBUTE_GROUPS),
+      },
+      { requiredKeys: ['person', 'key', 'value'] },
+    ),
+    { maxLength: 4 },
+  ),
 });
 
 type TreeSpec = typeof treeArb extends fc.Arbitrary<infer T> ? T : never;
@@ -218,7 +229,10 @@ function buildTree(t: TreeSpec): TreeState {
     if (attrKeys.has(`${pid}|${a.key}`)) continue;
     attrKeys.add(`${pid}|${a.key}`);
     const aid = id('a');
-    s.attributes[aid] = { id: aid, personId: pid, key: a.key, value: a.value, sensitivity: a.key === 'india.gotra' ? 'special' : 'normal' };
+    const sensitivity = a.key === 'india.gotra' ? 'special' : 'normal';
+    // A pack field gets its field's group (what a pack-aware client stores); other keys any group, or none.
+    const group = fieldForKey([indiaPack], a.key) ? groupForAttribute([indiaPack], a.key, sensitivity) : a.group;
+    s.attributes[aid] = { id: aid, personId: pid, key: a.key, value: a.value, sensitivity, ...(group !== undefined ? { group } : {}) };
   }
   return s;
 }

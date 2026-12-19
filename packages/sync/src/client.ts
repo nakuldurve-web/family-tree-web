@@ -17,6 +17,17 @@
  * Every pending op is resent after each hello; the server deduplicates by opId
  * and answers a duplicate with its original outcome, so resending is safe.
  *
+ * Undo is server-side (protocol 2): undo(opId) queues an entry whose opId is a
+ * fresh undoOpId and whose body is the inverse this client knows, shown
+ * optimistically; on the wire the entry is an `undo` message, sent in queue
+ * order with the ops, and the server replays its own stored inverse. The entry
+ * settles like an op: by its undoOpId in the `ops` stream, an `ack`, or a
+ * `reject` (then reported with `undoOf`).
+ *
+ * Every server message goes through a SnapshotAssembler, so a snapshot sent as
+ * `snapshot-chunk` messages is applied once, whole; a broken chunk sequence is a
+ * protocol error after which the client reconnects.
+ *
  * Queued ops leave the queue only on a server verdict, or when a stored op can
  * no longer be sent (it fails the wire schema or the size limit). Guarding that:
  * stored data that could not be read is never saved over (the read is retried
@@ -38,9 +49,11 @@ import {
   type UserId,
 } from '@ft/core';
 import {
+  ClientOpSchema,
   IdSchema,
   OpSchema,
   PROTOCOL_VERSION,
+  SnapshotAssembler,
   UuidSchema,
   type ServerMessage,
   type WsErrorCode,
@@ -72,7 +85,9 @@ import {
 } from './internal/ops';
 
 /** Connection errors after which reconnecting cannot help; the client stops until start() is called again. */
-const FATAL_ERRORS: ReadonlySet<WsErrorCode> = new Set<WsErrorCode>(['unsupported-protocol', 'unauthorized', 'forbidden', 'not-found']);
+const FATAL_ERRORS: ReadonlySet<WsErrorCode> = new Set<WsErrorCode>(['unsupported-protocol', 'unauthorized', 'forbidden', 'not-found', 'snapshot-too-large']);
+
+const EMPTY_BATCH: OpBody = { type: 'batch', ops: [] };
 
 const DEFAULT_HISTORY_LIMIT = 1000;
 
@@ -108,8 +123,12 @@ export class SyncClient {
 
   /** opId → seq from `ack`s whose seq `confirmed` has not reached yet. */
   private readonly acked = new Map<string, number>();
-  /** opId → inverse bodies, oldest first (bounded by historyLimit). */
+  /** opId → inverse bodies, oldest first (bounded by historyLimit): what undo shows until the server answers. */
   private readonly inverses = new Map<string, OpBody[]>();
+  /** undoOpId → the opId it undoes, for queued server-side undos (their entries sit in `_pending`). */
+  private readonly undoTargets = new Map<string, string>();
+  /** Reassembles chunked snapshots; reset whenever the connection changes. */
+  private readonly assembler = new SnapshotAssembler();
   /** A resync hello is outstanding: further gaps are expected until the server's welcome answers it. */
   private awaitingResync = false;
   /** The confirmed copy diverged from the server: the next hello asks for a full snapshot. */
@@ -241,6 +260,7 @@ export class SyncClient {
     this.startPromise = null;
     this.awaitingResync = false;
     this.transportStatus = 'closed';
+    this.assembler.reset();
     for (const detach of this.detachers) detach();
     this.detachers = [];
     try {
@@ -280,9 +300,10 @@ export class SyncClient {
     const hlc = hlcTick(this.hlc, this.nodeId, this.clock());
     const opId = this.newOpId();
     if (!UuidSchema.safeParse(opId).success) throw new RangeError('newOpId must return a UUID');
-    const parsed = OpSchema.safeParse({ ...normalized, opId, actor: this.userId, hlc });
+    // The client schema: projection-only bodies (entity.forget, suggestions with hiddenOps) are refused.
+    const parsed = ClientOpSchema.safeParse({ ...normalized, opId, actor: this.userId, hlc });
     if (!parsed.success) throw new OpError('invalid', describeIssues(parsed.error.issues));
-    const op: Op = parsed.data;
+    const op = parsed.data as Op;
     const bytes = opBytes(op);
     if (bytes > MAX_OP_BYTES) throw new OpError('invalid', `op is ${bytes} bytes; at most ${MAX_OP_BYTES} fit in one message`);
 
@@ -302,11 +323,23 @@ export class SyncClient {
   }
 
   /**
-   * Submits the inverse of a pending op (computed on the optimistic state just
-   * before it) or of a confirmed op this client has seen applied (computed when
-   * it was applied). Returns null when the op is unknown, was settled without
-   * being applied (rejected / suggested), currently does not apply, or changed
-   * nothing. Throws OpError when the inverse no longer applies.
+   * Asks the server to undo an op (server-side undo, protocol 2): queues an
+   * entry with a fresh opId (the undoOpId), sent as `{ t: 'undo', opId,
+   * undoOpId }` in queue order, and shows the inverse this client knows until the
+   * server answers. The server replays its own stored inverse (authored by this
+   * user) or rejects the undo ('not-found', 'forbidden', 'undo-conflict', …),
+   * which rolls the shown inverse back and emits 'rejected' with `undoOf`.
+   *
+   * The inverse shown is the one computed on the optimistic state just before a
+   * pending op, or when a confirmed op was applied here; for an op the server
+   * turned into a suggestion, withdrawing that suggestion. Returns the queued
+   * entry, or null (nothing sent) when this client knows of nothing to undo: an
+   * unknown op (or one beyond historyLimit), a rejected op, a pending op that
+   * currently does not apply, or an op that changed nothing. Throws OpError when
+   * the inverse does not apply to the current optimistic state, except when it
+   * fails only because a record is missing from this copy ('not-found'): a
+   * projected copy may never hold it (a non-editor forgets the tombstone of their
+   * own delete), so the undo is still sent and nothing is shown until the server answers.
    */
   undo(opId: string): Op | null {
     const idx = this._pending.findIndex((p) => p.opId === opId);
@@ -324,7 +357,37 @@ export class SyncClient {
     } else inverse = this.inverses.get(opId);
     if (!inverse || inverse.length === 0) return null;
     const [only] = inverse;
-    return this.submit(inverse.length === 1 && only ? only : { type: 'batch', ops: inverse });
+    const shown = inverse.length === 1 && only ? only : ({ type: 'batch', ops: inverse } as OpBody);
+
+    const hlc = hlcTick(this.hlc, this.nodeId, this.clock());
+    const undoOpId = this.newOpId();
+    if (!UuidSchema.safeParse(undoOpId).success) throw new RangeError('newOpId must return a UUID');
+    // The shown body is never sent, so it only has to be a valid op (it may hold projected shapes).
+    const parsed = OpSchema.safeParse({ ...normalizeBody(shown), opId: undoOpId, actor: this.userId, hlc });
+    const nothing = { ...EMPTY_BATCH, opId: undoOpId, actor: this.userId, hlc } as Op;
+    let entry: Op = parsed.success ? parsed.data : nothing;
+    const cur = this.currentView();
+    let res: ReturnType<typeof applyOp>;
+    try {
+      res = applyOp(cur.state, bodyOf(entry), contextOf(entry));
+    } catch (err) {
+      // A record the inverse needs is missing from this copy. The copy is a projection that may
+      // never hold it (a non-editor forgets the tombstones of their own deletes), so that proves
+      // nothing: the server, which holds the record, decides. Nothing is shown meanwhile.
+      if (!(err instanceof OpError) || err.code !== 'not-found') throw err;
+      entry = nothing;
+      res = applyOp(cur.state, bodyOf(entry), contextOf(entry));
+    }
+
+    this.hlc = hlc;
+    this._pending = [...this._pending, entry];
+    this.undoTargets.set(undoOpId, opId);
+    this.view = { state: res.state, skipped: cur.skipped };
+    this.remember(undoOpId, res.inverse);
+    this.persist();
+    if (this._status === 'open' && this.handshaking === 0) this.sendQueue([entry]);
+    this.emit({ type: 'state', cause: 'local' });
+    return entry;
   }
 
   // ───────────── transport events ─────────────
@@ -339,6 +402,8 @@ export class SyncClient {
   private onTransportStatus(s: TransportStatus): void {
     if (!this.running) return;
     this.transportStatus = s;
+    // A chunked snapshot never continues on another connection.
+    this.assembler.reset();
     if (s !== 'open') this.awaitingResync = false;
     // Handshake before announcing 'open', so a listener that submits on 'open' cannot overtake the hello.
     if (s === 'open') {
@@ -349,8 +414,16 @@ export class SyncClient {
     this.setStatus(s);
   }
 
-  private onServerMessage(msg: ServerMessage): void {
+  private onServerMessage(raw: ServerMessage): void {
     if (!this.running) return;
+    const step = this.assembler.push(raw);
+    if (step.status === 'pending') return;
+    if (step.status === 'error') {
+      this.emit({ type: 'error', code: 'protocol', message: `snapshot ${step.error.code}: ${step.error.message}`, fatal: false });
+      this.reconnect();
+      return;
+    }
+    const msg = step.msg;
     switch (msg.t) {
       case 'welcome':
         if (msg.userId !== this.userId) {
@@ -380,6 +453,8 @@ export class SyncClient {
       case 'snapshot':
         this.onSnapshot(msg.seq, msg.state);
         return;
+      case 'snapshot-chunk':
+        return; // consumed by the assembler
       case 'ops':
         this.onOps(msg.ops);
         return;
@@ -388,12 +463,15 @@ export class SyncClient {
         return;
       case 'reject': {
         const { code, message } = msg;
-        this.settle(msg.opId, 'rejected', (op) => ({ type: 'rejected', op, code, message }));
+        const undoOf = this.undoTargets.get(msg.opId);
+        this.settle(msg.opId, 'rejected', (op) => ({ type: 'rejected', op, code, message, ...(undoOf !== undefined ? { undoOf } : {}) }));
         return;
       }
       case 'suggested': {
         const { suggestionId } = msg;
-        this.settle(msg.opId, 'suggested', (op) => ({ type: 'suggested', op, suggestionId }));
+        const settled = this.settle(msg.opId, 'suggested', (op) => ({ type: 'suggested', op, suggestionId }));
+        // Undoing it later withdraws the suggestion (what the server's undo does too).
+        if (settled) this.remember(msg.opId, [{ type: 'suggestion.decide', id: suggestionId, status: 'withdrawn' }]);
         return;
       }
       case 'error': {
@@ -462,6 +540,7 @@ export class SyncClient {
   /** Removes a pending op the server applied. Returns whether it was queued. */
   private dropPending(opId: string): boolean {
     this.acked.delete(opId);
+    this.undoTargets.delete(opId);
     if (!this._pending.some((p) => p.opId === opId)) return false;
     this._pending = this._pending.filter((p) => p.opId !== opId);
     return true;
@@ -488,22 +567,25 @@ export class SyncClient {
       }
     }
     if (done.size === 0) return false;
+    for (const id of done) this.undoTargets.delete(id);
     const before = this._pending.length;
     this._pending = this._pending.filter((p) => !done.has(p.opId));
     return this._pending.length !== before;
   }
 
-  /** Removes a pending op the server did not apply, then reports it. */
-  private settle(opId: string, cause: StateCause, event: (op: Op) => SyncEvent): void {
+  /** Removes a pending op the server did not apply, then reports it. Returns whether it was queued. */
+  private settle(opId: string, cause: StateCause, event: (op: Op) => SyncEvent): boolean {
     const op = this._pending.find((p) => p.opId === opId);
-    if (!op) return;
+    if (!op) return false;
     this._pending = this._pending.filter((p) => p !== op);
     this.acked.delete(opId);
     this.inverses.delete(opId);
+    this.undoTargets.delete(opId);
     this.view = null;
     this.persist();
     this.emit({ type: 'state', cause });
     this.emit(event(op));
+    return true;
   }
 
   // ───────────── sending ─────────────
@@ -525,7 +607,7 @@ export class SyncClient {
       for (let batch = this._pending; batch.length > 0; batch = this._pending.filter((p) => !sent.has(p.opId))) {
         if (gen !== this.generation) return;
         for (const p of batch) sent.add(p.opId);
-        this.sendOps(batch);
+        this.sendQueue(batch);
       }
     } finally {
       this.handshaking--;
@@ -541,6 +623,38 @@ export class SyncClient {
     const lastSeq = this.helloSeq();
     this.handshake();
     this.emit({ type: 'resync', reason, lastSeq });
+  }
+
+  /** Sends queue entries in order: runs of ops as `ops` messages, undo entries as `undo` messages. */
+  private sendQueue(entries: readonly Op[]): void {
+    let run: Op[] = [];
+    for (const e of entries) {
+      const target = this.undoTargets.get(e.opId);
+      if (target === undefined) {
+        run.push(e);
+        continue;
+      }
+      this.sendOps(run);
+      run = [];
+      this.send({ t: 'undo', opId: target, undoOpId: e.opId });
+    }
+    this.sendOps(run);
+  }
+
+  /** Drops the connection and opens a new one (after the server broke the protocol). */
+  private reconnect(): void {
+    const gen = this.generation;
+    try {
+      this.transport.close();
+    } catch {
+      // Closing is best effort; connect() below starts over anyway.
+    }
+    if (gen !== this.generation || !this.running) return;
+    try {
+      this.transport.connect();
+    } catch (err) {
+      this.emit({ type: 'error', code: 'internal', message: `reconnect failed: ${errorText(err)}`, fatal: false });
+    }
   }
 
   private sendOps(ops: readonly Op[]): void {
@@ -621,12 +735,15 @@ export class SyncClient {
   }
 
   private persisted(): PersistedTree {
+    const queued = new Set(this._pending.map((p) => p.opId));
+    const undos = Object.fromEntries([...this.undoTargets].filter(([id]) => queued.has(id)));
     return {
       confirmed: this.base,
       seq: this.hasBase ? this._seq : UNSYNCED_SEQ,
       pending: [...this._pending],
       hlc: this.hlc,
       userId: this.userId,
+      ...(Object.keys(undos).length ? { undos } : {}),
     };
   }
 
@@ -697,11 +814,15 @@ export class SyncClient {
     }
     const known = new Set(this._pending.map((o) => o.opId));
     const restored = p.pending.filter((o) => !known.has(o.opId));
+    for (const o of restored) {
+      const target = p.undos?.[o.opId];
+      if (target !== undefined) this.undoTargets.set(o.opId, target);
+    }
     this._pending = [...restored, ...this._pending];
     if (p.hlc !== null && (this.hlc === null || compareHlc(p.hlc, this.hlc) > 0)) this.hlc = p.hlc;
     this.view = null;
     // A late read (the first one failed) can find ops this connection has not sent yet.
-    if (this.loaded && this._status === 'open' && restored.length > 0) this.sendOps(restored);
+    if (this.loaded && this._status === 'open' && restored.length > 0) this.sendQueue(restored);
     this.emit({ type: 'state', cause: 'load' });
   }
 }

@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import {
-  clearPacks, getPack, listPacks, registerPack, resolvePackVariant, resolveVariant, unregisterPack, type CulturePack,
+  clearPacks, comparePackVersions, getPack, listPacks, registerPack, resolvePackVariant, resolveVariant, unregisterPack,
+  type CulturePack,
 } from '../src/index';
 import { testPack } from './fixtures';
 
 const packWith = (id: string, version = '1.0.0'): CulturePack => ({ ...testPack(), id, version });
+
+/** The precedence chain from semver.org §11, oldest first, plus numeric-versus-text cases. */
+const SEMVER_CHAIN = [
+  '0.9.9', '1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta', '1.0.0-beta.2', '1.0.0-beta.11',
+  '1.0.0-rc.1', '1.0.0', '1.0.1', '1.2.0', '1.10.0', '2.0.0',
+];
 
 beforeEach(() => clearPacks());
 
@@ -27,16 +35,88 @@ describe('registry', () => {
     expect(listPacks()).toHaveLength(1);
   });
 
-  it('a different version replaces the registered one', () => {
+  it('a higher version replaces the registered one; a lower one does not', () => {
     registerPack(packWith('testpack', '1.0.0'));
     const newer = packWith('testpack', '1.1.0');
     registerPack(newer);
     expect(getPack('testpack')).toBe(newer);
-    // Downgrades also replace: the registry holds whatever was registered last.
-    const older = packWith('testpack', '0.9.0');
-    registerPack(older);
-    expect(getPack('testpack')).toBe(older);
+    // Registering the bundled (older) pack must not downgrade a newer fetched one.
+    registerPack(packWith('testpack', '0.9.0'));
+    expect(getPack('testpack')).toBe(newer);
     expect(listPacks()).toHaveLength(1);
+  });
+
+  it('returns the pack in effect', () => {
+    const newer = packWith('testpack', '2.0.0');
+    expect(registerPack(newer)).toBe(newer);
+    expect(registerPack(packWith('testpack', '1.0.0'))).toBe(newer);
+    const same = packWith('testpack', '2.0.0');
+    expect(registerPack(same)).toBe(newer);
+  });
+
+  it('orders pre-releases by semver precedence, whichever is registered first', () => {
+    for (let i = 0; i < SEMVER_CHAIN.length; i++) {
+      for (let j = i + 1; j < SEMVER_CHAIN.length; j++) {
+        const older = packWith('testpack', SEMVER_CHAIN[i]!);
+        const newer = packWith('testpack', SEMVER_CHAIN[j]!);
+        clearPacks();
+        registerPack(newer);
+        registerPack(older);
+        expect(getPack('testpack')).toBe(newer);
+        clearPacks();
+        registerPack(older);
+        registerPack(newer);
+        expect(getPack('testpack')).toBe(newer);
+      }
+    }
+  });
+
+  it('versions that differ only in build metadata rank equal: the first stays', () => {
+    const first = packWith('testpack', '1.0.0+build.1');
+    registerPack(first);
+    registerPack(packWith('testpack', '1.0.0+build.2'));
+    expect(getPack('testpack')).toBe(first);
+  });
+
+  it('{ replace: true } registers the given pack whatever its version', () => {
+    registerPack(packWith('testpack', '2.0.0'));
+    const older = packWith('testpack', '1.0.0');
+    expect(registerPack(older, { replace: true })).toBe(older);
+    expect(getPack('testpack')).toBe(older);
+    const sameAgain = packWith('testpack', '1.0.0');
+    registerPack(sameAgain, { replace: true });
+    expect(getPack('testpack')).toBe(sameAgain);
+    registerPack(packWith('testpack', '1.0.0'), { replace: false });
+    expect(getPack('testpack')).toBe(sameAgain);
+  });
+
+  it('a registered version that is not semver gives way; a new one that is not semver does not replace a semver one', () => {
+    registerPack(packWith('testpack', 'latest'));
+    const real = packWith('testpack', '0.1.0');
+    registerPack(real);
+    expect(getPack('testpack')).toBe(real);
+    registerPack(packWith('testpack', 'nightly'));
+    expect(getPack('testpack')).toBe(real);
+    clearPacks();
+    registerPack(packWith('testpack', 'a'));
+    const b = packWith('testpack', 'b');
+    registerPack(b);
+    expect(getPack('testpack')).toBe(b);
+  });
+
+  it('ends with the highest version of any registration order (property)', () => {
+    const versionArb = fc
+      .tuple(fc.nat({ max: 3 }), fc.nat({ max: 3 }), fc.nat({ max: 3 }), fc.option(fc.constantFrom('alpha', 'alpha.1', 'beta.2', 'beta.11', 'rc.1'), { nil: undefined }))
+      .map(([a, b, c, pre]) => `${a}.${b}.${c}${pre ? `-${pre}` : ''}`);
+    fc.assert(
+      fc.property(fc.array(versionArb, { minLength: 1, maxLength: 8 }), (versions) => {
+        clearPacks();
+        for (const v of versions) registerPack(packWith('testpack', v));
+        const got = getPack('testpack')!.version;
+        for (const v of versions) expect(comparePackVersions(got, v)).toBeGreaterThanOrEqual(0);
+        expect(versions).toContain(got);
+      }),
+    );
   });
 
   it('lists packs sorted by id', () => {
@@ -125,5 +205,31 @@ describe('resolveVariant', () => {
     const p = packWith('loose');
     expect(resolvePackVariant(p).fullId).toBe('loose/mr');
     expect(resolvePackVariant(p, 'hi').variant.id).toBe('hi');
+  });
+});
+
+describe('comparePackVersions', () => {
+  it('follows semver precedence', () => {
+    for (let i = 0; i < SEMVER_CHAIN.length; i++) {
+      for (let j = 0; j < SEMVER_CHAIN.length; j++) {
+        expect(Math.sign(comparePackVersions(SEMVER_CHAIN[i]!, SEMVER_CHAIN[j]!)!)).toBe(Math.sign(i - j));
+      }
+    }
+  });
+
+  it('ignores build metadata and compares long numbers exactly', () => {
+    expect(comparePackVersions('1.0.0+a', '1.0.0+b')).toBe(0);
+    expect(comparePackVersions('1.0.0-rc.1+x', '1.0.0-rc.1')).toBe(0);
+    expect(comparePackVersions('1.0.90071992547409931', '1.0.90071992547409930')).toBe(1);
+    expect(comparePackVersions('1.0.0-12345678901234567891', '1.0.0-12345678901234567890')).toBe(1);
+  });
+
+  it('is null when either is not a semantic version', () => {
+    expect(comparePackVersions('latest', '1.0.0')).toBeNull();
+    expect(comparePackVersions('1.0.0', '1.0')).toBeNull();
+    expect(comparePackVersions('01.0.0', '1.0.0')).toBeNull();
+    expect(comparePackVersions('1.0.0-', '1.0.0')).toBeNull();
+    expect(comparePackVersions('1.0.0-01', '1.0.0')).toBeNull();
+    expect(comparePackVersions(5 as unknown as string, '1.0.0')).toBeNull();
   });
 });

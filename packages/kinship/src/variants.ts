@@ -42,19 +42,24 @@ export function variantsMatch(a: string, b: string): boolean {
 /** A usable term or word: a string with something other than whitespace in it. */
 export const isText = (s: unknown): s is string => typeof s === 'string' && s.trim() !== '';
 
+/** First entry of `table` for the variant's candidates (own keys only) that passes `usable`. */
+export function lookupUsable<T>(table: unknown, variant: string, usable: (v: unknown) => v is T): T | undefined {
+  if (typeof table !== 'object' || table === null) return undefined;
+  for (const v of variantCandidates(variant)) {
+    if (!hasOwn(table, v)) continue;
+    const s = (table as Record<string, unknown>)[v];
+    if (usable(s)) return s;
+  }
+  return undefined;
+}
+
 /**
  * First non-blank string in `table` for the variant's candidates (own keys
  * only). Whitespace-only entries count as missing, matching checkRules, so a
  * blank term can never become a blank label.
  */
 export function lookupVariant(table: unknown, variant: string): string | undefined {
-  if (typeof table !== 'object' || table === null) return undefined;
-  for (const v of variantCandidates(variant)) {
-    if (!hasOwn(table, v)) continue;
-    const s = (table as Record<string, unknown>)[v];
-    if (isText(s)) return s;
-  }
-  return undefined;
+  return lookupUsable(table, variant, isText);
 }
 
 /** Own-key lookup of a per-variant record, trying the variant's candidates. */

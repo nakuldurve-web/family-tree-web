@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { checkPack, formatIssuePath, loadPack, validatePack, type CulturePack } from '../src/index';
-import { testPack } from './fixtures';
+import { richPack, testPack } from './fixtures';
 
 type Json = Record<string, unknown>;
 
@@ -78,6 +78,9 @@ describe('validatePack: rejects with paths', () => {
     ['an unknown top-level key', (p) => (p.colour = 'blue'), "(root): Unrecognized key(s) in object: 'colour'"],
     ['an unknown nested key', (p) => (fields(p)[0]!.inheritance = 'x'), "fields[0]: Unrecognized key(s) in object: 'inheritance'"],
     ['a bad version', (p) => (p.version = 'v1'), 'version: must be a semantic version'],
+    ['a pre-release number with a leading zero', (p) => (p.version = '1.0.0-01'), 'version: must be a semantic version'],
+    ['an empty pre-release identifier', (p) => (p.version = '1.0.0-rc..1'), 'version: must be a semantic version'],
+    ['an empty build identifier', (p) => (p.version = '1.0.0+'), 'version: must be a semantic version'],
     ['an upper-case pack id', (p) => (p.id = 'India'), 'id: must start with a lower-case letter'],
     ['a pack id with a dot', (p) => (p.id = 'in.dia'), 'id:'],
     ['a variant id with a slash', (p) => (variants(p)[0]!.id = 'india/mr'), 'variants[0].id'],
@@ -166,6 +169,119 @@ describe('validatePack: rejects with paths', () => {
         const msg = errorOf(() => validatePack(p));
         expect(msg).toContain(`${formatIssuePath(path)}: Unrecognized key(s) in object: 'zzUnexpected'`);
       }),
+    );
+  });
+});
+
+describe('validatePack: kinship and name-rule features', () => {
+  /** A JSON copy of the rich pack with `edit` applied. */
+  function richMutated(edit: (p: Json) => void): Json {
+    const p = JSON.parse(JSON.stringify(richPack())) as Json;
+    edit(p);
+    return p;
+  }
+  const rules = (p: Json) => (p.kinship as { rules: Json[] }).rules;
+  const fallback = (p: Json) => (p.kinship as { fallback: { words: Record<string, Json>; possessive: Record<string, unknown> } }).fallback;
+  const computed = (p: Json) => (p.names as { computed: Json[] }).computed;
+
+  it('accepts qualifiers, review metadata, gendered possessives, oblique words and the new name rules unchanged', () => {
+    const input = richPack();
+    expect(validatePack(JSON.parse(JSON.stringify(input)))).toEqual(input);
+  });
+
+  it('accepts a review with only a status, and confidence for some variants', () => {
+    const p = richMutated((p) => {
+      rules(p)[0]!.review = { status: 'draft' };
+      rules(p)[1]!.review = { status: 'reviewed', confidence: { hi: 'low' } };
+    });
+    expect(validatePack(p).kinship.rules[1]!.review).toEqual({ status: 'reviewed', confidence: { hi: 'low' } });
+  });
+
+  it('accepts every union status and parent-link kind in name rules', () => {
+    const p = richMutated((p) => {
+      computed(p)[2]!.statuses = ['current', 'divorced', 'separated', 'widowed', 'annulled', 'ended', 'unknown'];
+      computed(p)[0]!.linkKinds = ['birth', 'adoptive', 'step', 'foster', 'dattak', 'unknown'];
+    });
+    expect(() => validatePack(p)).not.toThrow();
+  });
+
+  it('accepts a fallback word that names its own agreement gender (KinshipWord.gender)', () => {
+    const p = richMutated((p) => {
+      fallback(p).words.mr!.F = { word: 'वडील', oblique: 'वडिलां', gender: 'n' };
+      fallback(p).words.mr!.M = { word: 'आई', gender: 'f' };
+    });
+    const out = validatePack(p);
+    expect(out.kinship.fallback.words.mr!.F).toEqual({ word: 'वडील', oblique: 'वडिलां', gender: 'n' });
+    expect(out.kinship.fallback.words.mr!.M).toEqual({ word: 'आई', gender: 'f' });
+  });
+
+  const cases: Array<[string, (p: Json) => void, string]> = [
+    ['an unknown word gender', (p) => (fallback(p).words.mr!.F = { word: 'x', gender: 'x' }), 'kinship.fallback.words.mr.F: must be a word or { "word": "…", "oblique": "…" } (gender: Invalid enum value'],
+    ['a word gender that is not a string', (p) => (fallback(p).words.mr!.F = { word: 'x', gender: 1 }), 'kinship.fallback.words.mr.F: must be a word or { "word": "…", "oblique": "…" } (gender: '],
+    ['an unknown review key', (p) => (rules(p)[0]!.review = { status: 'draft', reviewer: 'x' }), "kinship.rules[0].review: Unrecognized key(s) in object: 'reviewer'"],
+    ['a review without a status', (p) => (rules(p)[0]!.review = { by: 'x' }), 'kinship.rules[0].review.status'],
+    ['an unknown review status', (p) => (rules(p)[0]!.review = { status: 'approved' }), 'kinship.rules[0].review.status'],
+    ['an unknown confidence level', (p) => (rules(p)[0]!.review = { status: 'draft', confidence: { mr: 'certain' } }), 'kinship.rules[0].review.confidence.mr'],
+    ['a non-string reviewer', (p) => (rules(p)[0]!.review = { status: 'draft', by: 7 }), 'kinship.rules[0].review.by'],
+    ['an unknown key in a word object', (p) => (fallback(p).words.mr!.F = { word: 'x', plural: 'y' }), "kinship.fallback.words.mr.F: Unrecognized key(s) in object: 'plural'"],
+    ['an empty word in a word object', (p) => (fallback(p).words.mr!.F = { word: '' }), 'kinship.fallback.words.mr.F.word: must not be empty'],
+    ['an empty oblique word', (p) => (fallback(p).words.mr!.F = { word: 'x', oblique: '' }), 'kinship.fallback.words.mr.F.oblique: must not be empty'],
+    ['a word object without a word', (p) => (fallback(p).words.mr!.F = { oblique: 'x' }), 'kinship.fallback.words.mr.F: must be a word or { "word": "…", "oblique": "…" } (word: Required)'],
+    ['a word that is a number', (p) => (fallback(p).words.mr!.F = 5), 'kinship.fallback.words.mr.F: must be a word or { "word": "…", "oblique": "…" }'],
+    ['a gendered possessive without f', (p) => (fallback(p).possessive.hi = { m: '{owner} का {thing}' }), 'kinship.fallback.possessive.hi: must be a template or { "m": "…", "f": "…", "n": "…", "oblique": … } (f: Required)'],
+    ['an unknown key in a gendered possessive', (p) => (fallback(p).possessive.hi = { m: 'a', f: 'b', pl: 'c' }), "kinship.fallback.possessive.hi: Unrecognized key(s) in object: 'pl'"],
+    ['an empty neuter template', (p) => (fallback(p).possessive.hi = { m: 'a', f: 'b', n: '' }), 'kinship.fallback.possessive.hi.n: must not be empty'],
+    ['an oblique object without m', (p) => (fallback(p).possessive.mr = { m: 'a', f: 'b', oblique: { f: 'c' } }), 'kinship.fallback.possessive.mr: must be a template or { "m": "…", "f": "…", "n": "…", "oblique": … } (oblique.m: Required)'],
+    ['an oblique that is a number', (p) => (fallback(p).possessive.mr = { m: 'a', f: 'b', oblique: 5 }), 'kinship.fallback.possessive.mr: must be a template or { "m": "…", "f": "…", "n": "…", "oblique": … } (oblique: must be a template or { "m": "…", "f": "…", "n": "…" })'],
+    ['a possessive object missing f with an unknown key', (p) => (fallback(p).possessive.hi = { m: 'a', x: 'b' }), "(f: Required; Unrecognized key(s) in object: 'x')"],
+    ['an unknown key in an oblique object', (p) => (fallback(p).possessive.mr = { m: 'a', f: 'b', oblique: { m: 'c', f: 'd', x: 'e' } }), "kinship.fallback.possessive.mr.oblique: Unrecognized key(s) in object: 'x'"],
+    ['a nested oblique', (p) => (fallback(p).possessive.mr = { m: 'a', f: 'b', oblique: { m: 'c', f: 'd', oblique: 'e' } }), "kinship.fallback.possessive.mr.oblique: Unrecognized key(s) in object: 'oblique'"],
+    ['an unknown name-rule source', (p) => (computed(p)[2]!.from = 'any-husband'), 'names.computed[2].from'],
+    ['an unknown union status', (p) => (computed(p)[2]!.statuses = ['current', 'engaged']), 'names.computed[2].statuses[1]'],
+    ['an empty statuses list', (p) => (computed(p)[2]!.statuses = []), 'names.computed[2].statuses'],
+    ['an unknown parent-link kind', (p) => (computed(p)[0]!.linkKinds = ['dattak', 'godparent']), 'names.computed[0].linkKinds[1]'],
+    ['an empty linkKinds list', (p) => (computed(p)[0]!.linkKinds = []), 'names.computed[0].linkKinds'],
+  ];
+  it.each(cases)('rejects %s', (_name, edit, expected) => {
+    const msg = errorOf(() => validatePack(richMutated(edit)));
+    expect(msg).toMatch(/^Invalid culture pack \(\d+ problems?\):/);
+    expect(msg).toContain(expected);
+  });
+
+  it('adding an unknown key to any object of the rich pack fails, naming that object (property)', () => {
+    const objectPaths: Array<Array<string | number>> = [];
+    const walk = (v: unknown, path: Array<string | number>): void => {
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i]));
+      else if (typeof v === 'object' && v !== null) {
+        objectPaths.push(path);
+        for (const [k, x] of Object.entries(v)) walk(x, [...path, k]);
+      }
+    };
+    walk(JSON.parse(JSON.stringify(richPack())), []);
+    // Records keyed by variant or locale accept extra keys by design; word tables are records of step codes
+    // checked separately, and a word or possessive object below them is strict.
+    const strictPaths = objectPaths.filter((path) => {
+      const last = String(path[path.length - 1]);
+      const isLocalText = ['label', 'name', 'help', 'description'].includes(last);
+      const isRecord = ['terms', 'words', 'possessive', 'self', 'confidence'].includes(last);
+      const isWordTable = path[path.length - 2] === 'words';
+      return !isLocalText && !isRecord && !isWordTable;
+    });
+    // The paths the new features add are among those checked.
+    const shown = strictPaths.map((p) => formatIssuePath(p));
+    for (const p of ['kinship.rules[0].review', 'kinship.fallback.words.mr.F', 'kinship.fallback.possessive.hi', 'kinship.fallback.possessive.mr.oblique']) {
+      expect(shown).toContain(p);
+    }
+    fc.assert(
+      fc.property(fc.constantFrom(...strictPaths), (path) => {
+        const p = JSON.parse(JSON.stringify(richPack())) as Json;
+        let target: Json = p;
+        for (const k of path) target = target[k as string] as Json;
+        target.zzUnexpected = 1;
+        const msg = errorOf(() => validatePack(p));
+        expect(msg).toContain(`${formatIssuePath(path)}: Unrecognized key(s) in object: 'zzUnexpected'`);
+      }),
+      { numRuns: 200 },
     );
   });
 });

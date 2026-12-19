@@ -22,7 +22,7 @@ import type {
   TreeState,
   UserId,
 } from './model';
-import { OpError } from './model';
+import { OpError, RECORD_LIMITS } from './model';
 import {
   COLLECTION_ENTITY,
   ENTITY_COLLECTION,
@@ -30,8 +30,8 @@ import {
   hasOwn,
   isActive,
   isEntityKind,
+  jsonClean,
   omitKeys,
-  stripUndefined,
   unique,
   type CollKey,
 } from './internal/collections';
@@ -45,6 +45,7 @@ import {
   bodyShapeError,
   isId,
   isIdArray,
+  isMillis,
   isNum,
   isObj,
   isOpType,
@@ -88,7 +89,10 @@ export function applyOps(state: TreeState, bodies: OpBody[], ctx: ApplyContext):
 }
 
 function checkCtx(ctx: ApplyContext): void {
-  if (!isObj(ctx) || !isStr(ctx.actor) || !isNum(ctx.now)) throw invalid('apply context needs actor and now');
+  if (!isObj(ctx) || !isStr(ctx.actor)) throw invalid('apply context needs actor and now');
+  // Even for ops that store no time: replicas apply an op at its HLC time and clocks follow the
+  // latest op, so one accepted unstorable time would make every later delete or decision invalid.
+  if (!isMillis(ctx.now)) throw invalid(`apply time must be integer epoch milliseconds from 0 to ${RECORD_LIMITS.millis}`);
 }
 
 /** Rejects "__proto__" keys anywhere in a body: assigning them would rewrite prototypes. */
@@ -103,7 +107,7 @@ function checkProtoKeys(v: unknown, depth = 0): void {
 }
 
 function applyBody(d: Draft, raw: unknown, ctx: ApplyContext, depth: number): OpBody[] {
-  if (depth > 16) throw invalid('op nesting too deep');
+  if (depth > RECORD_LIMITS.opDepth) throw invalid('op nesting too deep');
   if (!isObj(raw) || !isOpType(raw.type)) throw invalid(`unknown op type "${isObj(raw) ? show(raw.type) : typeof raw}"`);
   const body = raw as unknown as OpBody;
   let inv: OpBody[];
@@ -125,6 +129,9 @@ function applyBody(d: Draft, raw: unknown, ctx: ApplyContext, depth: number): Op
       break;
     case 'entity.restore':
       inv = restoreEntity(d, body);
+      break;
+    case 'entity.forget':
+      inv = forgetEntity(d, body);
       break;
     case 'siblings.reorder':
       inv = reorderSiblings(d, body);
@@ -154,7 +161,7 @@ function applyBody(d: Draft, raw: unknown, ctx: ApplyContext, depth: number): Op
       inv = decideClaim(d, body, ctx);
       break;
     case 'suggestion.create':
-      inv = createSuggestion(d, body);
+      inv = createSuggestion(d, body, depth);
       break;
     case 'suggestion.decide':
       inv = decideSuggestion(d, body, ctx, depth);
@@ -178,7 +185,11 @@ function validateTouched(d: Draft): void {
     if (seen.has(key)) continue;
     seen.add(key);
     violations.push(...touchedChecks(d, coll, id, COLLECTION_ENTITY[coll]));
-    if (coll === 'persons') persons.add(id);
+    // The claim mirrors (Person.claimedBy ↔ Member.personId ↔ approved claims) only need a
+    // re-check when this pass changed one of their inputs. Skipping persons whose claimedBy and
+    // deletedAt are unchanged also lets a client apply edits to its projected copy, where
+    // claimedBy is hidden from most viewers while Member.personId is not.
+    if (coll === 'persons' && claimInputsChanged(d.previous('persons', id), d.get('persons', id))) persons.add(id);
     if (coll === 'members') {
       membersTouched = true;
       const pid = d.get('members', id)?.personId;
@@ -192,10 +203,14 @@ function validateTouched(d: Draft): void {
   for (const pid of persons) violations.push(...personClaimChecks(d, pid));
   if (membersTouched) violations.push(...ownerChecks(d));
   if (d.settingsTouched) violations.push(...settingsChecks(d));
-  d.touched = [];
-  d.settingsTouched = false;
+  d.clearTouched();
   const first = violations[0];
   if (first) throw new OpError(first.op, first.message);
+}
+
+function claimInputsChanged(before: unknown, after: unknown): boolean {
+  if (!isObj(before) || !isObj(after)) return true;
+  return before.claimedBy !== after.claimedBy || before.deletedAt !== after.deletedAt;
 }
 
 // ───────────── small builders ─────────────
@@ -249,7 +264,7 @@ function mergePatch(
   for (const [k, v] of Object.entries(patch)) {
     remember(k);
     if (v === undefined) delete next[k];
-    else next[k] = v;
+    else next[k] = jsonClean(v);
   }
   for (const k of unset) {
     remember(k);
@@ -263,8 +278,8 @@ function mergePatch(
 function putEntity(d: Draft, b: BodyOf<'entity.put'>): OpBody[] {
   const { kind, coll } = entityArgs(b);
   if (!isObj(b.value)) throw invalid('entity.put needs a value object');
-  const value = stripUndefined(b.value as Record<string, unknown>);
-  if (!isId(value.id)) throw invalid(`${kind} needs a non-empty string id`);
+  const value = jsonClean(b.value as Record<string, unknown>);
+  if (!isId(value.id)) throw invalid(`${kind} needs an id of 1-${RECORD_LIMITS.id} characters from [A-Za-z0-9_-], got ${typeof value.id === 'string' ? JSON.stringify(value.id.slice(0, 80)) : typeof value.id}`);
   if (hasOwn(value, 'deletedAt')) throw invalid('entity.put cannot create a deleted record');
   if (kind === 'person' && hasOwn(value, 'claimedBy')) throw invalid('claimedBy is only set by approving a claim');
   if (d.getRaw(coll, value.id) !== undefined) throw fail('already-exists', `${kind} ${value.id} already exists`);
@@ -290,7 +305,7 @@ function patchEntity(d: Draft, b: BodyOf<'entity.patch'>): OpBody[] {
 
 function deleteEntity(d: Draft, b: BodyOf<'entity.delete'>, ctx: ApplyContext): OpBody[] {
   const { kind, coll } = entityArgs(b);
-  if (b.at !== undefined && !isNum(b.at)) throw invalid('entity.delete at must be a number');
+  if (b.at !== undefined && !isMillis(b.at)) throw invalid('entity.delete at must be epoch milliseconds');
   const at = b.at ?? ctx.now;
   existingActive(d, coll, kind, b.id);
   switch (kind) {
@@ -450,6 +465,57 @@ function restoreEntity(d: Draft, b: BodyOf<'entity.restore'>): OpBody[] {
   d.setRaw(coll, b.id, omitKeys(r, ['deletedAt']));
   const at = r.deletedAt;
   return [{ type: 'entity.delete', entity: kind, id: b.id, ...(isNum(at) ? { at } : {}) }];
+}
+
+/**
+ * Records that hold a reference to `id` (deleted ones included), which would dangle if it were
+ * removed outright.
+ */
+function referrers(d: Draft, kind: EntityKind, id: Id): string[] {
+  const out: string[] = [];
+  const add = (what: string, ids: readonly string[]): void => {
+    for (const x of ids) if (!(what === kind && x === id)) out.push(`${what} ${x}`);
+  };
+  switch (kind) {
+    case 'person':
+      add('name', d.lookup('nameP', id));
+      add('parentLink', unique([...d.lookup('linkChild', id), ...d.lookup('linkParent', id)]));
+      add('union', d.lookup('unionPartner', id));
+      add('tie', d.lookup('tieP', id));
+      add('event', d.lookup('eventP', id));
+      add('attribute', d.lookup('attrP', id));
+      add('note', d.lookup('noteP', id));
+      add('media', d.lookup('mediaP', id));
+      add('person', d.lookup('personGuardian', id));
+      add('claim', d.lookup('claimP', id));
+      add('member', d.lookup('memberP', id));
+      if (d.settings.founderIds?.includes(id)) out.push('settings.founderIds');
+      break;
+    case 'union':
+      add('parentLink', d.lookup('linkUnion', id));
+      add('event', d.lookup('eventU', id));
+      break;
+    case 'place':
+      add('event', d.lookup('eventPlace', id));
+      break;
+    case 'name':
+      add('name', d.lookup('nameVariant', id));
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/** Projection-only: removes a record outright. Idempotent; refuses while something references it. */
+function forgetEntity(d: Draft, b: BodyOf<'entity.forget'>): OpBody[] {
+  const { kind, coll } = entityArgs(b);
+  if (!isId(b.id)) throw invalid(`${kind} id must be a non-empty string`);
+  if (d.getRaw(coll, b.id) === undefined) return [];
+  const refs = referrers(d, kind, b.id);
+  if (refs.length) throw fail('conflict', `${kind} ${b.id} cannot be forgotten while ${refs.slice(0, 3).join(', ')} still reference it`);
+  d.remove(coll, b.id);
+  return [];
 }
 
 // ───────────── structural ops ─────────────
@@ -688,7 +754,7 @@ function unmergePersons(d: Draft, b: BodyOf<'person.unmerge'>): OpBody[] {
       const cur = d.getRaw(coll, key);
       if (!cur) throw fail('not-found', `person.unmerge: ${what} ${key} does not exist`);
       out.push(cur);
-      d.setRaw(coll, key, stripUndefined(r));
+      d.setRaw(coll, key, jsonClean(r));
     }
     return out;
   };
@@ -733,7 +799,7 @@ const restoreMembers = (members: Member[]): OpBody => ({ type: 'governance.resto
 
 function putMember(d: Draft, b: BodyOf<'member.put'>): OpBody[] {
   if (!isObj(b.member)) throw invalid('member.put needs a member object');
-  const m = stripUndefined(b.member as unknown as Record<string, unknown>);
+  const m = jsonClean(b.member as unknown as Record<string, unknown>);
   const msg = shapeError(m, MEMBER_SHAPE, 'member');
   if (msg) throw invalid(msg);
   if (m.role === 'owner') throw invalid('a new member cannot be the owner; transfer ownership with member.patch');
@@ -779,7 +845,7 @@ function userHasApprovedClaim(d: Draft, userId: UserId, exceptClaim?: Id): boole
 
 function requestClaim(d: Draft, b: BodyOf<'claim.request'>): OpBody[] {
   if (!isObj(b.claim)) throw invalid('claim.request needs a claim object');
-  const c = stripUndefined(b.claim as unknown as Record<string, unknown>);
+  const c = jsonClean(b.claim as unknown as Record<string, unknown>);
   const msg = shapeError(c, CLAIM_SHAPE, 'claim');
   if (msg) throw invalid(msg);
   const claim = c as unknown as Claim;
@@ -840,35 +906,43 @@ function decideClaim(d: Draft, b: BodyOf<'claim.decide'>, ctx: ApplyContext): Op
   return [inv];
 }
 
-/** Op types that may not be proposed in a suggestion (internal inverses and nested review). */
-const NOT_SUGGESTIBLE = ['suggestion.create', 'suggestion.decide', 'governance.restore', 'person.unmerge'];
+/** Op types that may not be proposed in a suggestion (internal inverses, projection-only ops and nested review). */
+const NOT_SUGGESTIBLE = ['suggestion.create', 'suggestion.decide', 'governance.restore', 'person.unmerge', 'entity.forget'];
 
-function suggestibleError(op: unknown): string | null {
-  const e = bodyShapeError(op);
+function suggestibleError(op: unknown, depth: number): string | null {
+  const e = bodyShapeError(op, depth);
   if (e) return e;
-  const o = op as OpBody;
+  return notSuggestible(op as OpBody);
+}
+
+function notSuggestible(o: OpBody): string | null {
   if (NOT_SUGGESTIBLE.includes(o.type)) return `${o.type} cannot be suggested`;
   if (o.type === 'batch') {
     for (const p of o.ops) {
-      const pe = suggestibleError(p);
+      const pe = notSuggestible(p);
       if (pe) return pe;
     }
   }
   return null;
 }
 
-function createSuggestion(d: Draft, b: BodyOf<'suggestion.create'>): OpBody[] {
+/**
+ * Stores a pending suggestion. Its ops sit one nesting level below this body. A record with
+ * `hiddenOps` is a projected copy sent by a server (applied by clients); servers refuse to
+ * accept one from a client in `authorize`.
+ */
+function createSuggestion(d: Draft, b: BodyOf<'suggestion.create'>, depth: number): OpBody[] {
   if (!isObj(b.suggestion)) throw invalid('suggestion.create needs a suggestion object');
-  const s = stripUndefined(b.suggestion as unknown as Record<string, unknown>);
+  const s = jsonClean(b.suggestion as unknown as Record<string, unknown>);
   const msg = shapeError(s, SUGGESTION_SHAPE, 'suggestion');
   if (msg) throw invalid(msg);
   const sug = s as unknown as Suggestion;
   if (sug.status !== 'pending' || sug.decidedBy !== undefined || sug.decidedAt !== undefined) {
     throw invalid('a new suggestion must be pending and undecided');
   }
-  if (sug.ops.length === 0) throw invalid('a suggestion needs at least one op');
+  if (sug.ops.length === 0 && sug.hiddenOps === undefined) throw invalid('a suggestion needs at least one op');
   for (const op of sug.ops) {
-    const e = suggestibleError(op);
+    const e = suggestibleError(op, depth + 1);
     if (e) throw invalid(`suggestion op: ${e}`);
   }
   if (d.get('suggestions', sug.id)) throw fail('already-exists', `suggestion ${sug.id} already exists`);
@@ -883,7 +957,14 @@ function decideSuggestion(d: Draft, b: BodyOf<'suggestion.decide'>, ctx: ApplyCo
   const s = d.get('suggestions', b.id);
   if (!s) throw fail('not-found', `suggestion ${b.id} does not exist`);
   if (s.status !== 'pending') throw fail('conflict', `suggestion ${b.id} is already ${s.status}`);
-  const opsInverse = b.status === 'approved' ? applyBody(d, { type: 'batch', ops: s.ops }, ctx, depth + 1) : [];
+  // The ops are applied one level below this body (as elements of Suggestion.ops), atomically
+  // with it. A projected copy holds only the ops its viewer may see (see Suggestion.hiddenOps).
+  const opsInverse: OpBody[] = [];
+  if (b.status === 'approved') {
+    const parts: OpBody[][] = [];
+    for (const op of s.ops) parts.push(applyBody(d, op, ctx, depth + 1));
+    opsInverse.push(...parts.reverse().flat());
+  }
   const next: Suggestion = { ...s, status: b.status, decidedBy: ctx.actor, decidedAt: ctx.now };
   if (b.comment !== undefined) next.comment = b.comment;
   d.set('suggestions', s.id, next);
@@ -904,7 +985,7 @@ function restoreGovernance(d: Draft, b: BodyOf<'governance.restore'>): OpBody[] 
       const cur = d.getRaw(coll, key);
       if (!cur) throw fail('not-found', `governance.restore: ${what} ${key} does not exist`);
       out.push(cur);
-      d.setRaw(coll, key, stripUndefined(r));
+      d.setRaw(coll, key, jsonClean(r));
     }
     return out;
   };

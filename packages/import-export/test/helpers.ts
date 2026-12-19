@@ -149,7 +149,8 @@ export function richTree(): TreeState {
   s.ties.t1 = { id: 't1', fromId: 'godfather', toId: 'vinayak', kind: 'godparent', occasion: 'naming', label: 'Kaka' };
   s.ties.t2 = { id: 't2', fromId: 'gita', toId: 'foster-kid', kind: 'guardian' };
 
-  s.attributes.a1 = { id: 'a1', personId: 'ramchandra', key: 'india.gotra', value: 'Kashyap', sensitivity: 'special', consent: { grantedBy: OWNER, at: NOW } };
+  // A pack field carries its field's privacy group, as @ft/packs' attributeFor stores it.
+  s.attributes.a1 = { id: 'a1', personId: 'ramchandra', key: 'india.gotra', value: 'Kashyap', sensitivity: 'special', group: 'special', consent: { grantedBy: OWNER, at: NOW } };
   s.attributes.a2 = { id: 'a2', personId: 'vinayak', key: 'contact.email', value: 'vinayak@example.org', sensitivity: 'normal' };
   s.attributes.a3 = { id: 'a3', personId: 'vinayak', key: 'custom.height-cm', value: 172, sensitivity: 'normal' };
   s.attributes.a4 = { id: 'a4', personId: 'shobha', key: 'custom.vegetarian', value: true, sensitivity: 'normal' };
@@ -235,7 +236,7 @@ export function structure(state: TreeState, opts: { media?: boolean } = {}): Rec
       (t) => `${t.fromId}|${t.toId}|${t.kind}`,
     ),
     attributes: sortBy(
-      Object.values(state.attributes).map((a) => ({ personId: a.personId, key: a.key, value: a.value, sensitivity: a.sensitivity, consent: a.consent })),
+      Object.values(state.attributes).map((a) => ({ personId: a.personId, key: a.key, value: a.value, sensitivity: a.sensitivity, group: a.group, consent: a.consent })),
       (a) => `${a.personId}|${a.key}`,
     ),
     notes: sortBy(

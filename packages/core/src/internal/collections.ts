@@ -86,6 +86,20 @@ export function stripUndefined<T extends object>(obj: T): T {
   return out as T;
 }
 
+/**
+ * Deep copy with JSON semantics for object properties: `undefined` values are dropped at every
+ * level, so a stored record (and every inverse that carries it) survives a JSON round trip
+ * unchanged. "__proto__" keys are skipped (bodies containing them are rejected anyway), and
+ * anything nested deeper than `maxDepth` is kept as is (validation rejects such shapes).
+ */
+export function jsonClean<T>(v: T, maxDepth = 64): T {
+  if (typeof v !== 'object' || v === null || maxDepth <= 0) return v;
+  if (Array.isArray(v)) return v.map((x: unknown) => jsonClean(x, maxDepth - 1)) as T;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) if (x !== undefined && k !== '__proto__') out[k] = jsonClean(x, maxDepth - 1);
+  return out as T;
+}
+
 export function omitKeys<T extends object>(obj: T, keys: readonly string[]): T {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) if (!keys.includes(k)) out[k] = v;

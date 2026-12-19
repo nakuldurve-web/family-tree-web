@@ -36,7 +36,11 @@ export interface FieldDef {
   type: 'text' | 'select' | 'place' | 'boolean';
   options?: FieldOption[];
   sensitivity: 'normal' | 'special';
-  /** Privacy group the field belongs to ("special" for special-category data). */
+  /**
+   * Privacy group the field belongs to ("special" for special-category data). attributeFor
+   * stores it as `Attribute.group`, which core enforces on top of the key and sensitivity.
+   * Never "media" or "relationships" (core rejects them on attributes; checkPack reports them).
+   */
   group: FieldGroup;
   /** Inherited down the father's line, the mother's line, or not at all. */
   inherit: 'patrilineal' | 'matrilineal' | 'none';

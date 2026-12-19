@@ -10,6 +10,7 @@ import { describe, expectTypeOf, it } from 'vitest';
 import type { z } from 'zod';
 import type {
   Attribute,
+  AttributeGroup,
   AttributeValue,
   Audience,
   Claim,
@@ -75,8 +76,12 @@ import type {
   ServerMessage,
 } from '../src/index';
 import {
+  AttributeGroupSchema,
   AttributeSchema,
   AttributeValueSchema,
+  ClientOpBodySchema,
+  ClientOpSchema,
+  EntityForgetSchema,
   AudienceSchema,
   BatchSchema,
   CalendarIdSchema,
@@ -183,6 +188,7 @@ describe('enum types', () => {
     expectTypeOf<z.infer<typeof ClaimStatusSchema>>().toEqualTypeOf<ClaimStatus>();
     expectTypeOf<z.infer<typeof SuggestionStatusSchema>>().toEqualTypeOf<SuggestionStatus>();
     expectTypeOf<z.infer<typeof FieldGroupSchema>>().toEqualTypeOf<FieldGroup>();
+    expectTypeOf<z.infer<typeof AttributeGroupSchema>>().toEqualTypeOf<AttributeGroup>();
     expectTypeOf<z.infer<typeof EntityKindSchema>>().toEqualTypeOf<EntityKind>();
     expectTypeOf<keyof typeof OP_BODY_SCHEMAS>().toEqualTypeOf<OpType>();
     expectTypeOf<OpErrorCode>().toExtend<OpRejectCode>();
@@ -221,6 +227,7 @@ describe('op types', () => {
     expectTypeOf<z.infer<typeof EntityPatchSchema>>().toEqualTypeOf<Body<'entity.patch'>>();
     expectTypeOf<z.infer<typeof EntityDeleteSchema>>().toEqualTypeOf<Body<'entity.delete'>>();
     expectTypeOf<z.infer<typeof EntityRestoreSchema>>().toEqualTypeOf<Body<'entity.restore'>>();
+    expectTypeOf<z.infer<typeof EntityForgetSchema>>().toEqualTypeOf<Body<'entity.forget'>>();
     expectTypeOf<z.infer<typeof SiblingsReorderSchema>>().toEqualTypeOf<Body<'siblings.reorder'>>();
     expectTypeOf<z.infer<typeof PersonMergeSchema>>().toEqualTypeOf<Body<'person.merge'>>();
     expectTypeOf<z.infer<typeof PersonUnmergeSchema>>().toEqualTypeOf<Body<'person.unmerge'>>();
@@ -240,6 +247,9 @@ describe('op types', () => {
     expectTypeOf<InferredOpBody>().toEqualTypeOf<OpBody>();
     expectTypeOf<z.infer<typeof OpBodySchema>>().toEqualTypeOf<OpBody>();
     expectTypeOf<z.infer<typeof OpSchema>>().toEqualTypeOf<Op>();
+    // The client direction refuses some values, not some types: core's authorize is the authority on what a client may send.
+    expectTypeOf<z.infer<typeof ClientOpBodySchema>>().toEqualTypeOf<OpBody>();
+    expectTypeOf<z.infer<typeof ClientOpSchema>>().toEqualTypeOf<Op>();
     // expect-type cannot compare SeqOp's nested intersection exactly; mutual assignability plus
     // equal key sets catches the same drift (a missing or extra envelope field, optional or not).
     expectTypeOf<z.infer<typeof SeqOpSchema>>().toExtend<SeqOp>();

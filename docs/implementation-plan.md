@@ -157,7 +157,8 @@ A pack is a versioned, schema-validated JSON bundle:
   "kinshipRules": [ /* ordered path patterns → terms per variant */ ],
   "fields": [ /* gotra, kuldevi/kuldevata, native place, … with sensitivity + inheritance rules */ ],
   "names": { "parts": [...], "display": {...}, "computedParts": {...} },
-  "calendars": ["gregorian", "hindu"], "reminders": [ /* shraddha by tithi, Pitru Paksha, birthdays */ ],
+  "calendars": ["gregorian", "hindu-amanta"], /* CalendarId values; also list "hindu-purnimanta" when a variant counts months purnimanta (hi) */
+  "reminders": [ /* shraddha by tithi, Pitru Paksha, birthdays */ ],
   "privacyDefaults": { /* e.g. hide contact fields from viewers */ },
   "linkTypes": ["birth", "adoptive", "step", "dattak"]
 }

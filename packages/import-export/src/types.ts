@@ -1,4 +1,5 @@
 import type { Id, Millis, Sex, TreeState, UserId } from '@ft/core';
+import type { CulturePack } from '@ft/packs';
 
 /** Envelope of a JSON backup ("download my tree"). Full and lossless. */
 export interface TreeBackup {
@@ -138,6 +139,14 @@ export interface BaseImportOptions {
   treeName: string;
   /** Record id generator (default: random UUIDs). */
   newId?: IdFactory;
+  /**
+   * Culture packs whose fields imported attributes may name. An attribute whose
+   * key is one of their fields ("india.gotra") is stored with that field's
+   * privacy group (`Attribute.group`, as @ft/packs' groupForAttribute gives it),
+   * whatever group the file names. Default: the packs that ship with the app
+   * (India). Pass [] to derive no group from a pack.
+   */
+  packs?: CulturePack[];
 }
 
 // ───────────────────────────── Legacy workbook ─────────────────────────────

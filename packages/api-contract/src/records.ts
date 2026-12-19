@@ -12,6 +12,7 @@
  */
 import { z } from 'zod';
 import { FamilyDateSchema, DatePartsSchema, GeoLocationSchema } from './dates';
+import { MAX_STORAGE_KEY } from './limits';
 import {
   DisplayNameSchema,
   FiniteSchema,
@@ -118,6 +119,13 @@ export const FIELD_GROUP_VALUES = [
   'relationships',
 ] as const;
 export const FieldGroupSchema = z.enum(FIELD_GROUP_VALUES);
+
+/**
+ * Field groups an Attribute.group may name (core's ATTRIBUTE_GROUPS): every field group
+ * except 'media' and 'relationships', which describe files and links, never a field value.
+ */
+export const ATTRIBUTE_GROUP_VALUES = ['names', 'dates', 'places', 'contact', 'attributes', 'special', 'notes'] as const;
+export const AttributeGroupSchema = z.enum(ATTRIBUTE_GROUP_VALUES);
 
 export const ENTITY_KINDS = [
   'person',
@@ -274,6 +282,12 @@ export const AttributeSchema = z
     key: TokenSchema.min(1),
     value: AttributeValueSchema,
     sensitivity: SensitivitySchema,
+    /**
+     * Privacy field group of the value (from the pack's FieldDef.group). It only narrows
+     * visibility: core shows the attribute when this group and the groups implied by the
+     * key and sensitivity are all visible to the viewer.
+     */
+    group: AttributeGroupSchema.optional(),
     consent: ConsentSchema.optional(),
     deletedAt: MillisSchema.optional(),
   })
@@ -306,7 +320,7 @@ export const MediaItemSchema = z
     id: IdSchema,
     kind: MediaKindSchema,
     /** Object key in private storage. Never a public URL. */
-    storageKey: z.string().min(1).max(1024),
+    storageKey: z.string().min(1).max(MAX_STORAGE_KEY),
     mime: MimeTypeSchema,
     bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     personIds: uniqueArray(IdSchema),

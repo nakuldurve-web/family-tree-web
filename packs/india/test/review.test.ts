@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matchPattern, termForPath } from '@ft/kinship';
 import type { CulturePack } from '@ft/packs';
-import { INDIA_VARIANTS, examplePath, indiaPack, noteConfidence, reviewRows, reviewTableMarkdown } from '../src/index';
+import { INDIA_VARIANTS, examplePath, indiaPack, noteConfidence, reviewRows, reviewTableMarkdown, ruleConfidence } from '../src/index';
 
 const REVIEW_PATH = fileURLToPath(new URL('../REVIEW.md', import.meta.url));
 const BEGIN = '<!-- BEGIN GENERATED TABLE -->';
@@ -34,6 +34,29 @@ describe('noteConfidence', () => {
   });
 });
 
+describe('ruleConfidence', () => {
+  it('reads the structured review field, with variant fallback', () => {
+    const rule = { pattern: 'F', terms: { mr: 'x', hi: 'y', 'en-IN': 'z' }, review: { status: 'draft' as const, confidence: { mr: 'low' as const, hi: 'medium' as const, 'en-IN': 'high' as const } } };
+    expect(ruleConfidence(rule, 'mr')).toBe('low');
+    expect(ruleConfidence(rule, 'india/hi')).toBe('medium');
+    expect(ruleConfidence(rule, 'en-IN')).toBe('high');
+    expect(ruleConfidence({ ...rule, review: { status: 'draft', confidence: { en: 'low' } } }, 'en-IN')).toBe('low');
+  });
+
+  it('falls back to the note convention when the review field does not say (old packs stay readable)', () => {
+    const note = 'needs native-speaker review (mr: low; hi: medium): text';
+    expect(ruleConfidence({ pattern: 'F', terms: { mr: 'x' }, note }, 'mr')).toBe('low');
+    expect(ruleConfidence({ pattern: 'F', terms: { mr: 'x' }, note, review: { status: 'draft', confidence: { hi: 'high' } } }, 'mr')).toBe('low');
+    expect(ruleConfidence({ pattern: 'F', terms: { mr: 'x' }, note, review: { status: 'draft', confidence: { mr: 'high' } } }, 'mr')).toBe('high');
+    expect(ruleConfidence({ pattern: 'F', terms: { mr: 'x' } }, 'mr')).toBe('high');
+  });
+
+  it('a disputed rule without a level for the variant is low', () => {
+    expect(ruleConfidence({ pattern: 'F', terms: { mr: 'x' }, review: { status: 'disputed' } }, 'mr')).toBe('low');
+    expect(ruleConfidence({ pattern: 'F', terms: { mr: 'x' }, review: { status: 'reviewed' } }, 'mr')).toBe('high');
+  });
+});
+
 describe('examplePath', () => {
   it('builds the most generic concrete path for a pattern', () => {
     const p = examplePath({ pattern: 'Par.eSib.Spo', when: { viewerSex: 'female' }, terms: { en: 'x' } });
@@ -52,6 +75,27 @@ describe('examplePath', () => {
 
   it('rejects invalid patterns', () => {
     expect(() => examplePath({ pattern: 'F..M', terms: { en: 'x' } })).toThrow(/invalid pattern/);
+    // Link kinds apply to parent, child and sibling steps ("B~step" is a stepbrother), never to spouse steps.
+    expect(() => examplePath({ pattern: 'H~step', terms: { en: 'x' } })).toThrow(/applies only to parent, child and sibling steps/);
+  });
+
+  it('gives qualified steps the link kind, half flag or union status the qualifier asks for', () => {
+    const ex = (pattern: string) => examplePath({ pattern, terms: { en: 'x' } }).steps;
+    expect(ex('F~step')).toEqual([{ code: 'F', link: 'step', personId: 'p1' }]);
+    expect(ex('Par~nonbirth.Ch~dattak').map((s) => [s.code, s.link])).toEqual([['P', 'adoptive'], ['C', 'dattak']]);
+    expect(ex('eB~half')).toEqual([{ code: 'B', age: 'e', link: 'birth', half: true, personId: 'p1' }]);
+    expect(ex('Sib~full')[0]).toMatchObject({ code: 'Sb', half: false });
+    expect(ex('H~former.W~current.Sp~widowed').map((s) => s.unionStatus)).toEqual(['divorced', 'current', 'widowed']);
+    // Groups: the first alternative, with its own qualifier or the group's.
+    expect(ex('(F~step|M~adoptive)')[0]).toMatchObject({ code: 'F', link: 'step' });
+    expect(ex('(B|Z)~half')[0]).toMatchObject({ code: 'B', half: true });
+    expect(ex(' F ~ step . W ')).toEqual([{ code: 'F', link: 'step', personId: 'p1' }, { code: 'W', link: 'union', personId: 'p2' }]);
+    // Unqualified steps stay as generic as before: birth links, no union status, not marked half.
+    expect(ex('F.B.W')).toEqual([
+      { code: 'F', link: 'birth', personId: 'p1' },
+      { code: 'B', age: 'u', link: 'birth', personId: 'p2' },
+      { code: 'W', link: 'union', personId: 'p3' },
+    ]);
   });
 
   it('every pack rule matches its own example', () => {
@@ -110,7 +154,49 @@ describe('reviewRows', () => {
     expect(fZH?.meaning).toBe("father's sister's husband");
     // No rule: the cell carries the description instead.
     const parF = rows.find((r) => r.pattern === 'Par.F');
-    expect(parF?.cells.hi).toMatchObject({ term: null, ruleIndex: null, confidence: null, description: 'माता/पिता के पिता' });
+    expect(parF?.cells.hi).toMatchObject({ term: null, ruleIndex: null, confidence: null, description: 'माता/पिता का पिता' });
+  });
+
+  it('glosses qualifiers in the meaning', () => {
+    const meaning = (pattern: string) => rows.find((r) => r.pattern === pattern)?.meaning;
+    expect(meaning('F~step')).toBe('father [step link]');
+    expect(meaning('B~half')).toBe('brother [half]');
+    expect(meaning('H~former')).toBe('husband [former marriage]');
+    expect(meaning('H~former.S')).toBe("husband's son [husband: former marriage]");
+    expect(meaning('H~current.W~current')).toBe("husband's wife [husband: current marriage; wife: current marriage]");
+    expect(meaning('F.B.S')).toBe("father's brother's son");
+  });
+
+  it('takes confidence from the structured review field', () => {
+    const fZH = rows.find((r) => r.pattern === 'F.Z.H');
+    expect(indiaPack.kinship.rules[fZH?.index ?? -1]?.review?.confidence).toMatchObject({ mr: 'low', hi: 'high' });
+    expect(fZH?.cells.mr?.confidence).toBe('low');
+    for (const row of rows) {
+      for (const variant of INDIA_VARIANTS) {
+        const cell = row.cells[variant];
+        if (cell?.ruleIndex == null) continue;
+        expect(cell.confidence).toBe(indiaPack.kinship.rules[cell.ruleIndex]?.review?.confidence?.[variant]);
+      }
+    }
+  });
+
+  it('marks rules whose review status is not draft', () => {
+    const one: CulturePack = {
+      ...indiaPack,
+      variants: [{ id: 'en', label: { en: 'English' }, locale: 'en', calendar: 'gregorian', script: 'Latn', direction: 'ltr' }],
+      kinship: {
+        rules: [
+          { pattern: 'F', terms: { en: 'father' }, review: { status: 'reviewed', confidence: { en: 'high' } } },
+          { pattern: 'M', terms: { en: 'mother' }, review: { status: 'disputed', confidence: { en: 'medium' } } },
+          { pattern: 'S', terms: { en: 'son' }, review: { status: 'draft', confidence: { en: 'medium' } } },
+        ],
+        fallback: { words: { en: { F: 'father', M: 'mother', S: 'son' } }, possessive: { en: "{owner}'s {thing}" }, self: { en: 'you' } },
+      },
+    };
+    const table = reviewTableMarkdown(one);
+    expect(table).toContain('| 1 | `F` | father | father | high (reviewed) |  |');
+    expect(table).toContain('| 2 | `M` | mother | mother | medium (disputed) |  |');
+    expect(table).toContain('| 3 | `S` | son | son | medium |  |');
   });
 
   it('works for a pack with a single English variant', () => {
@@ -155,6 +241,28 @@ describe('REVIEW.md', () => {
   it('starts with the native-speaker review warning', () => {
     const doc = readFileSync(REVIEW_PATH, 'utf8');
     expect(doc.slice(0, 600)).toMatch(/native-speaker review before launch/i);
+  });
+
+  it('explains review metadata, qualifiers and age-generalized overrides, and drops the limitations fixed this round', () => {
+    const doc = readFileSync(REVIEW_PATH, 'utf8');
+    for (const fixed of [
+      'Link kind is not visible to rules',
+      '**Half-siblings** get the same terms as full siblings',
+      'Union status is not visible to rules',
+      'match the exact path',
+      'Known gaps: a **widow**',
+      'A proper fix needs gender-aware templates',
+      'Confidence lives in each rule\'s `note`',
+      // Fixed in review: sibling link qualifiers and per-word agreement.
+      '**Step-siblings recorded through a step link.**',
+      '**Agreement follows the step, not the word.**',
+      'the table\'s संतान के संतान should read',
+    ]) {
+      expect(doc, fixed).not.toContain(fixed);
+    }
+    for (const topic of ['`review`', '`F~step`', '`Sib~half`', '`H~former`', '`H~widowed`', '`F.Z`', '`F.eZ`', '`F.yZ`', 'latest-husband', 'linkKinds', 'dattak', '`B~step`', '`H~former.W~former`', '"gender"']) {
+      expect(doc, topic).toContain(topic);
+    }
   });
 
   it('lists every rule path and term', () => {

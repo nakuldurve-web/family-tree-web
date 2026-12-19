@@ -19,7 +19,7 @@ import {
   unionsOf,
   type TreeState,
 } from '../src/index';
-import { TODAY, apply, attr, event, family, gdate, link, person, put, union, withMember } from './helpers';
+import { TODAY, apply, attr, base, event, family, gdate, link, person, put, union, withMember } from './helpers';
 
 describe('selectors', () => {
   it('getPerson / roleOf / memberForPerson', () => {
@@ -113,6 +113,28 @@ describe('siblingsOf', () => {
     expect(sib.fostered?.relation).toBe('other');
     expect(siblingsOf(s, 'me')[0]?.personId).toBe('bro');
     expect(siblingsOf(s, 'ghost')).toEqual([]);
+  });
+
+  it("is only 'half' when a different second birth parent is recorded (as @ft/kinship decides)", () => {
+    // Two brothers with only their father entered are not provably half-siblings.
+    const s = apply(
+      base(),
+      put('person', person('f', { sex: 'male' })),
+      put('person', person('m1', { sex: 'female' })),
+      put('person', person('b1', { sex: 'male' })),
+      put('person', person('b2', { sex: 'male' })),
+      put('parentLink', link('l-b1', 'b1', 'f')),
+      put('parentLink', link('l-b2', 'b2', 'f')),
+    );
+    expect(siblingsOf(s, 'b1').map((x) => x.relation)).toEqual(['full']);
+    expect(siblingsOf(s, 'b2').map((x) => x.relation)).toEqual(['full']);
+    // Recording b1's mother makes them provably half-siblings, seen from either side.
+    const t = apply(s, put('parentLink', link('l-b1-m', 'b1', 'm1')));
+    expect(siblingsOf(t, 'b1').map((x) => x.relation)).toEqual(['half']);
+    expect(siblingsOf(t, 'b2').map((x) => x.relation)).toEqual(['half']);
+    // Non-birth parents do not count as the second birth parent.
+    const u = apply(s, put('parentLink', link('l-b1-m', 'b1', 'm1', 'adoptive')));
+    expect(siblingsOf(u, 'b2').map((x) => x.relation)).toEqual(['full']);
   });
 });
 

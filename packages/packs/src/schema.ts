@@ -5,9 +5,11 @@
  */
 import { z } from 'zod';
 import type { CulturePack } from './types';
+import { SEMVER_RE } from './version';
 import {
-  CALENDAR_IDS, EVENT_TYPES, FALLBACK_WORD_KEYS, FIELD_GROUP_VALUES, FIXED_OBSERVANCES, NAME_KINDS, NAME_PART_TYPES,
-  OBSERVE_BY, PARENT_LINK_KINDS, SEXES, TIE_KINDS, TITHI_OBSERVANCES,
+  CALENDAR_IDS, EVENT_TYPES, FALLBACK_WORD_KEYS, FIELD_GROUP_VALUES, FIXED_OBSERVANCES, KINSHIP_CONFIDENCES,
+  KINSHIP_GENDERS, KINSHIP_REVIEW_STATUSES, NAME_KINDS, NAME_PART_TYPES, OBSERVE_BY, PARENT_LINK_KINDS, SEXES, TIE_KINDS,
+  TITHI_OBSERVANCES, UNION_STATUSES,
 } from './enums';
 
 /** Loose BCP 47 tag: a 2-8 letter language subtag followed by alphanumeric subtags. */
@@ -15,7 +17,6 @@ const LOCALE_RE = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
 /** Pack ids end up in attribute keys ("<pack>.<field>") and variant ids ("<pack>/<variant>"), so no dots or slashes. */
 const PACK_ID_RE = /^[a-z][a-z0-9-]*$/;
 const VARIANT_ID_RE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
-const SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const SCRIPT_RE = /^[A-Z][a-z]{3}$/;
 /** ISO 3166-1 alpha-2 or the "EEA" group. */
 const REGION_RE = /^(?:[A-Z]{2}|EEA)$/;
@@ -45,10 +46,13 @@ const NamePartTypeSchema = z.enum(NAME_PART_TYPES);
 export const ComputedPartRuleSchema = z
   .object({
     part: z.enum(['father-name', 'husband-name', 'patronymic', 'nasab']),
-    from: z.enum(['birth-father', 'current-husband', 'birth-mother', 'paternal-line']),
+    from: z.enum(['birth-father', 'current-husband', 'latest-husband', 'birth-mother', 'paternal-line']),
     sourcePart: NamePartTypeSchema,
     when: z.enum(['always', 'unmarried', 'married']),
     sex: z.enum(['female', 'male']).optional(),
+    // @ft/names treats an empty list as the default; in pack data it is rejected as meaningless.
+    statuses: z.array(z.enum(UNION_STATUSES)).min(1, 'list at least one union status, or leave statuses out for the default').optional(),
+    linkKinds: z.array(z.enum(PARENT_LINK_KINDS)).min(1, 'list at least one link kind, or leave linkKinds out for the default').optional(),
     depth: z.number().int().min(1).optional(),
     prefix: z.object({ female: z.string().optional(), male: z.string().optional(), any: z.string().optional() }).strict().optional(),
   })
@@ -78,17 +82,97 @@ export const PackVariantSchema = z
   })
   .strict();
 
+/** Review metadata of a rule (KinshipReview). Confidence is keyed by variant; checkPack checks the keys. */
+const KinshipReviewSchema = z
+  .object({
+    status: z.enum(KINSHIP_REVIEW_STATUSES),
+    confidence: z.record(nonEmpty, z.enum(KINSHIP_CONFIDENCES).optional()).optional(),
+    by: z.string().optional(),
+    note: z.string().optional(),
+  })
+  .strict();
+
+/**
+ * Patterns are checked by @ft/kinship's checkPattern in checkPack (the "~kind"
+ * qualifier grammar lives there), so here a pattern is any non-empty string.
+ */
 const KinshipRuleSchema = z
   .object({
     pattern: nonEmpty,
     when: z.object({ viewerSex: SexSchema.optional(), targetSex: SexSchema.optional() }).strict().optional(),
     terms: z.record(nonEmpty, nonEmpty),
     note: z.string().optional(),
+    review: KinshipReviewSchema.optional(),
   })
   .strict();
 
-const wordShape = Object.fromEntries(FALLBACK_WORD_KEYS.map((k) => [k, nonEmpty.optional()])) as {
-  [K in (typeof FALLBACK_WORD_KEYS)[number]]: z.ZodOptional<z.ZodString>;
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Whether a failed string-or-object union was given an object (its object branch failed below the root). */
+const objectFailedInside = (issue: z.ZodIssueOptionalMessage): boolean =>
+  issue.code === z.ZodIssueCode.invalid_union &&
+  (issue.unionErrors[1]?.issues ?? []).some((i) => !(i.code === z.ZodIssueCode.invalid_type && i.path.length === issue.path.length));
+
+/**
+ * The object branch's own problems behind a failed string-or-object union.
+ * A nested union given an object is flattened to its own problems; one given
+ * something else keeps its message ("must be …").
+ */
+function objectBranchIssues(issue: z.ZodIssueOptionalMessage): z.ZodIssue[] {
+  if (issue.code !== z.ZodIssueCode.invalid_union) return [];
+  // Branch 0 is the string, branch 1 the object (see stringOr).
+  const issues = issue.unionErrors[1]?.issues ?? [];
+  return issues.flatMap((i) => (objectFailedInside(i) ? objectBranchIssues(i) : [i]));
+}
+
+/**
+ * A non-empty string or a strict object, typed by zod (so the compile-time
+ * proof below covers it). zod reports fixable problems of an object (an empty
+ * value, an unknown key) at their own path; when the object misses a required
+ * key it fails as a whole, and the message names both shapes plus the problem
+ * ("must be … (oblique.m: Required)").
+ */
+const stringOr = <T extends z.ZodTypeAny>(object: T, shape: string) =>
+  z.union([nonEmpty, object], {
+    errorMap: (issue, ctx) => {
+      const base = `must be ${shape}`;
+      if (!isPlainObject(ctx.data)) return { message: base };
+      const detail = objectBranchIssues(issue)
+        .map((i) => {
+          const rel = i.path.slice(issue.path.length);
+          return rel.length === 0 ? i.message : `${formatIssuePath(rel)}: ${i.message}`;
+        })
+        .join('; ');
+      return { message: detail === '' ? base : `${base} (${detail})` };
+    },
+  });
+
+/**
+ * KinshipWord: a word, or { word, oblique?, gender? } where the oblique form is used before a
+ * possessive and gender (m, f, n) picks the possessive template when the word is possessed.
+ */
+const KinshipWordSchema = stringOr(
+  z.object({ word: nonEmpty, oblique: nonEmpty.optional(), gender: z.enum(KINSHIP_GENDERS).optional() }).strict(),
+  'a word or { "word": "…", "oblique": "…" }',
+);
+
+const GenderedTemplatesSchema = z.object({ m: nonEmpty, f: nonEmpty, n: nonEmpty.optional() }).strict();
+
+/** KinshipPossessive: one template, or templates by the grammatical gender of the possessed word (with an optional oblique). */
+const KinshipPossessiveSchema = stringOr(
+  z
+    .object({
+      m: nonEmpty,
+      f: nonEmpty,
+      n: nonEmpty.optional(),
+      oblique: stringOr(GenderedTemplatesSchema, 'a template or { "m": "…", "f": "…", "n": "…" }').optional(),
+    })
+    .strict(),
+  'a template or { "m": "…", "f": "…", "n": "…", "oblique": … }',
+);
+
+const wordShape = Object.fromEntries(FALLBACK_WORD_KEYS.map((k) => [k, KinshipWordSchema.optional()])) as {
+  [K in (typeof FALLBACK_WORD_KEYS)[number]]: z.ZodOptional<typeof KinshipWordSchema>;
 };
 
 export const KinshipRuleSetSchema = z
@@ -97,7 +181,7 @@ export const KinshipRuleSetSchema = z
     fallback: z
       .object({
         words: z.record(nonEmpty, z.object(wordShape).strict()),
-        possessive: z.record(nonEmpty, nonEmpty),
+        possessive: z.record(nonEmpty, KinshipPossessiveSchema),
         self: z.record(nonEmpty, nonEmpty),
       })
       .strict(),

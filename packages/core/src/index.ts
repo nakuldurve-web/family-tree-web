@@ -34,4 +34,13 @@ export {
 } from './graph';
 
 // privacy
-export { audienceFor, canSee, visibleGroups, projectState, opAffectsVisibility, projectOp } from './privacy';
+export {
+  audienceFor,
+  canSee,
+  visibleGroups,
+  createVisibility,
+  projectState,
+  opAffectsVisibility,
+  projectOp,
+  type Visibility,
+} from './privacy';

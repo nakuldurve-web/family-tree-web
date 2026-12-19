@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TreeState } from '@ft/core';
+import { formatHlc, parseHlc, type TreeState } from '@ft/core';
 import { PROTOCOL_VERSION } from '@ft/api-contract';
 import { MemoryStorage, SyncClient, UNSYNCED_SEQ, parsePersistedTree, type PersistedTree, type SyncEvent, type SyncStorage } from '../src/index';
 import { placeholderState } from '../src/internal/ops';
@@ -191,6 +191,18 @@ describe('persistence', () => {
     await client.flush();
     expect(storage.peek(TREE)?.pending).toEqual([good]);
     expect(storage.peek(TREE)?.hlc).toBeNull();
+  });
+
+  it('drops a persisted clock beyond any storable time, so the client can still submit', async () => {
+    // Written by a build that observed such an op from a server that did not refuse it yet: every
+    // op stamped after it would carry a time core refuses to apply.
+    const storage = new MemoryStorage();
+    const poisoned = formatHlc({ time: 9_000_000_000_000_000, counter: 3, node: 'evil' });
+    storage.putRaw(TREE, { confirmed: base(), seq: 1, pending: [], hlc: poisoned });
+    const { client } = newClient(storage);
+    await client.start();
+    const op = client.submit(putPerson('p8'));
+    expect(parseHlc(op.hlc).time).toBeLessThan(9_000_000_000_000_000);
   });
 
   it('reports save failures without breaking the client', async () => {

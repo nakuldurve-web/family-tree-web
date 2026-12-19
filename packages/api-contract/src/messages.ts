@@ -2,28 +2,29 @@
  * WebSocket protocol for /trees/:id/sync.
  *
  * Client → server: `hello` first (protocol version, last seq it holds, client id),
- * then `ops` and `ping`. Server → client: `welcome` (identity and role), then a
- * `snapshot` or the missing `ops`, `ack` / `suggested` / `reject` per op sent,
- * `error` for connection-level problems, `pong`.
+ * then `ops`, `undo` and `ping`. Server → client: `welcome` (identity and role),
+ * then a snapshot (one `snapshot` message, or `snapshot-chunk` messages when it
+ * does not fit one) or the missing `ops`, `ack` / `suggested` / `reject` per op
+ * or undo sent, `error` for connection-level problems, `pong`.
  *
  * Every message is one JSON text frame of at most MAX_MESSAGE_BYTES UTF-8 bytes,
  * in either direction; senders split long op runs into chunks of
- * MAX_OPS_PER_MESSAGE.
+ * MAX_OPS_PER_MESSAGE, and servers split large snapshots with encodeSnapshot.
+ *
+ * Direction matters for op bodies: servers send what core's privacy projection
+ * produces (entity.forget, suggestions with hiddenOps); clients may never send
+ * those (ClientOpSchema), because a projected copy sent back would overwrite the
+ * full record with its redaction.
  */
 import { z } from 'zod';
 import type { OpErrorCode } from '@ft/core';
-import {
-  MAX_JSON_DEPTH,
-  MAX_MESSAGE_BYTES,
-  MAX_MESSAGE_TEXT,
-  MAX_OPS_PER_MESSAGE,
-  MAX_PATH_SEGMENT,
-  MAX_REPORTED_ISSUES,
-} from './limits';
-import { IdSchema, SeqSchema, UserIdSchema, UuidSchema, clipText, isPlainObject } from './primitives';
+import { MAX_JSON_DEPTH, MAX_MESSAGE_BYTES, MAX_MESSAGE_TEXT, MAX_OPS_PER_MESSAGE, MAX_SNAPSHOT_CHUNKS } from './limits';
+import { IdSchema, SeqSchema, UserIdSchema, UuidSchema, isPlainObject } from './primitives';
 import { RoleSchema } from './records';
-import { OpSchema, SeqOpSchema } from './ops';
+import { ClientOpSchema, SeqOpSchema } from './ops';
 import { TreeStateSchema } from './state';
+import { isWellFormed } from './internal/chunk';
+import { describe, firstIssueText, toIssues } from './internal/issues';
 
 /** Human-readable explanation accompanying a code. */
 const MessageTextSchema = z.string().max(MAX_MESSAGE_TEXT);
@@ -45,6 +46,8 @@ export const OP_REJECT_CODES = [
   /** Plan limit reached (e.g. editors on the free plan). */
   'limit-exceeded',
   'rate-limited',
+  /** `undo` only: an op logged after the one to undo changed a record its inverse touches. */
+  'undo-conflict',
 ] as const;
 export const OpRejectCodeSchema = z.enum(OP_REJECT_CODES);
 export type OpRejectCode = z.infer<typeof OpRejectCodeSchema>;
@@ -62,6 +65,8 @@ export const WS_ERROR_CODES = [
   'forbidden',
   'not-found',
   'rate-limited',
+  /** The viewer's projected tree exceeds MAX_SNAPSHOT_BYTES; reconnecting does not help until it shrinks. */
+  'snapshot-too-large',
   'internal',
 ] as const;
 export const WsErrorCodeSchema = z.enum(WS_ERROR_CODES);
@@ -84,13 +89,59 @@ export const ClientHelloSchema = z
 export const ClientOpsSchema = z
   .object({
     t: z.literal('ops'),
-    ops: z.array(OpSchema).min(1).max(MAX_OPS_PER_MESSAGE),
+    /** Projection-only bodies (entity.forget, suggestions with hiddenOps) are refused at any depth. */
+    ops: z.array(ClientOpSchema).min(1).max(MAX_OPS_PER_MESSAGE),
   })
   .strict();
 
 export const ClientPingSchema = z.object({ t: z.literal('ping') }).strict();
 
-export const ClientMessageSchema = z.discriminatedUnion('t', [ClientHelloSchema, ClientOpsSchema, ClientPingSchema]);
+/**
+ * Server-side undo (protocol 2): asks the server to undo an op it applied earlier.
+ * Clients never send inverses: the server replays the inverse @ft/core returned
+ * when it applied `opId`. Rules the server applies:
+ * - Before `hello`: `error` 'hello-required', as for `ops`.
+ * - `undoOpId` is a fresh UUID the client chose; it names the undo as an opId
+ *   names an op, and must differ from `opId`. The server deduplicates on it like
+ *   an opId: a repeated undo (e.g. resent after a reconnect) gets the outcome of
+ *   the first, and an undoOpId already used by another op is rejected 'conflict'.
+ * - Replies reuse `ack` / `reject` with `opId: undoOpId`; never `suggested`.
+ * - 'not-found': the server holds no inverse for `opId`: unknown, never applied
+ *   (rejected), older than the server's undo history window (server policy), or
+ *   an op that changed nothing (its inverse is empty).
+ * - 'forbidden': the requester is neither the op's actor nor an admin or owner of
+ *   the tree, or core's authorize does not let the requester apply the inverse now
+ *   (an undo is never turned into a suggestion).
+ * - 'undo-conflict': an op logged after `opId` changed a record the inverse
+ *   touches (an entity record by kind and id, a member, claim or suggestion, or the
+ *   tree settings). Undoing the same op twice is such a conflict.
+ * - Otherwise the inverse is applied as one op (the single inverse body, or a batch
+ *   of them) with opId = undoOpId, actor = the requester and an hlc from the
+ *   server's clock, logged and broadcast like any op: every connection, the
+ *   requester's included, receives it projected (or a snapshot) before the
+ *   requester's `ack { opId: undoOpId, seq }`. When core refuses the inverse,
+ *   `reject` carries core's code.
+ * - An op answered `suggested` is undone through the suggestion.create the server
+ *   logged for it: its inverse withdraws the suggestion while it is pending.
+ * - The undo has an inverse of its own: undoing `undoOpId` redoes the op.
+ */
+export const ClientUndoSchema = z
+  .object({
+    t: z.literal('undo'),
+    /** The op to undo, as the client sent it (or as it reached the client in `ops`). */
+    opId: UuidSchema,
+    /** A new UUID chosen by the client: the undo's own op id, echoed in ack / reject. */
+    undoOpId: UuidSchema,
+  })
+  .strict();
+
+export const ClientMessageSchema = z
+  .discriminatedUnion('t', [ClientHelloSchema, ClientOpsSchema, ClientUndoSchema, ClientPingSchema])
+  .superRefine((m, ctx) => {
+    if (m.t === 'undo' && m.undoOpId === m.opId) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['undoOpId'], message: 'undoOpId must be a new id, not the opId being undone' });
+    }
+  });
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
 // ───────────── server → client ─────────────
@@ -113,6 +164,35 @@ export const ServerSnapshotSchema = z
     seq: SeqSchema,
     /** Already projected for this viewer. */
     state: TreeStateSchema,
+  })
+  .strict();
+
+/**
+ * One slice of a snapshot too large for a single `snapshot` message (protocol 2).
+ * The rules (see snapshot.ts; encodeSnapshot and SnapshotAssembler implement them):
+ * - A snapshot whose `snapshot` message fits MAX_MESSAGE_BYTES is always sent as
+ *   that single message; only larger ones are chunked, so `count` is at least 2.
+ * - The chunks of one snapshot are sent back to back, in order: `index` runs
+ *   0 … count − 1, and `seq` and `count` are the same in every chunk. Any other
+ *   server message between the first and the last chunk is a protocol error.
+ * - `data` slices are non-empty and end on code point boundaries (a surrogate
+ *   pair is never split, so a slice never holds a lone surrogate). Joined in
+ *   index order they are the JSON text of the projected TreeState, exactly what
+ *   `state` would be in a `snapshot` message, at most MAX_SNAPSHOT_BYTES UTF-8
+ *   bytes; once complete it is handled like `{ t: 'snapshot', seq, state }`.
+ * Rules that span messages (order, index < count) are checked by the assembler.
+ */
+export const ServerSnapshotChunkSchema = z
+  .object({
+    t: z.literal('snapshot-chunk'),
+    seq: SeqSchema,
+    index: z.number().int().nonnegative().max(MAX_SNAPSHOT_CHUNKS - 1),
+    count: z.number().int().min(2, 'a snapshot that fits one message is sent as `snapshot`').max(MAX_SNAPSHOT_CHUNKS),
+    data: z
+      .string()
+      .min(1)
+      .max(MAX_MESSAGE_BYTES)
+      .refine(isWellFormed, 'chunk data holds a lone surrogate: chunks must not split a surrogate pair'),
   })
   .strict();
 
@@ -144,6 +224,7 @@ export const ServerPongSchema = z.object({ t: z.literal('pong') }).strict();
 export const ServerMessageSchema = z.discriminatedUnion('t', [
   ServerWelcomeSchema,
   ServerSnapshotSchema,
+  ServerSnapshotChunkSchema,
   ServerOpsSchema,
   ServerAckSchema,
   ServerSuggestedSchema,
@@ -230,21 +311,6 @@ export function jsonDepth(value: unknown): number {
   return max;
 }
 
-function clipPath(path: readonly (string | number)[]): (string | number)[] {
-  return path.map((p) => (typeof p === 'string' ? clipText(p, MAX_PATH_SEGMENT) : p));
-}
-
-function toIssues(error: z.ZodError): MessageIssue[] {
-  return error.issues
-    .slice(0, MAX_REPORTED_ISSUES)
-    .map((i) => ({ path: clipPath(i.path), code: i.code, message: clipText(i.message, MAX_MESSAGE_TEXT) }));
-}
-
-function describe(path: readonly (string | number)[], message: string): string {
-  const where = clipPath(path).join('.');
-  return clipText(where ? `${where}: ${message}` : message, MAX_MESSAGE_TEXT);
-}
-
 function rejectedOpsOf(value: unknown, error: z.ZodError): RejectedOp[] | undefined {
   if (!isPlainObject(value) || value.t !== 'ops' || !Array.isArray(value.ops)) return undefined;
   const ops: unknown[] = value.ops;
@@ -276,9 +342,7 @@ function parseMessage<S extends z.ZodTypeAny>(raw: string, schema: S): ParseResu
   if (jsonDepth(value) > MAX_JSON_DEPTH) return fail('too-deep', `message nests deeper than ${MAX_JSON_DEPTH} levels`);
   const r = schema.safeParse(value);
   if (r.success) return { ok: true, msg: r.data };
-  const first = r.error.issues[0];
-  const message = first ? describe(first.path, first.message) : 'invalid message';
-  return fail('invalid-message', message, toIssues(r.error), rejectedOpsOf(value, r.error));
+  return fail('invalid-message', firstIssueText(r.error, 'invalid message'), toIssues(r.error), rejectedOpsOf(value, r.error));
 }
 
 export function parseClientMessage(raw: string): ParseResult<ClientMessage> {

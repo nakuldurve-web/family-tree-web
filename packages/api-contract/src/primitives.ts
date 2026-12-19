@@ -4,21 +4,23 @@
  * (e.g. into a record that is later re-sent to every member).
  */
 import { z } from 'zod';
-import { MAX_EMAIL, MAX_ID, MAX_NAME, MAX_STRING, MAX_TOKEN, MAX_URL } from './limits';
+import { MAX_EMAIL, MAX_ID, MAX_MILLIS, MAX_NAME, MAX_STRING, MAX_TOKEN, MAX_URL } from './limits';
 
 /**
- * Record ids and user ids: 1–64 URL-safe characters (RFC 3986 unreserved plus ':').
- * Ids appear in REST paths and storage keys, so they never need escaping and can
- * never be "__proto__" (prototype pollution when used as a record key) or a
- * dot-only segment ("." / "..", path traversal).
+ * Record ids and user ids: 1–64 characters of [A-Za-z0-9_-] (the URL-safe base64
+ * alphabet; UUIDs qualify), never "__proto__". This is exactly @ft/core's id rule
+ * (protocol 2; protocol 1 also allowed '.', ':' and '~', which core refuses), so
+ * every id the wire accepts can be stored and vice versa. Ids appear in REST paths
+ * and storage keys, so they never need escaping, can never be a dot segment
+ * ("." / "..", path traversal) and never pollute a prototype when used as a key.
  */
-export const ID_PATTERN = /^(?!__proto__$)(?!\.+$)[A-Za-z0-9_.:~-]+$/;
+export const ID_PATTERN = /^(?!__proto__$)[A-Za-z0-9_-]+$/;
 
 export const IdSchema = z
   .string()
   .min(1, 'id must not be empty')
   .max(MAX_ID, `id must be at most ${MAX_ID} characters`)
-  .regex(ID_PATTERN, 'id may only contain A-Z a-z 0-9 _ . : ~ - and must not be "__proto__" or dots only');
+  .regex(ID_PATTERN, 'id may only contain A-Z a-z 0-9 _ - and must not be "__proto__"');
 
 export const UserIdSchema = IdSchema;
 
@@ -29,10 +31,7 @@ export const UserIdSchema = IdSchema;
  */
 export const UserRefSchema = z.string().max(MAX_ID);
 
-/** Largest epoch-ms value a JS Date can hold. */
-const MAX_MILLIS = 8_640_000_000_000_000;
-
-/** Epoch milliseconds (integer, not before 1970). */
+/** Epoch milliseconds (integer, not before 1970, at most MAX_MILLIS). */
 export const MillisSchema = z.number().int().nonnegative().max(MAX_MILLIS);
 
 /** Position in a tree's op log; 0 means "nothing yet". */

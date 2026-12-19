@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { checkPack, type CulturePack } from '../src/index';
-import { testPack } from './fixtures';
+import { checkRules } from '@ft/kinship';
+import { checkPack, validatePack, type CulturePack } from '../src/index';
+import { richPack, testPack } from './fixtures';
 
 function withPack(edit: (p: CulturePack) => void): string[] {
   const p = testPack();
@@ -239,6 +240,145 @@ describe('checkPack', () => {
       });
       expect(problems).toEqual(['reminders: duplicate reminder id "birthday"', 'reminders[6].leadDays: duplicate lead day 1']);
     });
+  });
+
+  describe('kinship qualifiers, review metadata and gendered fallbacks', () => {
+    function withRich(edit: (p: CulturePack) => void): string[] {
+      const p = richPack();
+      edit(p);
+      return checkPack(p);
+    }
+
+    it('the rich pack is clean, and kinship agrees about its rules', () => {
+      expect(checkPack(richPack())).toEqual([]);
+      expect(checkPack(validatePack(JSON.parse(JSON.stringify(richPack()))))).toEqual([]);
+      expect(checkRules(richPack().kinship.rules)).toEqual([]);
+    });
+
+    it.each(['F~step', 'Par~nonbirth', '(F|M)~adoptive', '(F~step|M~adoptive)', 'F.eB~half', 'Sib~full.Ch', 'Spo~widowed', 'H~former', 'W~current', 'Ch~dattak', 'eB~step', 'Sib~nonbirth'])(
+      'accepts the qualified pattern %j',
+      (pattern) => {
+        expect(withRich((p) => (p.kinship.rules[0]!.pattern = pattern))).toEqual([]);
+      },
+    );
+
+    it.each([
+      // Link kinds apply to sibling steps too ("B~step" is a stepbrother), never to spouse steps.
+      ['H~step', /qualifier/],
+      ['B~former', /qualifier/],
+      ['F~bogus', /bogus/],
+      ['F~step~birth', /qualifier/],
+      ['*~half', /qualifier/],
+      ['H~half', /qualifier/],
+      ['(F~step|M)~adoptive', /qualifier/],
+      ['~F', /./],
+      ['F~', /./],
+    ])('reports the bad qualified pattern %j with kinship\'s message', (pattern, message) => {
+      const problems = withRich((p) => (p.kinship.rules[0]!.pattern = pattern));
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/^kinship\.rules\[0\]\.pattern: /);
+      expect(problems[0]).toMatch(message);
+      // The message is kinship's own (checkRules says the same about the rule).
+      const fromKinship = checkRules([{ pattern, terms: { mr: 'x' } }]);
+      expect(fromKinship).toHaveLength(1);
+      expect(problems[0]).toBe(`kinship.rules[0].pattern: ${fromKinship[0]!.replace(/^rule 1: /, '')}`);
+    });
+
+    it('review confidence keys must name variants of the pack', () => {
+      expect(withRich((p) => (p.kinship.rules[0]!.review = { status: 'reviewed', confidence: { mr: 'high', gu: 'low', 'testpack/hi': 'low', en: 'medium' } }))).toEqual([
+        'kinship.rules[0].review.confidence.gu: "gu" is not a variant of this pack',
+      ]);
+    });
+
+    it('problems only kinship knows about are reported against the rule (unvalidated packs)', () => {
+      const problems = withRich((p) => {
+        (p.kinship.rules[1] as { review: unknown }).review = { status: 'approved', reviewer: 'x' };
+      });
+      expect(problems).toEqual([
+        'kinship.rules[1]: review.status must be draft, reviewed or disputed',
+        'kinship.rules[1]: unknown review field review.reviewer (supported: status, confidence, by, note)',
+      ]);
+    });
+
+    it('a gendered possessive counts as a template for its variant; one without usable m and f does not', () => {
+      expect(withRich((p) => (p.kinship.fallback.possessive = { mr: { m: '{owner}चा {thing}', f: '{owner}ची {thing}' }, hi: '{owner} के {thing}', en: "{owner}'s {thing}" }))).toEqual([]);
+      const problems = withRich((p) => {
+        p.kinship.fallback.possessive.mr = { m: '{owner}चा {thing}', f: '  ' };
+        (p.kinship.fallback.possessive as Record<string, unknown>).hi = { m: '{owner} का {thing}' };
+      });
+      expect([...problems].sort()).toEqual([
+        'kinship.fallback.possessive: no possessive template for variant "hi"',
+        'kinship.fallback.possessive: no possessive template for variant "mr"',
+      ]);
+    });
+
+    it('every template of a gendered possessive must use both {owner} and {thing}', () => {
+      const problems = withRich((p) => {
+        p.kinship.fallback.possessive.mr = { m: '{owner}चा', f: '{owner}ची {thing}', n: '{thing}', oblique: { m: '{owner}च्या {thing}', f: 'च्या {thing}', n: '{owner}च्या' } };
+        p.kinship.fallback.possessive.hi = { m: '{owner} का {thing}', f: '{owner} की {thing}', oblique: '{owner} के' };
+      });
+      expect(problems).toEqual([
+        'kinship.fallback.possessive.mr.m: template "{owner}चा" must contain both {owner} and {thing}',
+        'kinship.fallback.possessive.mr.n: template "{thing}" must contain both {owner} and {thing}',
+        'kinship.fallback.possessive.mr.oblique.f: template "च्या {thing}" must contain both {owner} and {thing}',
+        'kinship.fallback.possessive.mr.oblique.n: template "{owner}च्या" must contain both {owner} and {thing}',
+        'kinship.fallback.possessive.hi.oblique: template "{owner} के" must contain both {owner} and {thing}',
+      ]);
+    });
+
+    it('word objects count as words; ones without usable text do not', () => {
+      expect(withRich((p) => (p.kinship.fallback.words.hi = { F: { word: 'पिता' } }))).toEqual([]);
+      expect(withRich((p) => (p.kinship.fallback.words.hi = { F: { word: '  ', oblique: 'पिता' }, M: ' ' }))).toEqual([
+        'kinship.fallback.words: no fallback words for variant "hi"',
+      ]);
+    });
+  });
+
+  describe('name rules', () => {
+    function withRich(edit: (p: CulturePack) => void): string[] {
+      const p = richPack();
+      edit(p);
+      return checkPack(p);
+    }
+
+    it('linkKinds on a rule that reads no parents is reported (it would be ignored)', () => {
+      expect(withRich((p) => (p.names.computed![2]!.linkKinds = ['adoptive']))).toEqual([
+        'names.computed[2].linkKinds: only rules that read parents (birth-father, birth-mother, paternal-line) use linkKinds, not "latest-husband"',
+      ]);
+    });
+
+    it('statuses on a rule that applies always and reads no unions is reported; variant rules are checked too', () => {
+      const problems = withRich((p) => {
+        p.names.computed![0]!.statuses = ['current'];
+        p.variants[2]!.names!.computed = [{ part: 'husband-name', from: 'current-husband', sourcePart: 'given', when: 'married', linkKinds: ['birth'] }];
+      });
+      expect(problems).toEqual([
+        'names.computed[0].statuses: the rule applies "always" and does not read unions, so statuses is never used',
+        'variants[2].names.computed[0].linkKinds: only rules that read parents (birth-father, birth-mother, paternal-line) use linkKinds, not "current-husband"',
+      ]);
+    });
+
+    it('statuses are used by married/unmarried rules and by latest-husband', () => {
+      expect(withRich((p) => {
+        p.names.computed![2]!.when = 'always';
+        p.names.computed![1]!.statuses = ['current'];
+      })).toEqual([]);
+    });
+  });
+
+  it('a pack id that collides with core\'s attribute namespaces is reported', () => {
+    for (const id of ['contact', 'custom']) {
+      expect(withPack((p) => (p.id = id))).toEqual([`id: "${id}" is reserved: attribute keys "${id}.*" have a meaning of their own in core`]);
+    }
+  });
+
+  it('a field group that cannot hold a value is reported (core rejects it on attributes)', () => {
+    expect(withPack((p) => (p.fields[1]!.group = 'media'))).toEqual([
+      'fields[1].group: "media" describes files or links, not a field value; use names, dates, places, contact, attributes, special or notes',
+    ]);
+    expect(withPack((p) => (p.fields[4]!.group = 'relationships'))).toEqual([
+      'fields[4].group: "relationships" describes files or links, not a field value; use names, dates, places, contact, attributes, special or notes',
+    ]);
   });
 
   it('collects problems from every class at once', () => {

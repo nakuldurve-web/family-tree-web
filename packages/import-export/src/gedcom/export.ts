@@ -12,8 +12,9 @@
  * - ParentLink → FAMC with PEDI; sibling rank → _SIBRANK. When the links of
  *   one child in one family differ (kind, rank, or only one partner is a
  *   parent) each link is spelled out with _PARENT.
- * - Tie → _TIE, Attribute → _ATTR, Note → NOTE (tree-level notes → shared
- *   notes), MediaItem → OBJE.
+ * - Tie → _TIE, Attribute → _ATTR (TYPE key, _VTYPE, _SENS, _GROUP privacy
+ *   group, _CONSENT), Note → NOTE (tree-level notes → shared notes),
+ *   MediaItem → OBJE.
  * - Dates: see dates.ts.
  *
  * With `nameRules`, the NAME line shows computed parts too (e.g. the Marathi
@@ -420,6 +421,7 @@ export function exportGedcom(state: TreeState, opts: GedcomExportOptions): strin
       node('TYPE', a.key),
       vtype !== 'string' && node('_VTYPE', vtype),
       a.sensitivity !== 'normal' && node('_SENS', a.sensitivity),
+      a.group !== undefined && node('_GROUP', a.group),
       a.consent && node('_CONSENT', a.consent.grantedBy, [node('_AT', String(a.consent.at))]),
     ]);
   };

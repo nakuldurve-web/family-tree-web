@@ -1,0 +1,158 @@
+/**
+ * Gender-aware possessive templates and oblique word forms in fallback descriptions.
+ * The Hindi-like and Marathi-like tables are small test fixtures, not the India pack.
+ */
+import { describe, expect, it } from 'vitest';
+import { describePath, isFallbackWord, isPossessiveTemplate, stepWords, type KinPath, type KinStep, type KinshipFallback } from '../src/index';
+import { RULES } from './fixtures';
+
+function path(key: string): KinPath {
+  const steps: KinStep[] =
+    key === ''
+      ? []
+      : key.split('.').map((tok, i) => {
+          const m = /^([eyu]?)(.+)$/.exec(tok) as RegExpExecArray;
+          const code = m[2] as KinStep['code'];
+          return code === 'B' || code === 'Z' || code === 'Sb' ? { code, age: (m[1] || 'u') as KinStep['age'], personId: `p${i}` } : { code, personId: `p${i}` };
+        });
+  return { viewerId: 'v', targetId: 't', viewerSex: 'male', targetSex: 'male', steps };
+}
+
+/** Hindi-like: का (m), की (f); a masculine possessed noun that owns a further possessive takes के. */
+const HI: KinshipFallback = {
+  words: {
+    hi: {
+      F: 'पिता',
+      M: 'माँ',
+      P: 'अभिभावक',
+      B: 'भाई',
+      Z: 'बहन',
+      Sb: 'सहोदर',
+      S: { word: 'बेटा', oblique: 'बेटे' },
+      D: 'बेटी',
+      C: 'संतान',
+      H: 'पति',
+      W: 'पत्नी',
+      eB: { word: 'बड़ा भाई', oblique: 'बड़े भाई' },
+    },
+  },
+  possessive: { hi: { m: '{owner} का {thing}', f: '{owner} की {thing}', oblique: { m: '{owner} के {thing}', f: '{owner} की {thing}' } } },
+  self: { hi: 'आप' },
+};
+
+/** Marathi-like: चा / ची / चे by gender; च्या whenever the possessed noun owns a further possessive. */
+const MR: KinshipFallback = {
+  words: {
+    mr: {
+      F: { word: 'वडील', oblique: 'वडिलां' },
+      M: 'आई',
+      B: { word: 'भाऊ', oblique: 'भावा' },
+      Z: { word: 'बहीण', oblique: 'बहिणी' },
+      S: { word: 'मुलगा', oblique: 'मुला' },
+      D: { word: 'मुलगी', oblique: 'मुली' },
+      C: { word: 'मूल', oblique: 'मुला' },
+    },
+  },
+  possessive: { mr: { m: '{owner}चा {thing}', f: '{owner}ची {thing}', n: '{owner}चे {thing}', oblique: '{owner}च्या {thing}' } },
+  self: { mr: 'तुम्ही' },
+};
+
+describe('gender-aware possessives', () => {
+  it('English and other plain string templates are unchanged', () => {
+    expect(describePath(path('F.eB.S'), RULES.fallback, 'en')).toBe("father's elder brother's son");
+    expect(describePath(path('M.Z.D'), RULES.fallback, 'en')).toBe("mother's sister's daughter");
+    expect(describePath(path('F.eB'), RULES.fallback, 'hi')).toBe('pita ke bade bhai');
+  });
+
+  it('chooses the template by the grammatical gender of the possessed step (Hindi-like)', () => {
+    expect(describePath(path('F.B'), HI, 'hi')).toBe('पिता का भाई');
+    expect(describePath(path('F.Z'), HI, 'hi')).toBe('पिता की बहन');
+    expect(describePath(path('M.H'), HI, 'hi')).toBe('माँ का पति');
+    expect(describePath(path('B.W'), HI, 'hi')).toBe('भाई की पत्नी');
+  });
+
+  it('sex-neutral steps (P, C, Sb, Sp) use the n template, falling back to m', () => {
+    expect(describePath(path('M.Sb'), HI, 'hi')).toBe('माँ का सहोदर');
+    expect(describePath(path('F.C'), HI, 'hi')).toBe('पिता का संतान');
+    expect(describePath(path('F.C'), MR, 'mr')).toBe('वडिलांचे मूल');
+  });
+
+  it('uses the oblique word for an owner (Hindi-like बेटा → बेटे, Marathi-like वडील → वडिलां)', () => {
+    expect(describePath(path('S.D'), HI, 'hi')).toBe('बेटे की बेटी');
+    expect(describePath(path('S.S'), HI, 'hi')).toBe('बेटे का बेटा');
+    expect(describePath(path('eB.S'), HI, 'hi')).toBe('बड़े भाई का बेटा');
+    expect(describePath(path('F.B'), MR, 'mr')).toBe('वडिलांचा भाऊ');
+    expect(describePath(path('F.Z'), MR, 'mr')).toBe('वडिलांची बहीण');
+    expect(describePath(path('M.B'), MR, 'mr')).toBe('आईचा भाऊ');
+  });
+
+  it('never uses the oblique form for the last word or a one-step path', () => {
+    expect(describePath(path('S'), HI, 'hi')).toBe('बेटा');
+    expect(describePath(path('F'), MR, 'mr')).toBe('वडील');
+    expect(stepWords(path('F.B.S'), MR, 'mr')).toEqual(['वडील', 'भाऊ', 'मुलगा']);
+  });
+
+  it('a possessed phrase that owns a further possessive takes the oblique template', () => {
+    expect(describePath(path('F.B.S'), HI, 'hi')).toBe('पिता के भाई का बेटा');
+    expect(describePath(path('F.Z.S'), HI, 'hi')).toBe('पिता की बहन का बेटा');
+    expect(describePath(path('S.S.D'), HI, 'hi')).toBe('बेटे के बेटे की बेटी');
+    expect(describePath(path('F.B.S'), MR, 'mr')).toBe('वडिलांच्या भावाचा मुलगा');
+    expect(describePath(path('F.Z.D'), MR, 'mr')).toBe('वडिलांच्या बहिणीची मुलगी');
+  });
+
+  it('without an oblique template, the gender template is used at every level', () => {
+    const plain: KinshipFallback = { ...HI, possessive: { hi: { m: '{owner} का {thing}', f: '{owner} की {thing}' } } };
+    expect(describePath(path('F.Z'), plain, 'hi')).toBe('पिता की बहन');
+    expect(describePath(path('F.B.S'), plain, 'hi')).toBe('पिता का भाई का बेटा');
+    expect(describePath(path('S.D'), plain, 'hi')).toBe('बेटे की बेटी');
+  });
+
+  it('oblique words also work with a plain string template', () => {
+    const str: KinshipFallback = { words: { hi: { S: { word: 'beta', oblique: 'bete' }, D: 'beti' } }, possessive: { hi: '{owner} ke {thing}' }, self: {} };
+    expect(describePath(path('S.D'), str, 'hi')).toBe('bete ke beti');
+    expect(describePath(path('D.S'), str, 'hi')).toBe('beti ke beta');
+  });
+
+  it('looks up object words and templates with the usual variant fallback', () => {
+    expect(describePath(path('F.B'), MR, 'india/mr')).toBe('वडिलांचा भाऊ');
+    expect(describePath(path('F.B'), MR, 'mr-IN')).toBe('वडिलांचा भाऊ');
+    // No mr word for H: the English word, with the mr template and its oblique.
+    expect(describePath(path('Z.H'), { ...MR, words: { ...MR.words, en: RULES.fallback.words.en ?? {} } }, 'mr')).toBe('बहिणीचा husband');
+  });
+
+  it('treats unusable entries as missing', () => {
+    const odd: KinshipFallback = {
+      words: { xx: { F: { word: '  ' }, M: { word: 'ma', oblique: ' ' }, B: { oblique: 'x' } as never, Z: 7 as never }, en: { F: 'father', B: 'brother', Z: 'sister' } },
+      possessive: { xx: { m: '{owner} m {thing}', f: ' ', n: '' } as never },
+      self: {},
+    };
+    // A blank word falls back to English; a blank oblique to the word itself.
+    expect(stepWords(path('F.M.B.Z'), odd, 'xx')).toEqual(['father', 'ma', 'brother', 'sister']);
+    // A gendered template without a usable f is unusable: the English template is used.
+    expect(describePath(path('M.B'), odd, 'xx')).toBe("ma's brother");
+    const blankN: KinshipFallback = { words: {}, possessive: { xx: { m: '{owner} m {thing}', f: '{owner} f {thing}', n: ' ', oblique: ' ' } }, self: {} };
+    expect(describePath(path('F.C.S'), blankN, 'xx')).toBe('F m C m S');
+    const badOblique: KinshipFallback = { words: {}, possessive: { xx: { m: '{owner} m {thing}', f: '{owner} f {thing}', oblique: { m: '{owner} om {thing}' } as never } }, self: {} };
+    expect(describePath(path('F.Z.S'), badOblique, 'xx')).toBe('F f Z m S');
+  });
+
+  it('treats "$" literally in object words and gendered templates', () => {
+    const odd: KinshipFallback = { words: { en: { F: { word: '$&', oblique: "$'" }, M: '$1' } }, possessive: { en: { m: '{owner} m {thing}', f: '{thing} of {owner}' } }, self: {} };
+    expect(describePath(path('F.M'), odd, 'en')).toBe("$1 of $'");
+  });
+
+  it('exposes the usability checks packs need to mirror the engine', () => {
+    expect(isPossessiveTemplate('{owner} ke {thing}')).toBe(true);
+    expect(isPossessiveTemplate('  ')).toBe(false);
+    expect(isPossessiveTemplate({ m: 'a', f: 'b' })).toBe(true);
+    expect(isPossessiveTemplate({ m: 'a', f: 'b', n: 'c', oblique: 'd' })).toBe(true);
+    expect(isPossessiveTemplate({ m: 'a' })).toBe(false);
+    expect(isPossessiveTemplate({ m: 'a', f: '' })).toBe(false);
+    expect(isPossessiveTemplate(null)).toBe(false);
+    expect(isFallbackWord('pita')).toBe(true);
+    expect(isFallbackWord({ word: 'वडील', oblique: 'वडिलां' })).toBe(true);
+    expect(isFallbackWord({ word: ' ' })).toBe(false);
+    expect(isFallbackWord({ oblique: 'x' })).toBe(false);
+    expect(isFallbackWord(['x'])).toBe(false);
+  });
+});

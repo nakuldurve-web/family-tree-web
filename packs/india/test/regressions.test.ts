@@ -29,21 +29,29 @@ function path(key: string, viewerSex: Sex, targetSex: Sex = 'unknown'): KinPath 
 
 const term = (key: string, viewerSex: Sex, variant: string): string | null => termForPath(path(key, viewerSex), rules, variant)?.term ?? null;
 
-describe("a husband's other wife is not called a co-wife", () => {
-  // Spouse steps carry no union status, so H.W is mostly an ex-wife, a late wife or her successor;
-  // सवत / सौतन / "co-wife" asserted concurrent marriages the engine cannot see.
+describe("a husband's other wife is a co-wife only while both marriages are current", () => {
+  // H.W is mostly an ex-wife, a late wife or her successor; सवत / सौतन / "co-wife" assert concurrent
+  // marriages, so the co-wife rule needs both unions recorded as current (H~current.W~current).
   const state = joshiFamily();
   const graph = createGraph(state);
+  const COWIFE = new Set(['सवत', 'सौतन', 'co-wife']);
 
-  it.each(INDIA_VARIANTS)('the divorced first wife and the current wife see each other described (%s)', (variant) => {
+  it.each(INDIA_VARIANTS)('the divorced first wife and the current wife are not co-wives (%s)', (variant) => {
+    // Changed deliberately: they used to see the description; now the divorce is named ("ex-husband's wife").
     for (const [a, b] of [['leela', 'swati'], ['swati', 'leela']] as const) {
       const r = computeKinship(state, a, b, rules, variant, { graph });
       expect(r.pathKey).toBe('H.W');
-      expect({ source: r.source, label: r.label }).toEqual({ source: 'fallback', label: r.description });
+      expect(r.source).toBe('rule');
+      expect(COWIFE.has(r.label), r.label).toBe(false);
     }
   });
 
-  it.each(INDIA_VARIANTS)('no rule names H.W for any viewer (%s)', (variant) => {
+  it.each(INDIA_VARIANTS)('two current wives of one husband are co-wives (%s)', (variant) => {
+    const r = computeKinship(state, 'godavari', 'parvati', rules, variant, { graph });
+    expect(COWIFE.has(r.label), r.label).toBe(true);
+  });
+
+  it.each(INDIA_VARIANTS)('no rule names H.W when the union statuses are not recorded, for any viewer (%s)', (variant) => {
     for (const sex of ['female', 'male', 'other', 'unknown'] as const) expect(term('H.W', sex, variant)).toBeNull();
   });
 });
@@ -70,7 +78,7 @@ describe('Marathi पुतण्या/पुतणी need a known male viewer
   it('on the fixture: Anita with no recorded sex gets the description for her brother\'s son', () => {
     const state = applyOps(joshiFamily(), [{ type: 'entity.patch', entity: 'person', id: 'anita', patch: { sex: 'unknown' } }], { actor: OWNER, now: NOW }).state;
     const r = computeKinship(state, 'anita', 'arjun', rules, 'mr');
-    expect(r).toMatchObject({ pathKey: 'eB.S', source: 'fallback', label: 'मोठे भाऊ यांचे मुलगा' });
+    expect(r).toMatchObject({ pathKey: 'eB.S', source: 'fallback', label: 'मोठ्या भावाचा मुलगा' });
     expect(computeKinship(state, 'anita', 'arjun', rules, 'hi').label).toBe('भतीजा');
   });
 });

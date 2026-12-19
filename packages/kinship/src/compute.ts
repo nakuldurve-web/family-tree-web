@@ -20,6 +20,8 @@ const NONE: KinshipResult = { term: null, source: 'none', label: '', description
 /**
  * Pure. Picks the most preferred path (see compareKinPaths) and labels it with
  * the best term, or a composed description when no override or rule applies.
+ * The result carries the answering rule's review metadata (a copy) and, for an
+ * age-generalized override, that override's path key (overridePath).
  * Other distinct paths (pedigree collapse: a wife who is also a cousin) are
  * returned as alternatives with their own terms.
  */
@@ -54,7 +56,7 @@ export function computeKinship(
 
   const hit = termForPath(best, rules, variant, overrides);
   const description = describePath(best, fallback, variant);
-  return {
+  const result: KinshipResult = {
     term: hit?.term ?? null,
     source: hit?.source ?? 'fallback',
     label: hit?.term ?? description,
@@ -67,6 +69,10 @@ export function computeKinship(
       description: describePath(p, fallback, variant),
     })),
   };
+  // Optional fields only when present, so results without them compare equal to before.
+  if (hit?.overridePath !== undefined) result.overridePath = hit.overridePath;
+  if (hit?.review !== undefined) result.review = hit.review;
+  return result;
 }
 
 /**

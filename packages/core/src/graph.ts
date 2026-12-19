@@ -180,12 +180,16 @@ export class TreeGraph {
     for (const l of mine) for (const c of this.linksDown.get(l.parentId) ?? []) if (c.childId !== id) candidates.add(c.childId);
     const out: Array<SiblingInfo & { sortKey: [number, number] }> = [];
     for (const s of candidates) {
-      const theirs = (this.linksUp.get(s) ?? []).filter((l) => myParents.has(l.parentId));
+      const all = this.linksUp.get(s) ?? [];
+      const theirs = all.filter((l) => myParents.has(l.parentId));
       const shared = new Set(theirs.map((l) => l.parentId));
       const sharedBirth = theirs.filter((l) => l.kind === 'birth' && myBirth.has(l.parentId)).length;
+      const theirBirth = new Set(all.filter((l) => l.kind === 'birth').map((l) => l.parentId));
       let relation: SiblingInfo['relation'];
       if (sharedBirth >= 2) relation = 'full';
-      else if (sharedBirth === 1) relation = 'half';
+      // One shared birth parent is only provably 'half' when a different second birth parent
+      // is recorded for one of them (same rule as @ft/kinship's isHalfSibling).
+      else if (sharedBirth === 1) relation = myBirth.size > 1 || theirBirth.size > 1 ? 'half' : 'full';
       else {
         const kinds = [...theirs, ...mine.filter((l) => shared.has(l.parentId))].map((l) => l.kind);
         relation = kinds.some((k) => ADOPTIVE.has(k)) ? 'adoptive' : kinds.includes('step') ? 'step' : 'other';

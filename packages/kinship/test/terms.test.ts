@@ -103,10 +103,13 @@ describe('termForPath', () => {
       expect(termForPath(path('F.eB'), RULES, 'hi', overrides.slice(0, 1))).toEqual({ term: 'Bade Papa', source: 'override-family' });
     });
 
-    it('needs the exact path key', () => {
+    it('needs the path key, except that an unknown-age override also names the elder and younger forms', () => {
+      // Before age-generalized overrides, "F.B" did not apply to "F.eB" (see overrides.test.ts).
       const overrides = [o('family', 'F.B', 'hi', 'Kaka')];
-      expect(termForPath(path('F.eB'), RULES, 'hi', overrides)).toEqual({ term: 'tau', source: 'rule' });
+      expect(termForPath(path('F.eB'), RULES, 'hi', overrides)).toEqual({ term: 'Kaka', source: 'override-family', overridePath: 'F.B' });
       expect(termForPath(path('F.B'), RULES, 'hi', overrides)).toEqual({ term: 'Kaka', source: 'override-family' });
+      expect(termForPath(path('F.B'), RULES, 'hi', [o('family', 'F.eB', 'hi', 'Tauji')])).toEqual({ term: 'chacha-tau', source: 'rule' });
+      expect(termForPath(path('M.B'), RULES, 'hi', overrides)).toEqual({ term: 'mama', source: 'rule' });
     });
 
     it('needs the same variant (pack prefix optional), with no language fallback', () => {

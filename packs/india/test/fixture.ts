@@ -3,13 +3,13 @@
  * core's invariants. Seen from Sanjay (male, b. 1990):
  *
  * Paternal side
- *   Govind + Gangubai (deceased) → Vinayak
+ *   Govind (d. 1978) + Gangubai (deceased, widowed) → Vinayak
  *   Vinayak + Kamala → Prakash (rank 1), Suresh (rank 2, father), Mahesh (rank 3), Shobha (rank 4), Dilip (no rank)
  *   Prakash + Sunanda → Rahul, Pooja
  *   Mahesh + Vandana, childless → Aditya by dattak adoption (no birth parents recorded)
  *   Shobha + Anil → Amit, Neha
  * Maternal side
- *   Hari + Godavari → Ramchandra
+ *   Hari + Godavari → Ramchandra;  Hari + Parvati, childless (two current marriages: co-wives)
  *   Ramchandra + Sarala → Ravi (b. 1962), Asha (b. 1965, mother), Usha (b. 1968)
  *   Ravi + Meena → Sameer, Kavita
  *   Usha + Vijay → Rohan, Sneha
@@ -18,8 +18,9 @@
  *   Sanjay + Madhuri → Aarav, Diya
  * Madhuri's side
  *   Shrikant + Jyoti → Swati (1989), Madhuri (1992), Kunal (1996)
- *   Swati + Rajesh → Yash;  Rajesh + Leela (divorced) → Om
- *   Kunal + Pallavi
+ *   Swati + Rajesh → Yash;  Rajesh + Leela (divorced) → Om  (Om and Yash are half-brothers)
+ *   Pallavi + Sachin (d. 2014, widowed) → Ishaan (2012);  Kunal + Pallavi (her second marriage) → Riya (2021)
+ *   Ishaan is linked to Kunal by a step link; Ishaan and Riya are half-siblings
  */
 import {
   applyOps,
@@ -86,9 +87,12 @@ export class FamilyBuilder {
     return this;
   }
 
-  marry(a: string, b: string, opts: { status?: UnionStatus; on?: Ymd } = {}): this {
+  /** `order`: the union's place among each partner's unions (1 = first), keyed by person id. */
+  marry(a: string, b: string, opts: { status?: UnionStatus; on?: Ymd; order?: Record<string, number> } = {}): this {
     const id = `u-${a}-${b}`;
-    this.bodies.push(put('union', { id, partners: [a, b], kind: 'marriage', status: opts.status ?? 'current' }));
+    this.bodies.push(
+      put('union', { id, partners: [a, b], kind: 'marriage', status: opts.status ?? 'current', ...(opts.order ? { order: opts.order } : {}) }),
+    );
     if (opts.on) this.bodies.push(put('event', { id: `marriage-${a}-${b}`, unionId: id, type: 'marriage', date: gregorian(opts.on) }));
     return this;
   }
@@ -102,7 +106,8 @@ export class FamilyBuilder {
   attribute(personId: string, key: string, value: string, special: boolean): this {
     this.bodies.push(
       put('attribute', {
-        id: `a-${personId}-${key}`,
+        // Core ids are [A-Za-z0-9_-]: the dot of a pack key ("india.gotra") is not allowed.
+        id: `a-${personId}-${key.replace(/[^A-Za-z0-9_-]/g, '_')}`,
         personId,
         key,
         value,
@@ -129,7 +134,8 @@ export function joshiFamily(): TreeState {
     .person('gangubai', 'female', { born: [1910], died: [1985] })
     .person('vinayak', 'male', { born: [1932] })
     .person('kamala', 'female', { born: [1938] })
-    .marry('govind', 'gangubai')
+    // Govind died first: Gangubai was his widow.
+    .marry('govind', 'gangubai', { status: 'widowed' })
     .child('vinayak', ['govind', 'gangubai'])
     .marry('vinayak', 'kamala');
 
@@ -156,6 +162,9 @@ export function joshiFamily(): TreeState {
     .person('sarala', 'female', { born: [1940] })
     .marry('hari', 'godavari')
     .child('ramchandra', ['hari', 'godavari'])
+    // A second wife while the first marriage still stood: both unions are current (co-wives).
+    .person('parvati', 'female', { born: [1915], died: [1995] })
+    .marry('hari', 'parvati')
     .marry('ramchandra', 'sarala')
     .person('ravi', 'male', { born: [1962] })
     .person('asha', 'female', { born: [1965] })
@@ -206,7 +215,15 @@ export function joshiFamily(): TreeState {
     .people('female', 'leela', 'pallavi')
     .marry('swati', 'rajesh')
     .marry('rajesh', 'leela', { status: 'divorced' })
-    .marry('kunal', 'pallavi')
+    // Pallavi was widowed, then married Kunal; her son Ishaan is Kunal's stepson by a step link.
+    .person('sachin', 'male', { born: [1985], died: [2014] })
+    .person('ishaan', 'male', { born: [2012] })
+    .marry('pallavi', 'sachin', { status: 'widowed', order: { pallavi: 1, sachin: 1 } })
+    .child('ishaan', ['pallavi', 'sachin'])
+    .marry('kunal', 'pallavi', { order: { kunal: 1, pallavi: 2 } })
+    .link('ishaan', 'kunal', 'step')
+    .person('riya', 'female', { born: [2021] })
+    .child('riya', ['kunal', 'pallavi'])
     .person('om', 'male', { born: [2008] })
     .child('om', ['rajesh', 'leela'])
     .person('yash', 'male', { born: [2015] })
@@ -220,12 +237,14 @@ export function joshiFamily(): TreeState {
 
   // Names (Devanagari, some also Latin). Married women carry a separate married record.
   b.name('govind', 'Deva', G('गोविंद', 'जोशी'))
+    .name('gangubai', 'Deva', G('गंगूबाई', 'खरे'), 'birth', false)
+    .name('gangubai', 'Deva', G('गंगूबाई', 'जोशी'), 'married')
     .name('vinayak', 'Deva', [['honorific', 'श्री.'], ['given', 'विनायक'], ['surname', 'जोशी']])
     .name('suresh', 'Deva', G('सुरेश', 'जोशी'))
     .name('suresh', 'Latn', G('Suresh', 'Joshi'))
     .name('mahesh', 'Deva', G('महेश', 'जोशी'))
-    // A dattak son's middle name is the adoptive father's; the computed rule only reads birth links, so it is stored.
-    .name('aditya', 'Deva', G('आदित्य', 'जोशी', [['father-name', 'महेश']]))
+    // A dattak son's middle name is computed from his adoptive father (linkKinds), never stored.
+    .name('aditya', 'Deva', G('आदित्य', 'जोशी'))
     .name('ramchandra', 'Deva', G('रामचंद्र', 'देशपांडे'))
     .name('asha', 'Deva', G('आशा', 'देशपांडे'), 'birth', false)
     .name('asha', 'Deva', G('आशा', 'जोशी'), 'married')
@@ -240,7 +259,13 @@ export function joshiFamily(): TreeState {
     .name('madhuri', 'Deva', G('माधुरी', 'देशमुख'), 'birth', false)
     .name('madhuri', 'Deva', G('माधुरी', 'जोशी'), 'married')
     .name('aarav', 'Deva', G('आरव', 'जोशी'))
-    .name('diya', 'Deva', G('दिया', 'जोशी'));
+    .name('diya', 'Deva', G('दिया', 'जोशी'))
+    .name('kunal', 'Deva', G('कुणाल', 'देशमुख'))
+    .name('pallavi', 'Deva', G('पल्लवी', 'कर्वे'), 'birth', false)
+    .name('pallavi', 'Deva', G('पल्लवी', 'देशमुख'), 'married')
+    .name('sachin', 'Deva', G('सचिन', 'गोखले'))
+    .name('ishaan', 'Deva', G('ईशान', 'गोखले'))
+    .name('riya', 'Deva', G('रिया', 'देशमुख'));
 
   // Pack fields: set once at the top of each line, inherited by everyone below.
   b.attribute('vinayak', 'india.gotra', 'भारद्वाज', true)

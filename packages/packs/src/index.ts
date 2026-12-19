@@ -7,8 +7,14 @@ export {
   NameRulesSchema, ComputedPartRuleSchema, KinshipRuleSetSchema,
 } from './schema';
 export { checkPack, loadPack, FIELD_KEY_RE } from './check';
-export { registerPack, getPack, listPacks, resolveVariant, resolvePackVariant, unregisterPack, clearPacks } from './registry';
-export { fieldKey, fieldsFor, fieldForKey, fieldAllowedIn, groupForAttribute, isEEA, EEA_COUNTRIES } from './fields';
+export {
+  registerPack, getPack, listPacks, resolveVariant, resolvePackVariant, unregisterPack, clearPacks, type RegisterPackOptions,
+} from './registry';
+export { comparePackVersions } from './version';
+export {
+  fieldKey, fieldsFor, fieldForKey, fieldAllowedIn, groupForAttribute, groupsForAttribute, attributeFor, isEEA, EEA_COUNTRIES,
+  type AttributeForOptions,
+} from './fields';
 export { mergePrivacyDefaults, narrowerAudience } from './privacy';
 export { upcomingReminders, type ReminderItem, type UpcomingOptions } from './reminders';
 export { OBSERVE_BY_CALENDARS, FIXED_OBSERVANCE_CALENDARS } from './enums';

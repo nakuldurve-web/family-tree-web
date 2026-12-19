@@ -188,7 +188,7 @@ export const suggestion: Suggestion = {
   createdAt: NOW,
 };
 
-/** Every op type at least once, entity ops for every kind. */
+/** Every op type at least once, entity ops for every kind (including the server-only entity.forget). */
 export function allBodies(): OpBody[] {
   const kinds = Object.keys(ENTITY_FIXTURES) as EntityKind[];
   const puts = kinds.map((k) => ({ type: 'entity.put', entity: k, value: ENTITY_FIXTURES[k] }) as OpBody);
@@ -199,6 +199,7 @@ export function allBodies(): OpBody[] {
     { type: 'entity.delete', entity: 'person', id: 'p1' },
     { type: 'entity.delete', entity: 'union', id: 'u1', at: NOW },
     { type: 'entity.restore', entity: 'note', id: 'no1' },
+    { type: 'entity.forget', entity: 'attribute', id: 'a1' },
     { type: 'siblings.reorder', parentId: 'p2', childIds: ['p1', 'p4'] },
     { type: 'person.merge', keepId: 'p1', mergeId: 'p9' },
     {
@@ -221,6 +222,11 @@ export function allBodies(): OpBody[] {
     { type: 'governance.restore', members: [member], claims: [claim], suggestions: [suggestion], persons: [person] },
     { type: 'batch', ops: [{ type: 'member.remove', userId: 'u-1' }, { type: 'batch', ops: [] }] },
   ];
+}
+
+/** allBodies() without the server-only bodies: everything a client may send. */
+export function clientBodies(): OpBody[] {
+  return allBodies().filter((b) => b.type !== 'entity.forget');
 }
 
 export function opOf(body: OpBody, extra: Partial<Pick<Op, 'opId' | 'actor' | 'hlc'>> = {}): Op {

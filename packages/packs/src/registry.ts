@@ -1,22 +1,46 @@
 /**
  * Process-wide pack registry. Packs ship with the app and can be fetched by
- * version; whichever version was registered last for an id is the one used.
- * Packs are stored by reference and are not validated here: validate fetched
- * JSON with validatePack/checkPack (or loadPack) before registering it.
+ * version; for each id the registry keeps the highest version registered
+ * (semver precedence), so registering the bundled pack never downgrades a
+ * newer fetched one. Packs are stored by reference and are not validated
+ * here: validate fetched JSON with validatePack/checkPack (or loadPack)
+ * before registering it.
  */
 import { variantCandidates } from '@ft/kinship';
 import type { CulturePack, ResolvedVariant } from './types';
+import { comparePackVersions } from './version';
 
 const packs = new Map<string, CulturePack>();
 
-/** Registers a pack. The same id and version again is a no-op; a different version replaces the old one. */
-export function registerPack(pack: CulturePack): void {
+export interface RegisterPackOptions {
+  /** Register this pack even when the one registered has a higher (or the same) version. */
+  replace?: boolean;
+}
+
+/**
+ * Registers a pack and returns the pack now in effect for its id. A pack
+ * replaces the registered one only when its version is higher; the same
+ * version (or one that differs only in build metadata) leaves the first
+ * object in place, and a lower one is ignored. A registered version that is
+ * not a semantic version gives way to any new registration; a new one that is
+ * not does not replace a semantic version. `{ replace: true }` always
+ * registers the given pack (e.g. to roll back a bad fetched version).
+ */
+export function registerPack(pack: CulturePack, opts: RegisterPackOptions = {}): CulturePack {
   if (typeof pack !== 'object' || pack === null || typeof pack.id !== 'string' || pack.id === '' || typeof pack.version !== 'string') {
     throw new TypeError('@ft/packs: registerPack needs a pack with a string id and version');
   }
   const existing = packs.get(pack.id);
-  if (existing && existing.version === pack.version) return;
+  if (existing && opts.replace !== true && !replaces(pack.version, existing.version)) return existing;
   packs.set(pack.id, pack);
+  return pack;
+}
+
+/** Whether a pack at version `next` should replace one at version `current` without { replace: true }. */
+function replaces(next: string, current: unknown): boolean {
+  if (typeof current !== 'string' || comparePackVersions(current, current) === null) return next !== current;
+  const order = comparePackVersions(next, current);
+  return order !== null && order > 0;
 }
 
 export function getPack(id: string): CulturePack | undefined {

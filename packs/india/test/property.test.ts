@@ -1,7 +1,7 @@
 /** Property tests: the pack always answers, in the right script, without side effects. */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createGraph, type Sex } from '@ft/core';
+import { createGraph, type ParentLinkKind, type Sex, type UnionStatus } from '@ft/core';
 import {
   computeKinship,
   describePath,
@@ -33,11 +33,27 @@ const variant = fc.constantFrom(...INDIA_VARIANTS);
 
 const CODES: StepCode[] = ['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp'];
 const SIBLING: ReadonlySet<StepCode> = new Set(['B', 'Z', 'Sb']);
+const SPOUSE: ReadonlySet<StepCode> = new Set(['H', 'W', 'Sp']);
 const SEXES: Sex[] = ['female', 'male', 'other', 'unknown'];
+const LINKS: ParentLinkKind[] = ['birth', 'adoptive', 'step', 'foster', 'dattak', 'unknown'];
+const STATUSES: UnionStatus[] = ['current', 'divorced', 'separated', 'widowed', 'annulled', 'ended', 'unknown'];
 
+/** Any step the engine can produce: link kinds on parent/child steps, half flags on siblings, union statuses on spouses. */
 const step: fc.Arbitrary<KinStep> = fc
-  .record({ code: fc.constantFrom(...CODES), age: fc.constantFrom<AgeMark>('e', 'y', 'u'), id: fc.nat(99) })
-  .map(({ code, age, id }) => (SIBLING.has(code) ? { code, age, link: 'birth', personId: `p${id}` } : { code, link: 'birth', personId: `p${id}` }));
+  .record({
+    code: fc.constantFrom(...CODES),
+    age: fc.constantFrom<AgeMark>('e', 'y', 'u'),
+    id: fc.nat(99),
+    link: fc.constantFrom(...LINKS),
+    half: fc.boolean(),
+    status: fc.option(fc.constantFrom(...STATUSES), { nil: undefined }),
+  })
+  .map(({ code, age, id, link, half, status }): KinStep => {
+    const personId = `p${id}`;
+    if (SIBLING.has(code)) return { code, age, link, personId, ...(half ? { half } : {}) };
+    if (SPOUSE.has(code)) return { code, link: 'union', personId, ...(status !== undefined ? { unionStatus: status } : {}) };
+    return { code, link, personId };
+  });
 
 const kinPath: fc.Arbitrary<KinPath> = fc
   .record({ steps: fc.array(step, { maxLength: 6 }), viewerSex: fc.constantFrom(...SEXES), targetSex: fc.constantFrom(...SEXES) })
@@ -100,6 +116,10 @@ describe('arbitrary paths', () => {
     // Paths through the viewer's husband (H.…) or wife (W.…) beyond the in-laws everybody shares (parents-in-law,
     // stepchildren) are only named for the viewer sex the rule assumes.
     const shared = new Set(['सासरे', 'ससुर', 'सासू', 'सास', 'सावत्र मुलगा', 'सौतेला बेटा', 'सावत्र मुलगी', 'सौतेली बेटी']);
+    // Labels that name the spouse outright ("माजी पतीचा मुलगा", ex-husband's son) assume nothing about the viewer.
+    for (const rule of rules.rules) {
+      if (/^(?:ex-)?(?:husband|wife|spouse)'s /.test(rule.terms['en-IN'] ?? '')) for (const t of Object.values(rule.terms)) shared.add(t);
+    }
     fc.assert(
       fc.property(kinPath, fc.constantFrom('mr', 'hi'), (path, v) => {
         const first = path.steps[0]?.code;

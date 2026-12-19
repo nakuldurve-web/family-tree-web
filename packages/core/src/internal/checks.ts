@@ -35,6 +35,8 @@ interface Ref {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+/** Safe rendering of a possibly corrupt id (String() throws on null-prototype objects). */
+const show = (v: unknown): string => (typeof v === 'string' ? v : typeof v);
 
 function refsOf(kind: EntityKind, r: Record<string, unknown>): Ref[] {
   const refs: Ref[] = [];
@@ -286,7 +288,7 @@ export function memberChecks(d: Draft, key: string, m: unknown): Violation[] {
   } else {
     const claimed = d.records('personClaim', 'persons', userId);
     if (claimed.length) {
-      out.push(viol('invalid', 'member-mismatch', `member ${userId} has claimed ${claimed[0]?.id ?? ''} but personId is not set`, [userId, ...claimed.map((p) => p.id)]));
+      out.push(viol('invalid', 'member-mismatch', `member ${userId} has claimed ${show(claimed[0]?.id)} but personId is not set`, [userId, ...claimed.map((p) => show(p.id))]));
     }
   }
   return out;
@@ -326,7 +328,8 @@ export function claimChecks(d: Draft, key: string, c: unknown): Violation[] {
   const p = d.get('persons', c.personId as string);
   if (!p) out.push(viol('not-found', 'dangling-ref', `claim ${id}: person ${String(c.personId)} does not exist`, [id]));
   else if (c.status === 'approved' && p.claimedBy !== c.userId) {
-    out.push(viol('invalid', 'claim-mismatch', `approved claim ${id} does not match ${p.id}.claimedBy`, [id, p.id]));
+    const pid = c.personId as string;
+    out.push(viol('invalid', 'claim-mismatch', `approved claim ${id} does not match ${pid}.claimedBy`, [id, pid]));
   }
   return out;
 }
@@ -337,9 +340,11 @@ export function suggestionChecks(key: string, s: unknown): Violation[] {
   const out: Violation[] = [];
   if (s.id !== key) out.push(viol('invalid', 'key-mismatch', `suggestion stored under "${key}" has id "${String(s.id)}"`, [key]));
   const ops = s.ops as unknown[];
-  if (ops.length === 0) out.push(viol('invalid', 'invalid-record', `suggestion ${key} has no ops`, [key]));
+  // A projected copy may have had every op redacted; it then says how many are hidden.
+  if (ops.length === 0 && s.hiddenOps === undefined) out.push(viol('invalid', 'invalid-record', `suggestion ${key} has no ops`, [key]));
   for (const op of ops) {
-    const e = bodyShapeError(op);
+    // Suggestion.ops is one nesting level below the body that created the suggestion.
+    const e = bodyShapeError(op, 1);
     if (e) {
       out.push(viol('invalid', 'invalid-record', `suggestion ${key}: ${e}`, [key]));
       break;

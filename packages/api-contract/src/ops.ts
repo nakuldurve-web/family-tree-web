@@ -12,17 +12,25 @@
  * - bodies nest at most MAX_OP_DEPTH `ops` arrays deep, counted from the op (or
  *   standalone body / record) being parsed; a message's own `ops` array does not count.
  *
+ * Direction: OpBodySchema / OpSchema / SeqOpSchema accept every body core defines,
+ * including what only core's privacy projection produces (entity.forget, suggestions
+ * carrying `hiddenOps`, and the batches projectOp builds around them). They parse what a
+ * server sends (`ops` and `snapshot` messages, SeqOp log entries). What a client sends is
+ * parsed with ClientOpBodySchema / ClientOpSchema, which additionally refuse those
+ * projection-only bodies at any depth (see SERVER_ONLY_OP_TYPES).
+ *
  * Patch values can never be `undefined` on the wire (JSON drops them); removals
  * must be sent through `unset`.
  */
 import { z } from 'zod';
-import type { EntityKind, Op, OpBody, OpType, SeqOp } from '@ft/core';
-import { MAX_OP_DEPTH } from './limits';
+import type { EntityKind, Op, OpBody, OpType, SeqOp, Suggestion } from '@ft/core';
+import { MAX_BODY_ISSUES, MAX_OP_DEPTH } from './limits';
 import {
   FreeTextSchema,
   HlcSchema,
   IdSchema,
   MillisSchema,
+  PositiveIntSchema,
   SeqSchema,
   UserIdSchema,
   UserRefSchema,
@@ -62,7 +70,14 @@ export const SuggestionSchema = z
   .object({
     id: IdSchema,
     authorUserId: UserIdSchema,
+    /** Never empty in a full tree; a projected copy may hold none when all were redacted. */
     ops: z.array(LazyOpBodySchema),
+    /**
+     * Set only by core's privacy projection: how many top-level ops were redacted entirely
+     * for this viewer. Clients accept it from servers; ClientOpSchema refuses it, because
+     * sending a projected copy back would replace the full suggestion with its redaction.
+     */
+    hiddenOps: PositiveIntSchema.optional(),
     status: SuggestionStatusSchema,
     comment: FreeTextSchema.optional(),
     createdAt: MillisSchema,
@@ -170,6 +185,16 @@ export const EntityRestoreSchema = z
   .object({ type: z.literal('entity.restore'), entity: EntityKindSchema, id: IdSchema })
   .strict();
 
+/**
+ * Server-to-client only (see SERVER_ONLY_OP_TYPES): core's projectOp sends it for a record
+ * that left the viewer's copy (a tombstone a non-editor never keeps, a place no visible
+ * event uses any more). Clients apply it: the record is removed outright, without a
+ * tombstone. Never accepted from clients, at any depth.
+ */
+export const EntityForgetSchema = z
+  .object({ type: z.literal('entity.forget'), entity: EntityKindSchema, id: IdSchema })
+  .strict();
+
 // ───────────── structural ops ─────────────
 
 export const SiblingsReorderSchema = z
@@ -273,6 +298,7 @@ export const OP_BODY_SCHEMAS = {
   'entity.patch': EntityPatchSchema,
   'entity.delete': EntityDeleteSchema,
   'entity.restore': EntityRestoreSchema,
+  'entity.forget': EntityForgetSchema,
   'siblings.reorder': SiblingsReorderSchema,
   'person.merge': PersonMergeSchema,
   'person.unmerge': PersonUnmergeSchema,
@@ -352,8 +378,67 @@ function envelope<M extends z.ZodRawShape>(meta: z.ZodObject<M, 'strict'>) {
 export const OpSchema = envelope(OpMetaSchema);
 export const SeqOpSchema = envelope(SeqOpMetaSchema);
 
+// ───────────── client direction ─────────────
+
+/**
+ * Op types only a server sends: core's privacy projection produces them and core's
+ * authorize denies them. ClientOpBodySchema / ClientOpSchema reject them at any depth.
+ */
+export const SERVER_ONLY_OP_TYPES = ['entity.forget'] as const satisfies readonly OpType[];
+const SERVER_ONLY: ReadonlySet<string> = new Set(SERVER_ONLY_OP_TYPES);
+
+/**
+ * Reports what a client may not send, wherever it is nested (batch.ops, the suggestion of a
+ * suggestion.create, the suggestions of a governance.restore): server-only op types and
+ * suggestions carrying `hiddenOps` (a projected copy). At most MAX_BODY_ISSUES are reported.
+ * `root` has already been validated, so its nesting is bounded by MAX_OP_DEPTH.
+ */
+function reportServerOnly(root: OpBody, ctx: z.RefinementCtx): void {
+  let reported = 0;
+  const add = (path: (string | number)[], message: string): void => {
+    if (reported === MAX_BODY_ISSUES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `too many issues; only the first ${MAX_BODY_ISSUES} are reported` });
+    }
+    if (reported++ < MAX_BODY_ISSUES) ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
+  };
+  const suggestion = (s: Suggestion, path: (string | number)[]): void => {
+    if (s.hiddenOps !== undefined) {
+      add([...path, 'hiddenOps'], 'a suggestion with hiddenOps is a projected copy sent by servers; clients may not send it');
+    }
+    s.ops.forEach((op, i) => body(op, [...path, 'ops', i]));
+  };
+  const body = (b: OpBody, path: (string | number)[]): void => {
+    if (SERVER_ONLY.has(b.type)) {
+      add([...path, 'type'], `"${b.type}" is sent by servers only; clients may not send it`);
+      return;
+    }
+    switch (b.type) {
+      case 'batch':
+        b.ops.forEach((op, i) => body(op, [...path, 'ops', i]));
+        return;
+      case 'suggestion.create':
+        suggestion(b.suggestion, [...path, 'suggestion']);
+        return;
+      case 'governance.restore':
+        (b.suggestions ?? []).forEach((s, i) => suggestion(s, [...path, 'suggestions', i]));
+        return;
+      default:
+        return;
+    }
+  };
+  body(root, []);
+}
+
+/** A body as a client may send it: OpBodySchema without the projection-only bodies, at any depth. */
+export const ClientOpBodySchema: z.ZodType<OpBody, z.ZodTypeDef, unknown> = OpBodySchema.superRefine(reportServerOnly);
+
+/** An op as a client may send it (in `ops` messages): OpSchema without the projection-only bodies, at any depth. */
+export const ClientOpSchema = OpSchema.superRefine(reportServerOnly);
+
 // Compile-time: what the envelopes produce is a core Op / SeqOp (types.test.ts checks the reverse direction too).
 const _opCheck: z.ZodType<Op, z.ZodTypeDef, unknown> = OpSchema;
 const _seqOpCheck: z.ZodType<SeqOp, z.ZodTypeDef, unknown> = SeqOpSchema;
+const _clientOpCheck: z.ZodType<Op, z.ZodTypeDef, unknown> = ClientOpSchema;
 void _opCheck;
 void _seqOpCheck;
+void _clientOpCheck;

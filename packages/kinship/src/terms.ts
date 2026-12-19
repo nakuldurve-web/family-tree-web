@@ -1,11 +1,20 @@
-/** Terms for a path: user override, then family override, then the first matching rule. */
+/** Terms for a path: user override, then family override (exact, then age-generalized), then the first matching rule. */
 import type { TermOverride, TreeState, UserId } from '@ft/core';
-import { pathKey } from './normalize';
+import { ageOf, isSiblingStep } from './codes';
+import { pathKey, stepToken } from './normalize';
 import { ruleMatches } from './pattern';
-import type { KinPath, KinTermOverride, KinshipResult, KinshipRuleSet } from './types';
+import { copyReview } from './review';
+import type { KinPath, KinStep, KinTermOverride, KinshipResult, KinshipReview, KinshipRuleSet } from './types';
 import { isText, lookupVariant, variantsMatch } from './variants';
 
-type TermHit = { term: string; source: KinshipResult['source'] };
+type TermHit = {
+  term: string;
+  source: KinshipResult['source'];
+  /** Only for an age-generalized override: its path key. */
+  overridePath?: string;
+  /** Only when the answering rule has review metadata: a copy of it. */
+  review?: KinshipReview;
+};
 
 /**
  * The override for `key` in one scope: an exact variant match beats one that
@@ -22,10 +31,63 @@ function findOverride(overrides: readonly KinTermOverride[], scope: KinTermOverr
 }
 
 /**
- * Pure. Overrides match the exact path key (so an override for "F.B" does not
- * apply to "F.eB"). For rules, each rule's terms are looked up with variant
- * fallback ("en-IN" → "en"); a matching rule without a term for the variant
- * is skipped so a later, more general rule can answer.
+ * Positions at which `overrideKey` generalizes the path: equal tokens except
+ * that an elder/younger sibling token ("eB") may be written without its age
+ * ("B"). Returns the generalized positions in ascending order (empty for the
+ * exact key), or null when the override is not for this path. Only the
+ * canonical unknown-age form counts: "uB" never stands for "eB".
+ */
+function generalizedAt(overrideKey: string, steps: readonly KinStep[], tokens: readonly string[]): number[] | null {
+  const parts = overrideKey.split('.');
+  if (parts.length !== tokens.length) return null;
+  const at: number[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] === tokens[i]) continue;
+    const s = steps[i] as KinStep;
+    if (isSiblingStep(s) && ageOf(s) !== 'u' && parts[i] === s.code) at.push(i);
+    else return null;
+  }
+  return at;
+}
+
+/** Fewer generalized positions first; then the one keeping earlier ages (generalizing later positions). */
+function moreSpecific(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return a.length < b.length;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return (a[i] as number) > (b[i] as number);
+  return false;
+}
+
+/**
+ * The best age-generalized override for the path in one scope (see
+ * KinTermOverride): most specific key first; for the same key, an exact
+ * variant match beats a pack-prefix match, then array order.
+ */
+function findGeneralizedOverride(
+  overrides: readonly KinTermOverride[],
+  scope: KinTermOverride['scope'],
+  path: KinPath,
+  tokens: readonly string[],
+  variant: string,
+): KinTermOverride | undefined {
+  let best: { o: KinTermOverride; at: number[]; exactVariant: boolean } | undefined;
+  for (const o of overrides) {
+    if (o.scope !== scope || typeof o.path !== 'string' || !isText(o.term) || typeof o.variant !== 'string' || !variantsMatch(o.variant, variant)) continue;
+    const at = generalizedAt(o.path, path.steps, tokens);
+    if (at === null || at.length === 0) continue;
+    const exactVariant = o.variant === variant;
+    if (best === undefined || moreSpecific(at, best.at) || (!moreSpecific(best.at, at) && exactVariant && !best.exactVariant)) best = { o, at, exactVariant };
+  }
+  return best?.o;
+}
+
+/**
+ * Pure. Overrides first (see KinTermOverride for matching and precedence):
+ * exact user, exact family, then age-generalized user and family overrides
+ * ("F.B" also names "F.eB" and "F.yB"; never the other way round). For
+ * rules, each rule's terms are looked up with variant fallback ("en-IN" →
+ * "en"); a matching rule without a term for the variant is skipped so a
+ * later, more general rule can answer. The hit carries a copy of the
+ * answering rule's review metadata, and the key of an age-generalized override.
  */
 export function termForPath(path: KinPath, rules: KinshipRuleSet, variant: string, overrides: KinTermOverride[] = []): TermHit | null {
   const key = pathKey(path);
@@ -33,10 +95,19 @@ export function termForPath(path: KinPath, rules: KinshipRuleSet, variant: strin
   if (user) return { term: user.term, source: 'override-user' };
   const family = findOverride(overrides, 'family', key, variant);
   if (family) return { term: family.term, source: 'override-family' };
+  if (overrides.length > 0 && path.steps.some((s) => isSiblingStep(s) && ageOf(s) !== 'u')) {
+    const tokens = path.steps.map(stepToken);
+    for (const scope of ['user', 'family'] as const) {
+      const o = findGeneralizedOverride(overrides, scope, path, tokens, variant);
+      if (o) return { term: o.term, source: scope === 'user' ? 'override-user' : 'override-family', overridePath: o.path };
+    }
+  }
   for (const rule of Array.isArray(rules?.rules) ? rules.rules : []) {
     if (typeof rule !== 'object' || rule === null || !ruleMatches(rule, path)) continue;
     const term = lookupVariant(rule.terms, variant);
-    if (term !== undefined) return { term, source: 'rule' };
+    if (term === undefined) continue;
+    const review = copyReview(rule.review);
+    return review === undefined ? { term, source: 'rule' } : { term, source: 'rule', review };
   }
   return null;
 }

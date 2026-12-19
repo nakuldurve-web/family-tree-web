@@ -1,4 +1,4 @@
-import { applyOps, emptyTree, type EntityKind, type EntityMap, type OpBody, type ParentLink, type ParentLinkKind, type Sex, type TermOverride, type TreeState } from '@ft/core';
+import { applyOps, emptyTree, type EntityKind, type EntityMap, type OpBody, type ParentLink, type ParentLinkKind, type Sex, type TermOverride, type TreeState, type UnionStatus } from '@ft/core';
 import type { KinshipRuleSet } from '../src/index';
 
 export const NOW = 1_700_000_000_000;
@@ -41,8 +41,8 @@ export class TreeBuilder {
     return this;
   }
 
-  marry(a: string, b: string, status: 'current' | 'divorced' = 'current'): this {
-    this.bodies.push(put('union', { id: `u-${a}-${b}`, partners: [a, b], kind: 'marriage', status }));
+  marry(a: string, b: string, status: UnionStatus = 'current', id = `u-${a}-${b}`): this {
+    this.bodies.push(put('union', { id, partners: [a, b], kind: 'marriage', status }));
     return this;
   }
 

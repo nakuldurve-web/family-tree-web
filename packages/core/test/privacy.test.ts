@@ -254,7 +254,9 @@ describe('projectOp', () => {
     const s = tree();
     const del: OpBody = { type: 'entity.delete', entity: 'attribute', id: 'a-me-gotra' };
     expect(projectOp(del, after(s, del), 'u-v', TODAY)).toBeNull();
-    expect(projectOp(del, after(s, del), 'u-me', TODAY)).toEqual(del);
+    // Non-editors never keep tombstones: the delete is followed by a forget.
+    expect(projectOp(del, after(s, del), 'u-me', TODAY)).toEqual({ type: 'batch', ops: [del, { type: 'entity.forget', entity: 'attribute', id: 'a-me-gotra' }] });
+    expect(projectOp(del, after(s, del), 'u-admin', TODAY)).toBeNull(); // admins never see 'self' fields of claimed people
     const batch: OpBody = { type: 'batch', ops: [put('attribute', attr('x1', 'bro', 'custom.a', 'Open')), put('attribute', attr('x2', 'me', 'contact.fax', 'Hidden'))] };
     const out = projectOp(batch, after(s, batch), 'u-v', TODAY);
     expect(out).toEqual({ type: 'batch', ops: [put('attribute', attr('x1', 'bro', 'custom.a', 'Open'))] });

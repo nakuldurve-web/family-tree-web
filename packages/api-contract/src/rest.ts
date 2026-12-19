@@ -13,7 +13,7 @@
  */
 import { z } from 'zod';
 import { GeoLocationSchema } from './dates';
-import { MAX_EMAIL, MAX_MESSAGE_TEXT, MAX_NAME, MAX_PATH_SEGMENT, MAX_REPORTED_ISSUES, MAX_STRING } from './limits';
+import { MAX_EMAIL, MAX_MESSAGE_TEXT, MAX_NAME, MAX_PATH_SEGMENT, MAX_REPORTED_ISSUES, MAX_STORAGE_KEY, MAX_STRING } from './limits';
 import {
   CountrySchema,
   DisplayNameSchema,
@@ -265,7 +265,7 @@ export const MediaUploadResponseSchema = z
     mediaId: IdSchema,
     /** Signed, time-limited URL to PUT the bytes to. */
     uploadUrl: HttpUrlSchema,
-    storageKey: z.string().min(1).max(1024),
+    storageKey: z.string().min(1).max(MAX_STORAGE_KEY),
     expiresAt: MillisSchema,
   })
   .strict();

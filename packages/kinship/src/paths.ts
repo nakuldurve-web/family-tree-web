@@ -28,6 +28,32 @@ const cmp = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
 const isNonBirth = (s: KinStep): boolean => s.link !== undefined && s.link !== 'birth' && s.link !== 'union';
 
 /**
+ * Preference among the unions of one couple (paths with the same key differ only in which
+ * union a spouse step crosses): a current marriage first, then one ended by death, then a
+ * separation (still married), then a union without a usable status, and a former one
+ * (divorced, annulled, ended) last. So a couple is labelled "former" only when every union
+ * between them is, whatever order core lists the unions in: a couple who divorced and then
+ * remarried is married, and stays so after a later separation or death.
+ */
+const UNION_RANK: Readonly<Record<string, number>> = { current: 0, widowed: 1, separated: 2, unknown: 3, divorced: 4, annulled: 4, ended: 4 };
+const UNRECORDED_RANK = 3;
+const unionRank = (s: KinStep): number =>
+  typeof s.unionStatus === 'string' && Object.prototype.hasOwnProperty.call(UNION_RANK, s.unionStatus) ? (UNION_RANK[s.unionStatus] as number) : UNRECORDED_RANK;
+
+/** Spouse steps position by position (same key = same positions); the first difference decides. */
+function compareUnions(a: readonly KinStep[], b: readonly KinStep[]): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const sa = a[i] as KinStep;
+    const sb = b[i] as KinStep;
+    if (!isSpouseStep(sa) || !isSpouseStep(sb)) continue;
+    const d = unionRank(sa) - unionRank(sb);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/**
  * Co-parent jumps: places where the path goes down (to a child) or sideways
  * (to a sibling) and then up again to a parent, or sideways twice. The person
  * reached is someone's other parent or a half-sibling's half-sibling, i.e. not
@@ -55,7 +81,10 @@ export function coParentJumps(steps: readonly KinStep[]): number {
  * then fewer spouse steps (a recorded marriage is a closer tie than an
  * unrecorded co-parent, so "F.W" beats "yZ.M" for a stepmother who is also a
  * half-sister's mother); then fewer non-birth links; then the key, so the
- * order is total and deterministic.
+ * order of distinct keys is total and deterministic. Last, among paths with
+ * the same key, the preferred union of each couple (current, widowed,
+ * separated, unrecorded, former): a couple married twice is labelled by the
+ * current marriage, not the divorced one (findKinPaths keeps one path per key).
  */
 export function compareKinPaths(a: KinPath, b: KinPath): number {
   return (
@@ -63,7 +92,8 @@ export function compareKinPaths(a: KinPath, b: KinPath): number {
     coParentJumps(a.steps) - coParentJumps(b.steps) ||
     a.steps.filter(isSpouseStep).length - b.steps.filter(isSpouseStep).length ||
     a.steps.filter(isNonBirth).length - b.steps.filter(isNonBirth).length ||
-    cmp(pathKey(a), pathKey(b))
+    cmp(pathKey(a), pathKey(b)) ||
+    compareUnions(a.steps, b.steps)
   );
 }
 

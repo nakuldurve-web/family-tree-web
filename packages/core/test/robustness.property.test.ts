@@ -8,11 +8,11 @@ import { OpError, applyOp, applyOps, authorize, projectOp, projectState, validat
 import { OWNER, TODAY, deepFreeze, family, withMember } from './helpers';
 
 const TYPES = [
-  'entity.put', 'entity.patch', 'entity.delete', 'entity.restore', 'siblings.reorder', 'person.merge', 'person.unmerge',
+  'entity.put', 'entity.patch', 'entity.delete', 'entity.restore', 'entity.forget', 'siblings.reorder', 'person.merge', 'person.unmerge',
   'settings.patch', 'member.put', 'member.patch', 'member.remove', 'claim.request', 'claim.decide', 'suggestion.create',
   'suggestion.decide', 'governance.restore', 'batch',
 ];
-const KEYS = ['entity', 'id', 'value', 'patch', 'unset', 'at', 'parentId', 'childIds', 'keepId', 'mergeId', 'restore', 'claims', 'members', 'founderIds', 'member', 'userId', 'claim', 'status', 'suggestion', 'comment', 'suggestions', 'persons', 'ops'];
+const KEYS = ['entity', 'id', 'value', 'patch', 'unset', 'at', 'hiddenOps', 'parentId', 'childIds', 'keepId', 'mergeId', 'restore', 'claims', 'members', 'founderIds', 'member', 'userId', 'claim', 'status', 'suggestion', 'comment', 'suggestions', 'persons', 'ops'];
 const IDS = ['me', 'dad', 'mum', 'bro', 'gf', 'n-me', 'u-p', 'l-me-dad', OWNER, 'u-ed', 'nope'];
 
 const leaf = fc.oneof(

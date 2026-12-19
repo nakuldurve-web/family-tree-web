@@ -15,9 +15,17 @@ import type { ClientMessage, OpRejectCode, ServerMessage, WsErrorCode } from '@f
 export interface PersistedTree {
   confirmed: TreeState;
   seq: number;
+  /** The queue in order: ops, and the entries of server-side undos (see `undos`). */
   pending: Op[];
   hlc: string | null;
   userId?: UserId;
+  /**
+   * Server-side undos still waiting for the server: undoOpId (the opId of their
+   * entry in `pending`) → the opId they undo. Such an entry is sent as an `undo`
+   * message; its body is only the inverse shown until the server answers. Absent
+   * when there are none (and in data written by older builds).
+   */
+  undos?: Record<string, string>;
 }
 
 /** `PersistedTree.seq` value meaning "no confirmed state yet" (the next hello sends lastSeq null). */
@@ -72,12 +80,15 @@ export type SyncErrorCode =
   /** SyncStorage.load/save failed, or persisted data was unusable. */
   | 'storage'
   /** A confirmed op from the server failed to apply locally (followed by a resync). */
-  | 'apply';
+  | 'apply'
+  /** The server broke the protocol (e.g. a chunked snapshot out of order); the client reconnects. */
+  | 'protocol';
 
 export type SyncEvent =
   | { type: 'state'; cause: StateCause }
   | { type: 'status'; status: SyncStatus }
-  | { type: 'rejected'; op: Op; code: OpRejectCode; message: string }
+  /** `undoOf` is set when `op` is the entry of a server-side undo: the opId it tried to undo. */
+  | { type: 'rejected'; op: Op; code: OpRejectCode; message: string; undoOf?: string }
   | { type: 'suggested'; op: Op; suggestionId: string }
   | { type: 'resync'; reason: ResyncReason; lastSeq: number | null }
   | { type: 'welcome'; role: Role; userId: UserId; personId?: string; seq: number }
@@ -94,6 +105,9 @@ export interface SyncClientOptions {
   now?: () => number;
   /** Op id generator (default crypto.randomUUID); must return RFC 4122 UUIDs. */
   newOpId?: () => string;
-  /** How many inverses of confirmed ops are kept for undo (default 1000). */
+  /**
+   * How many inverses of applied ops are kept to show an undo optimistically
+   * (default 1000). Undo itself is server-side: see SyncClient.undo.
+   */
   historyLimit?: number;
 }

@@ -120,6 +120,41 @@ export function testPack(): CulturePack {
   };
 }
 
+/**
+ * testPack() plus the newer kinship and name-rule features: qualified patterns,
+ * rule review metadata, gendered possessives with oblique forms, words with an
+ * oblique form, and 'latest-husband' / statuses / linkKinds name rules.
+ * Passes validatePack and checkPack.
+ */
+export function richPack(): CulturePack {
+  const p = testPack();
+  p.kinship.rules.unshift(
+    {
+      pattern: 'F~step',
+      terms: { mr: 'सावत्र वडील', hi: 'सौतेले पिता', 'en-IN': 'stepfather' },
+      review: { status: 'reviewed', confidence: { mr: 'medium', hi: 'high' }, by: 'Test reviewer', note: 'checked with two speakers' },
+    },
+    { pattern: '(F|M)~adoptive', terms: { 'en-IN': 'adoptive parent' }, review: { status: 'draft' } },
+    { pattern: 'Par~nonbirth.Sib~half', terms: { en: 'parent’s half-sibling' } },
+    { pattern: 'F.eB~half', terms: { 'en-IN': 'father’s elder half-brother' } },
+    { pattern: 'H~former', terms: { 'en-IN': 'former husband' }, review: { status: 'disputed', confidence: { 'en-IN': 'low' } } },
+  );
+  p.kinship.fallback.words.mr = { F: { word: 'वडील', oblique: 'वडिलां', gender: 'n' }, M: 'आई', eB: { word: 'मोठा भाऊ' } };
+  p.kinship.fallback.possessive.hi = { m: '{owner} का {thing}', f: '{owner} की {thing}', oblique: '{owner} के {thing}' };
+  p.kinship.fallback.possessive.mr = {
+    m: '{owner}चा {thing}',
+    f: '{owner}ची {thing}',
+    n: '{owner}चे {thing}',
+    oblique: { m: '{owner}च्या {thing}', f: '{owner}च्या {thing}' },
+  };
+  p.names.computed = [
+    { part: 'father-name', from: 'birth-father', sourcePart: 'given', when: 'always', sex: 'male', linkKinds: ['dattak', 'adoptive', 'birth'] },
+    { part: 'father-name', from: 'birth-father', sourcePart: 'given', when: 'unmarried', statuses: ['current', 'widowed'], linkKinds: ['dattak', 'adoptive', 'birth'] },
+    { part: 'husband-name', from: 'latest-husband', sourcePart: 'given', when: 'married', sex: 'female', statuses: ['current', 'widowed'] },
+  ];
+  return p;
+}
+
 const put = <K extends EntityKind>(entity: K, value: EntityMap[K]): OpBody => ({ type: 'entity.put', entity, value }) as OpBody;
 
 /** Builds a valid TreeState through core.applyOps so fixtures obey core's invariants. */

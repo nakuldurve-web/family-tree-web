@@ -1,5 +1,5 @@
 /** Step-code tables shared by normalisation, pattern matching and descriptions. */
-import type { Sex } from '@ft/core';
+import type { ParentLinkKind, Sex, UnionStatus } from '@ft/core';
 import type { AgeMark, KinStep, StepCode } from './types';
 
 export const STEP_CODES: readonly StepCode[] = ['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp'];
@@ -41,3 +41,19 @@ export const isSpouseStep = (s: KinStep): boolean => SPOUSE_CODES.has(s.code);
 
 /** Age mark of a step for matching and keys: missing means unknown. */
 export const ageOf = (s: KinStep): AgeMark => s.age ?? 'u';
+
+/** Parent link kinds, in core's order. */
+export const LINK_KINDS: readonly ParentLinkKind[] = ['birth', 'adoptive', 'step', 'foster', 'dattak', 'unknown'];
+
+const UNION_STATUSES: ReadonlySet<string> = new Set<UnionStatus>(['current', 'divorced', 'separated', 'widowed', 'annulled', 'ended', 'unknown']);
+
+export function isUnionStatus(v: unknown): v is UnionStatus {
+  return typeof v === 'string' && UNION_STATUSES.has(v);
+}
+
+/** Grammatical gender of a step's word: m for F S B H, f for M D Z W, n for the sex-neutral codes. */
+export type Gender = 'm' | 'f' | 'n';
+const MASCULINE: ReadonlySet<StepCode> = new Set<StepCode>(['F', 'S', 'B', 'H']);
+const FEMININE: ReadonlySet<StepCode> = new Set<StepCode>(['M', 'D', 'Z', 'W']);
+
+export const genderOf = (code: StepCode): Gender => (MASCULINE.has(code) ? 'm' : FEMININE.has(code) ? 'f' : 'n');

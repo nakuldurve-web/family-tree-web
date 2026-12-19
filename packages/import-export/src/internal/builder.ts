@@ -8,6 +8,7 @@ import { MAX_NAME } from '@ft/api-contract';
 import {
   emptyTree,
   type Attribute,
+  type AttributeGroup,
   type AttributeValue,
   type Audience,
   type Id,
@@ -26,8 +27,13 @@ import {
   type UserId,
 } from '@ft/core';
 import type { GeoLocation } from '@ft/dates';
+import { indiaPack } from '@ft/pack-india';
+import { fieldForKey, groupForAttribute, type CulturePack } from '@ft/packs';
 import type { BaseImportOptions } from '../types';
 import { assertMillis, chunkText, idSource, isValidId } from './util';
+
+/** The packs an import reads attribute groups from when the options name none. */
+export const DEFAULT_IMPORT_PACKS: readonly CulturePack[] = [indiaPack];
 
 export type LinkRefusal = 'self' | 'duplicate' | 'cycle' | 'too-many-birth-parents' | 'missing-person';
 
@@ -45,6 +51,8 @@ export class TreeBuilder {
   readonly ids: ReturnType<typeof idSource>;
   readonly owner: UserId;
   readonly now: Millis;
+  /** Packs whose fields give imported attributes their privacy group. */
+  readonly packs: CulturePack[];
   private readonly parents = new Map<Id, Id[]>();
   private readonly births = new Map<Id, number>();
   private readonly linkKeys = new Set<string>();
@@ -56,6 +64,8 @@ export class TreeBuilder {
     this.owner = opts.owner;
     this.now = opts.now;
     this.ids = idSource(opts.newId);
+    if (opts.packs !== undefined && !Array.isArray(opts.packs)) throw new TypeError('@ft/import-export: packs must be an array of culture packs');
+    this.packs = [...(opts.packs ?? DEFAULT_IMPORT_PACKS)];
     this.state = emptyTree({ name: opts.treeName }, opts.owner, opts.now);
   }
 
@@ -174,10 +184,24 @@ export class TreeBuilder {
     return this.attrKeys.has(`${personId}\u0000${key}`);
   }
 
-  /** Null when the person already has an attribute with this key. */
-  attribute(personId: Id, key: string, value: AttributeValue, sensitivity: Sensitivity = 'normal', consent?: Attribute['consent']): Attribute | null {
+  /**
+   * Null when the person already has an attribute with this key. When the key
+   * names a field of one of the builder's packs, the attribute gets that
+   * field's privacy group (groupForAttribute) and `group` is ignored;
+   * otherwise it keeps `group`, if given.
+   */
+  attribute(
+    personId: Id,
+    key: string,
+    value: AttributeValue,
+    sensitivity: Sensitivity = 'normal',
+    consent?: Attribute['consent'],
+    group?: AttributeGroup,
+  ): Attribute | null {
     if (this.hasAttribute(personId, key)) return null;
     const a: Attribute = { id: this.ids.next(), personId, key, value, sensitivity };
+    const stored = fieldForKey(this.packs, key) !== undefined ? groupForAttribute(this.packs, key, sensitivity) : group;
+    if (stored !== undefined) a.group = stored;
     if (consent) a.consent = consent;
     this.state.attributes[a.id] = a;
     this.attrKeys.add(`${personId}\u0000${key}`);

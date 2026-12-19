@@ -25,7 +25,7 @@ import {
   type ClientMessage,
   type ServerMessage,
 } from '../src/index';
-import { allBodies, NOW, OP_ID, opOf, OWNER, person, sampleState, seqOpOf, union } from './fixtures';
+import { allBodies, clientBodies, NOW, OP_ID, opOf, OWNER, person, sampleState, seqOpOf, union } from './fixtures';
 
 const body: OpBody = { type: 'member.remove', userId: 'u-1' };
 const hello: ClientMessage = { t: 'hello', protocol: PROTOCOL_VERSION, lastSeq: null, clientId: 'device-1' };
@@ -45,10 +45,10 @@ describe('client messages', () => {
     expect(client(hello)).toEqual({ ok: true, msg: hello });
     expect(client({ ...hello, lastSeq: 1234 }).ok).toBe(true);
     expect(client({ t: 'ping' })).toEqual({ ok: true, msg: { t: 'ping' } });
-    const ops = { t: 'ops', ops: allBodies().map((b, i) => opOf(b, { opId: uuid(i) })) };
+    const ops = { t: 'ops', ops: clientBodies().map((b, i) => opOf(b, { opId: uuid(i) })) };
     const r = client(ops);
     expect(r.ok).toBe(true);
-    if (r.ok && r.msg.t === 'ops') expect(r.msg.ops).toHaveLength(allBodies().length);
+    if (r.ok && r.msg.t === 'ops') expect(r.msg.ops).toHaveLength(clientBodies().length);
   });
 
   it('accept any positive protocol number so the server can answer unsupported-protocol', () => {
@@ -113,6 +113,7 @@ describe('server messages', () => {
     { t: 'welcome', seq: 10, role: 'viewer', personId: 'p1', userId: 'u-1' },
     { t: 'snapshot', seq: 0, state: emptyTree({ name: 'T' }, OWNER, NOW) },
     { t: 'snapshot', seq: 7, state },
+    { t: 'snapshot-chunk', seq: 7, index: 0, count: 2, data: '{"persons":{' },
     { t: 'ops', ops: allBodies().map((b, i) => seqOpOf(b, i + 1)) },
     { t: 'ack', opId: OP_ID, seq: 1 },
     { t: 'suggested', opId: OP_ID, suggestionId: 's1' },
@@ -122,10 +123,10 @@ describe('server messages', () => {
   ];
 
   it('reject an unknown key on every server and client message type', () => {
-    const clientValid: ClientMessage[] = [hello, { t: 'ops', ops: [opOf(body)] }, { t: 'ping' }];
+    const clientValid: ClientMessage[] = [hello, { t: 'ops', ops: [opOf(body)] }, { t: 'undo', opId: OP_ID, undoOpId: uuid(9) }, { t: 'ping' }];
     for (const m of valid) expect(server({ ...m, extra: 1 }).ok, m.t).toBe(false);
     for (const m of clientValid) expect(client({ ...m, extra: 1 }).ok, m.t).toBe(false);
-    expect(new Set(valid.map((m) => m.t)).size).toBe(8);
+    expect(new Set(valid.map((m) => m.t)).size).toBe(9);
   });
 
   it.each(valid.map((m) => [m.t, m] as const))('parse %s', (_t, msg) => {

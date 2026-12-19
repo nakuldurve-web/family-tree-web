@@ -46,14 +46,15 @@ function withField(rec: object, key: string, value: unknown): Record<string, unk
 }
 
 describe('IdSchema', () => {
-  it('accepts URL-safe ids up to 64 characters', () => {
-    for (const id of ['p1', 'u-owner', '6f1c2a5e-8b7d-4c1e-9f3a-2b4c6d8e0a1b', 'legacy:42', 'a.b_c~d', 'x'.repeat(MAX_ID)]) {
+  it('accepts ids of [A-Za-z0-9_-] up to 64 characters (core id rule)', () => {
+    for (const id of ['p1', 'u-owner', '6f1c2a5e-8b7d-4c1e-9f3a-2b4c6d8e0a1b', 'legacy_42', 'A-b_C', 'x'.repeat(MAX_ID)]) {
       expect(IdSchema.safeParse(id).success, id).toBe(true);
     }
   });
 
   it('rejects empty, long, unsafe and prototype-polluting ids', () => {
-    for (const id of ['', 'x'.repeat(MAX_ID + 1), 'a/b', 'a b', 'a?b', 'a#b', 'a%2F', '__proto__', '.', '..', 'é', 7, null]) {
+    // Protocol 1 also accepted '.', ':' and '~'; core refuses them, so protocol 2 does too.
+    for (const id of ['', 'x'.repeat(MAX_ID + 1), 'a/b', 'a b', 'a?b', 'a#b', 'a%2F', '__proto__', '.', '..', 'é', 'legacy:42', 'a.b', 'x~y', 7, null]) {
       expect(IdSchema.safeParse(id).success, String(id)).toBe(false);
     }
   });
@@ -176,7 +177,7 @@ describe('entity schemas', () => {
     expect([...UNSETTABLE_KEYS.person].sort()).toEqual(['managedBy', 'placeholder', 'privacy']);
     expect([...UNSETTABLE_KEYS.event].sort()).toEqual(['customType', 'date', 'description', 'observeBy', 'observedParts', 'personId', 'placeId', 'unionId']);
     expect(UNSETTABLE_KEYS.termOverride).toEqual([]);
-    expect(UNSETTABLE_KEYS.attribute).toEqual(['consent']);
+    expect([...UNSETTABLE_KEYS.attribute].sort()).toEqual(['consent', 'group']);
   });
 
   it('accepts minimal records and alternative shapes', () => {

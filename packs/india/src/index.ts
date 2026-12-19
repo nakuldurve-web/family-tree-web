@@ -5,6 +5,7 @@ export {
   noteConfidence,
   reviewRows,
   reviewTableMarkdown,
+  ruleConfidence,
   REVIEW_NOTE_PREFIX,
   type Confidence,
   type ReviewCell,

@@ -5,17 +5,37 @@
  * only when the path has exactly as many steps and each step satisfies its
  * token. There is no variable-length wildcard: "*" is exactly one step.
  *
- * Accepted beyond the bare grammar: whitespace around tokens, "|", "(" and ")";
- * an age mark before the "Sib" alias ("eSib" = elder sibling of any sex).
+ * Accepted beyond the bare grammar: whitespace around tokens, "|", "(", ")"
+ * and "~"; an age mark before the "Sib" alias ("eSib" = elder sibling of any sex).
+ *
+ * Qualifiers ("~step", "~half", "~former") narrow one step by its link kind
+ * (parent, child and sibling steps), half-sibling flag or union status. They
+ * are checked at compile time against the codes they follow, so "B~former" is
+ * an error rather than a rule that silently never matches.
  */
-import { ALIASES, SIBLING_CODES, STEP_CODES, ageOf, isSex, isStepCode } from './codes';
+import type { UnionStatus } from '@ft/core';
+import { ALIASES, CHILD_CODES, LINK_KINDS, PARENT_CODES, SIBLING_CODES, SPOUSE_CODES, STEP_CODES, ageOf, isSex, isStepCode } from './codes';
+import { reviewProblems } from './review';
 import type { AgeMark, KinPath, KinStep, KinshipRule, StepCode } from './types';
+
+/** Which steps a qualifier can follow: link kinds on every step that has one (parent, child, sibling). */
+type QualifierScope = 'linked' | 'sibling' | 'spouse';
+
+interface Qualifier {
+  readonly name: string;
+  readonly scope: QualifierScope;
+  readonly test: (step: KinStep) => boolean;
+}
 
 interface Alternative {
   /** null = any step ("*"). */
   codes: ReadonlySet<StepCode> | null;
   /** undefined = any age. */
   age?: AgeMark;
+  /** undefined = any link kind / half flag / union status. */
+  qual?: Qualifier;
+  /** The word as written, for error messages. */
+  word: string;
 }
 
 /** A token matches a step when any of its alternatives does. */
@@ -30,26 +50,65 @@ type CompileResult = { ok: true; pattern: CompiledPattern } | { ok: false; error
 
 const AGE_MARKS: ReadonlySet<string> = new Set(['e', 'y', 'u']);
 const SIBLING_WORDS: ReadonlySet<string> = new Set(['B', 'Z', 'Sb', 'Sib']);
-const ANY: TokenMatcher = [{ codes: null }];
+const ANY: TokenMatcher = [{ codes: null, word: '*' }];
 const VOCABULARY = `codes ${STEP_CODES.join(' ')}; groups Par Ch Sib Spo; "*" for any one step`;
+
+/** Not a non-birth link: birth, unknown, and the spouse marker of a malformed step. */
+const NOT_NON_BIRTH: ReadonlySet<string> = new Set(['birth', 'unknown', 'union']);
+/** An adoptive, step, foster or dattak link (a missing link counts as unknown). */
+const isNonBirthLink = (s: KinStep): boolean => s.link !== undefined && !NOT_NON_BIRTH.has(s.link);
+/** Union statuses that "~former" stands for. */
+const FORMER: ReadonlySet<string> = new Set<UnionStatus>(['divorced', 'annulled', 'ended']);
+
+const QUALIFIERS: ReadonlyMap<string, Qualifier> = new Map<string, Qualifier>([
+  // A step without a link counts as unknown, as normalizePath records it. Sibling steps carry
+  // the link through the shared parent, so "B~step" is a step-sibling recorded through a step link.
+  ...LINK_KINDS.map((kind): [string, Qualifier] => [kind, { name: kind, scope: 'linked', test: (s) => (s.link ?? 'unknown') === kind }]),
+  ['nonbirth', { name: 'nonbirth', scope: 'linked', test: isNonBirthLink }],
+  ['half', { name: 'half', scope: 'sibling', test: (s) => s.half === true }],
+  // A full sibling shares both birth parents: not half, and not reached through a non-birth link.
+  ['full', { name: 'full', scope: 'sibling', test: (s) => s.half !== true && !isNonBirthLink(s) }],
+  ['current', { name: 'current', scope: 'spouse', test: (s) => s.unionStatus === 'current' }],
+  ['former', { name: 'former', scope: 'spouse', test: (s) => s.unionStatus !== undefined && FORMER.has(s.unionStatus) }],
+  ['widowed', { name: 'widowed', scope: 'spouse', test: (s) => s.unionStatus === 'widowed' }],
+]);
+
+const SCOPES: Readonly<Record<QualifierScope, { codes: ReadonlySet<StepCode>; text: string }>> = {
+  linked: { codes: new Set([...PARENT_CODES, ...CHILD_CODES, ...SIBLING_CODES]), text: 'parent, child and sibling steps (F M P S D C B Z Sb, Par, Ch, Sib)' },
+  sibling: { codes: SIBLING_CODES, text: 'sibling steps (B Z Sb, Sib)' },
+  spouse: { codes: SPOUSE_CODES, text: 'spouse steps (H W Sp, Spo)' },
+};
+
+const QUALIFIER_LIST = (['linked', 'sibling', 'spouse'] as const)
+  .map((scope) => `${SCOPES[scope].text.replace(/ \(.*\)$/, '')}: ${[...QUALIFIERS.values()].filter((q) => q.scope === scope).map((q) => q.name).join(' ')}`)
+  .join('; ');
 
 const isLetter = (c: string | undefined): boolean => c !== undefined && /[A-Za-z]/.test(c);
 const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/.test(c);
 
 function resolveWord(word: string, at: number): Alternative | string {
-  if (isStepCode(word)) return { codes: new Set([word]) };
+  if (isStepCode(word)) return { codes: new Set([word]), word };
   const alias = ALIASES.get(word);
-  if (alias) return { codes: alias };
+  if (alias) return { codes: alias, word };
   const mark = word[0] ?? '';
   const rest = word.slice(1);
   if (AGE_MARKS.has(mark) && rest !== '') {
     if (SIBLING_WORDS.has(rest)) {
       const codes = rest === 'Sib' ? SIBLING_CODES : new Set([rest as StepCode]);
-      return { codes, age: mark as AgeMark };
+      return { codes, age: mark as AgeMark, word };
     }
     if (isStepCode(rest) || ALIASES.has(rest)) return `age mark "${mark}" at position ${at} is only allowed before B, Z, Sb or Sib, not "${rest}"`;
   }
   return `unknown step "${word}" at position ${at} (${VOCABULARY})`;
+}
+
+/** The alternative with `qual` attached, or an error when the qualifier does not apply to its codes. */
+function qualify(alt: Alternative, qual: Qualifier, at: number): Alternative | string {
+  const scope = SCOPES[qual.scope];
+  for (const code of alt.codes ?? []) {
+    if (!scope.codes.has(code)) return `qualifier "~${qual.name}" at position ${at} applies only to ${scope.text}, not "${alt.word}"`;
+  }
+  return { ...alt, qual };
 }
 
 function parse(src: string): CompileResult {
@@ -58,15 +117,46 @@ function parse(src: string): CompileResult {
   const skipSpace = (): void => {
     while (isSpace(src[pos])) pos++;
   };
-  /** Reads one atom ([age] code or alias) at `pos`; returns an Alternative or an error message. */
+  /**
+   * Reads an optional "~kind" at `pos` (spaces allowed around "~"). Leaves `pos`
+   * untouched when there is none. `at` is the 1-based position of the "~".
+   */
+  const qualifier = (): { qual: Qualifier; at: number } | null | string => {
+    const save = pos;
+    skipSpace();
+    if (src[pos] !== '~') {
+      pos = save;
+      return null;
+    }
+    const at = pos + 1;
+    pos++;
+    skipSpace();
+    const start = pos;
+    while (isLetter(src[pos])) pos++;
+    const name = src.slice(start, pos);
+    if (name === '') return `missing qualifier after "~" at position ${at}`;
+    const qual = QUALIFIERS.get(name);
+    if (qual === undefined) return `unknown qualifier "~${name}" at position ${at} (${QUALIFIER_LIST})`;
+    const after = pos;
+    skipSpace();
+    if (src[pos] === '~') return `only one qualifier per step (position ${pos + 1})`;
+    pos = after;
+    return { qual, at };
+  };
+  /** Reads one atom ([age] code or alias, then an optional qualifier) at `pos`; returns an Alternative or an error message. */
   const atom = (inGroup: boolean): Alternative | string => {
     const start = pos;
     while (isLetter(src[pos])) pos++;
     if (pos > start) {
-      return resolveWord(src.slice(start, pos), start + 1);
+      const alt = resolveWord(src.slice(start, pos), start + 1);
+      if (typeof alt === 'string') return alt;
+      const q = qualifier();
+      if (typeof q === 'string') return q;
+      return q === null ? alt : qualify(alt, q.qual, q.at);
     }
     const c = src[pos];
     if (c === undefined) return inGroup ? 'unclosed "(" at end of pattern' : 'pattern ends with "."; expected a step after it';
+    if (c === '~') return `"~" at position ${pos + 1} must follow a step code or a group, as in "F~step"`;
     if (inGroup && c === '*') return `"*" cannot be used inside a group (position ${pos + 1})`;
     if (c === '(') return `groups cannot be nested (position ${pos + 1})`;
     if (inGroup && (c === '|' || c === ')')) return `empty alternative at position ${pos + 1}`;
@@ -81,10 +171,13 @@ function parse(src: string): CompileResult {
     skipSpace();
     if (src[pos] === '*') {
       pos++;
+      const q = qualifier();
+      if (typeof q === 'string') return fail(q);
+      if (q !== null) return fail(`qualifiers cannot be used on "*" (position ${q.at}); use a group such as "(Par|Ch)~${q.qual.name}"`);
       tokens.push(ANY);
     } else if (src[pos] === '(') {
       pos++;
-      const alts: Alternative[] = [];
+      let alts: Alternative[] = [];
       for (;;) {
         skipSpace();
         const a = atom(true);
@@ -97,6 +190,18 @@ function parse(src: string): CompileResult {
         if (c === ')') break;
         if (c === undefined) return fail('unclosed "(" at end of pattern');
         return fail(`unexpected "${c}" at position ${pos}; expected "|" or ")"`);
+      }
+      const q = qualifier();
+      if (typeof q === 'string') return fail(q);
+      if (q !== null) {
+        const qualified: Alternative[] = [];
+        for (const alt of alts) {
+          if (alt.qual !== undefined) return fail(`"${alt.word}~${alt.qual.name}" has a qualifier both inside and after the group (position ${q.at})`);
+          const r = qualify(alt, q.qual, q.at);
+          if (typeof r === 'string') return fail(r);
+          qualified.push(r);
+        }
+        alts = qualified;
       }
       tokens.push(alts);
     } else {
@@ -147,7 +252,12 @@ export function patternCacheSize(): number {
 }
 
 function stepMatches(token: TokenMatcher, step: KinStep): boolean {
-  return token.some((alt) => (alt.codes === null || alt.codes.has(step.code)) && (alt.age === undefined || ageOf(step) === alt.age));
+  return token.some(
+    (alt) =>
+      (alt.codes === null || alt.codes.has(step.code)) &&
+      (alt.age === undefined || ageOf(step) === alt.age) &&
+      (alt.qual === undefined || alt.qual.test(step)),
+  );
 }
 
 function matchCompiled(p: CompiledPattern, steps: readonly KinStep[]): boolean {
@@ -235,6 +345,7 @@ export function checkRules(rules: readonly KinshipRule[]): string[] {
       }
     }
     if (r.note !== undefined && typeof r.note !== 'string') out.push(`${at}: note must be a string`);
+    if (hasOwn(r, 'review') && r.review !== undefined) for (const p of reviewProblems(r.review)) out.push(`${at}: ${p}`);
     const terms: unknown = r.terms;
     if (typeof terms !== 'object' || terms === null || Array.isArray(terms)) out.push(`${at}: terms must be an object of variant → term`);
     else {

@@ -370,7 +370,7 @@ describe('projection per connection', () => {
     expect(server.stats.snapshots.visibility).toBe(2);
   });
 
-  it('falls back to a snapshot when the projected op would not reproduce the projection', () => {
+  it('sends a non-editor a deleted record as a tombstone plus a forget instead of a snapshot', () => {
     const { server, connect } = setup();
     const owner = connect(OWNER);
     const c = connect(CONTRIB);
@@ -379,22 +379,38 @@ describe('projection per connection', () => {
     owner.take();
     c.take();
     owner.ops(op({ type: 'entity.delete', entity: 'name', id: 'n1' }));
-    expect(c.take()).toEqual([{ t: 'snapshot', seq: 1, state: server.projectedState(TREE, CONTRIB) }]);
+    // Non-editors never keep tombstones: core's projection removes the record with entity.forget.
+    expect(c.take()).toEqual([
+      {
+        t: 'ops',
+        ops: [
+          expect.objectContaining({
+            type: 'batch',
+            ops: [expect.objectContaining({ type: 'entity.delete', id: 'n1' }), { type: 'entity.forget', entity: 'name', id: 'n1' }],
+            seq: 1,
+          }),
+        ],
+      },
+    ]);
     // Editors keep tombstones, so they get the op itself.
-    expect(owner.take()[0]).toMatchObject({ t: 'ops' });
-    expect(server.stats.snapshots.fallback).toBe(1);
+    expect(owner.take()[0]).toMatchObject({ t: 'ops', ops: [{ type: 'entity.delete', id: 'n1' }] });
+    expect(server.stats.snapshots.fallback).toBe(0);
   });
 
-  it('without verification, sends the projected op as is', () => {
-    const { server, connect } = setup({ verifyProjection: false });
+  it('announces a suggestion un-redacted by a new record with a projected op, without a fallback snapshot', () => {
+    // Formerly a core closure gap that fell back to a snapshot; test/server.fallback.test.ts
+    // covers the fallback (and verifyProjection: false) with a simulated gap.
+    const { server, connect } = setup();
     const owner = connect(OWNER);
     const c = connect(CONTRIB);
     owner.hello();
     c.hello();
+    c.ops(op({ type: 'entity.patch', entity: 'name', id: 'n9', patch: { primary: true } }, CONTRIB));
     owner.take();
-    c.take();
-    owner.ops(op({ type: 'entity.delete', entity: 'name', id: 'n1' }));
-    expect(c.take()[0]).toMatchObject({ t: 'ops', ops: [{ type: 'entity.delete', id: 'n1' }] });
+    owner.ops(op(putName('n9', 'p1', 'Nina')));
+    const [msg] = owner.take();
+    expect(msg).toMatchObject({ t: 'ops', ops: [{ type: 'batch', seq: 2 }] });
+    expect(JSON.stringify(msg)).toContain('"governance.restore"');
     expect(server.stats.snapshots.fallback).toBe(0);
   });
 

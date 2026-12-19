@@ -58,6 +58,8 @@ export class Draft {
   private readonly indexes = new Map<IndexName, Map<string, Set<string>>>();
   /** Records written since the last validation pass (entity/governance collections). */
   touched: Array<{ coll: CollKey; id: string }> = [];
+  /** The version of each touched record before its first write since the last validation pass. */
+  private readonly prev = new Map<string, unknown>();
   settingsTouched = false;
   private changed = false;
 
@@ -111,6 +113,42 @@ export class Draft {
       this.copies[c] = col;
     }
     const old = hasOwn(col, id) ? col[id] : undefined;
+    this.reindex(c, id, old, rec);
+    const key = `${c}\u0000${id}`;
+    if (!this.prev.has(key)) this.prev.set(key, old);
+    col[id] = rec;
+    this.touched.push({ coll: c, id });
+    this.changed = true;
+  }
+
+  /** Removes a record outright (no tombstone). Not recorded as touched: there is nothing left to check. */
+  remove(c: CollKey, id: string): void {
+    const cur = this.raw(c);
+    if (!hasOwn(cur, id)) return;
+    let col = this.copies[c];
+    if (!col) {
+      col = { ...cur };
+      this.copies[c] = col;
+    }
+    this.reindex(c, id, col[id], undefined);
+    delete col[id];
+    this.changed = true;
+  }
+
+  /** The record as it was before the writes since the last validation pass (undefined when new). */
+  previous(c: CollKey, id: string): unknown {
+    const key = `${c}\u0000${id}`;
+    return this.prev.has(key) ? this.prev.get(key) : this.getRaw(c, id);
+  }
+
+  /** Starts a new validation pass. */
+  clearTouched(): void {
+    this.touched = [];
+    this.prev.clear();
+    this.settingsTouched = false;
+  }
+
+  private reindex(c: CollKey, id: string, old: unknown, rec: unknown): void {
     for (const [name, def] of INDEX_ENTRIES) {
       if (def.coll !== c) continue;
       const idx = this.indexes.get(name);
@@ -122,9 +160,6 @@ export class Draft {
         s.add(id);
       }
     }
-    col[id] = rec;
-    this.touched.push({ coll: c, id });
-    this.changed = true;
   }
 
   private index(name: IndexName): Map<string, Set<string>> {

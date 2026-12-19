@@ -298,7 +298,7 @@ describe('OpSchema and SeqOpSchema', () => {
 describe('every op type has its own schema', () => {
   it('OP_BODY_SCHEMAS lists exactly the op types', () => {
     expect(Object.keys(OP_BODY_SCHEMAS).sort()).toEqual([...OP_TYPES].sort());
-    expect(OP_TYPES).toHaveLength(17);
+    expect(OP_TYPES).toHaveLength(18);
   });
 });
 
@@ -385,6 +385,7 @@ describe('compatibility with @ft/core', () => {
     expectState(state, 'initial');
     let now = NOW;
     const inverseTypes = new Set<string>();
+    const projectedTypes = new Set<string>();
     for (const [i, body] of scenario().entries()) {
       const what = `#${i} ${body.type}`;
       expectBody(body, what);
@@ -399,8 +400,11 @@ describe('compatibility with @ft/core', () => {
       const undone = inverse.reduce((s, inv) => applyOp(s, inv, { actor: OWNER, now }).state, next);
       expectState(undone, `${what} undone`);
       for (const viewer of [OWNER, 'u-1', 'u-2']) {
-        const projected = projectOp(body, next, viewer, TODAY);
-        if (projected) expectBody(projected, `${what} projected for ${viewer}`);
+        const projected = projectOp(body, next, viewer, TODAY, state);
+        if (projected) {
+          expectBody(projected, `${what} projected for ${viewer}`);
+          for (const p of projected.type === 'batch' ? [projected, ...projected.ops] : [projected]) projectedTypes.add(p.type);
+        }
         expectState(projectState(next, viewer, TODAY), `${what} state for ${viewer}`);
       }
       state = next;
@@ -408,10 +412,12 @@ describe('compatibility with @ft/core', () => {
     expect(inverseTypes).toContain('person.unmerge');
     expect(inverseTypes).toContain('governance.restore');
     expect(inverseTypes).toContain('entity.patch');
+    // A contributor (u-2) holds no tombstones: quiet deletes reach them as delete + forget.
+    expect(projectedTypes).toContain('entity.forget');
   });
 
-  it('the scenario exercises every op type except unmerge/restore, which appear as inverses', () => {
+  it('the scenario exercises every op type except unmerge/restore (inverses) and entity.forget (projections)', () => {
     const types = new Set(scenario().map((b) => b.type));
-    expect(OP_TYPES.filter((t) => !types.has(t)).sort()).toEqual(['governance.restore', 'person.unmerge']);
+    expect(OP_TYPES.filter((t) => !types.has(t)).sort()).toEqual(['entity.forget', 'governance.restore', 'person.unmerge']);
   });
 });

@@ -3,9 +3,9 @@
  * compile time to contain every member of its union, so adding a value to a
  * shared type without updating the pack schema fails typecheck.
  */
-import type { EventType, FieldGroup, NameKind, NamePartType, ObserveBy, ParentLinkKind, Sex, TieKind } from '@ft/core';
+import type { AttributeGroup, EventType, FieldGroup, NameKind, NamePartType, ObserveBy, ParentLinkKind, Sex, TieKind, UnionStatus } from '@ft/core';
 import type { CalendarId, FixedObservanceId, HinduCalendarId, TithiObservance } from '@ft/dates';
-import type { StepCode } from '@ft/kinship';
+import type { KinshipConfidence, KinshipGender, KinshipReviewStatus, StepCode } from '@ft/kinship';
 import type { NameContext } from '@ft/names';
 
 /**
@@ -30,6 +30,8 @@ export const NAME_CONTEXTS = allOf<NameContext>()(['full', 'short', 'formal', 's
 
 export const PARENT_LINK_KINDS = allOf<ParentLinkKind>()(['birth', 'adoptive', 'step', 'foster', 'dattak', 'unknown']);
 
+export const UNION_STATUSES = allOf<UnionStatus>()(['current', 'divorced', 'separated', 'widowed', 'annulled', 'ended', 'unknown']);
+
 export const TIE_KINDS = allOf<TieKind>()(['godparent', 'co-parent', 'kafala', 'milk', 'guardian', 'sworn', 'other']);
 
 export const EVENT_TYPES = allOf<EventType>()([
@@ -42,6 +44,9 @@ export const OBSERVE_BY = allOf<ObserveBy>()(['gregorian', 'hindu', 'east-asian-
 export const FIELD_GROUP_VALUES = allOf<FieldGroup>()([
   'names', 'dates', 'places', 'contact', 'attributes', 'special', 'media', 'notes', 'relationships',
 ]);
+
+/** Field groups an attribute value may belong to (core's ATTRIBUTE_GROUPS): not 'media' or 'relationships'. */
+export const ATTRIBUTE_GROUP_VALUES = allOf<AttributeGroup>()(['names', 'dates', 'places', 'contact', 'attributes', 'special', 'notes']);
 
 export const CALENDAR_IDS = allOf<CalendarId>()([
   'gregorian', 'hindu-amanta', 'hindu-purnimanta', 'hijri', 'hebrew', 'chinese-lunar', 'korean-lunar',
@@ -57,6 +62,12 @@ export const FIXED_OBSERVANCES = allOf<FixedObservanceId>()([
 export const TITHI_OBSERVANCES = allOf<TithiObservance>()(['sunrise', 'aparahna']);
 
 export const STEP_CODE_VALUES = allOf<StepCode>()(['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp']);
+
+export const KINSHIP_REVIEW_STATUSES = allOf<KinshipReviewStatus>()(['draft', 'reviewed', 'disputed']);
+
+export const KINSHIP_CONFIDENCES = allOf<KinshipConfidence>()(['low', 'medium', 'high']);
+
+export const KINSHIP_GENDERS = allOf<KinshipGender>()(['m', 'f', 'n']);
 
 /** Keys of a fallback word table: step codes plus age-qualified sibling words. */
 export const FALLBACK_WORD_KEYS = [...STEP_CODE_VALUES, 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb'] as const;

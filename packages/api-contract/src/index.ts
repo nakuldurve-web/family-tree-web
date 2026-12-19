@@ -7,4 +7,5 @@ export * from './ops';
 export * from './state';
 export * from './media';
 export * from './messages';
+export * from './snapshot';
 export * from './rest';

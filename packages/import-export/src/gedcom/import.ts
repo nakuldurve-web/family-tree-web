@@ -18,7 +18,9 @@
  * so a deterministic id factory gives a deterministic result.
  */
 import {
+  ATTRIBUTE_GROUPS,
   validateState,
+  type AttributeGroup,
   type Audience,
   type AttributeValue,
   type EventType,
@@ -673,12 +675,23 @@ export function importGedcom(text: string, opts: GedcomImportOptions): ImportRes
           b.note(`Consent for "${key}": granted by ${grantedBy || '(unknown)'} at ${childValue(consentNode, '_AT') ?? '(unknown time)'}`, id);
         }
         const sens = childValue(c, '_SENS')?.trim() === 'special' ? 'special' : 'normal';
+        // _GROUP narrows who sees the value; one we do not know is kept as narrow as possible.
+        const groupNode = child(c, '_GROUP');
+        let group: AttributeGroup | undefined;
+        if (groupNode) {
+          const g = groupNode.value.trim();
+          if ((ATTRIBUTE_GROUPS as readonly string[]).includes(g)) group = g as AttributeGroup;
+          else {
+            group = 'special';
+            warn(`line ${groupNode.line}: an unknown privacy group for "${key}" was stored as 'special'`);
+          }
+        }
         if (key.length > MAX_TOKEN) {
           warn(`line ${c.line}: an attribute name longer than ${MAX_TOKEN} characters was kept as a note`);
           b.note(`${key}: ${String(value)}`, id);
           continue;
         }
-        if (!b.attribute(id, key, value, sens, consent)) {
+        if (!b.attribute(id, key, value, sens, consent, group)) {
           warn(`line ${c.line}: a second "${key}" value was kept as a note`);
           b.note(`${key}: ${String(value)}`, id);
         }

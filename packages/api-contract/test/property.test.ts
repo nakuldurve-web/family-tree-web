@@ -33,6 +33,7 @@ import {
   OpSchema,
   parseClientMessage,
   parseServerMessage,
+  ClientOpSchema,
   PersonSchema,
   TreeStateSchema,
   UnionSchema,
@@ -42,9 +43,7 @@ import { allBodies, ENTITY_FIXTURES, HLC, NOW, OP_ID, OWNER, wire } from './fixt
 
 // ───────────── arbitraries for valid records ─────────────
 
-const idArb = fc
-  .stringMatching(/^[A-Za-z0-9_.:~-]{1,64}$/)
-  .filter((s) => s !== '__proto__' && !/^\.+$/.test(s));
+const idArb = fc.stringMatching(/^[A-Za-z0-9_-]{1,64}$/).filter((s) => s !== '__proto__');
 const millisArb = fc.integer({ min: 0, max: 4_102_444_800_000 });
 const textArb = fc.string({ maxLength: 40 });
 const yearArb = fc.integer({ min: -9999, max: 9999 });
@@ -264,16 +263,21 @@ describe('nested batches', () => {
     );
   });
 
-  it('an op parses inside an ops message exactly when it parses on its own', () => {
+  it('an op parses inside an ops message exactly when it parses on its own (per direction)', () => {
+    let serverOnly = 0;
     fc.assert(
       fc.property(treeArb, fc.integer({ min: 0, max: MAX_OP_DEPTH + 2 }), (t, extra) => {
         const op = { ...(toBody(wrap(t, extra)) as object), opId: OP_ID, actor: OWNER, hlc: HLC };
         const alone = OpSchema.safeParse(wire(op)).success;
-        expect(parseClientMessage(JSON.stringify({ t: 'ops', ops: [op] })).ok).toBe(alone);
+        const aloneFromClient = ClientOpSchema.safeParse(wire(op)).success;
+        if (alone && !aloneFromClient) serverOnly++;
+        expect(parseClientMessage(JSON.stringify({ t: 'ops', ops: [op] })).ok).toBe(aloneFromClient);
         expect(parseServerMessage(JSON.stringify({ t: 'ops', ops: [{ ...op, seq: 1 }] })).ok).toBe(alone);
       }),
       { numRuns: 200 },
     );
+    // Some trees hold an entity.forget somewhere: valid from servers, refused from clients.
+    expect(serverOnly).toBeGreaterThan(0);
   });
 });
 
@@ -340,7 +344,7 @@ describe('byte and depth helpers', () => {
       fc.property(fc.oneof(fc.string(), fc.json(), anyUnitString), (raw) => {
         const c = parseClientMessage(raw);
         const s = parseServerMessage(raw);
-        if (c.ok) expect(['hello', 'ops', 'ping']).toContain(c.msg.t);
+        if (c.ok) expect(['hello', 'ops', 'undo', 'ping']).toContain(c.msg.t);
         if (s.ok) expect(s.msg.t).toBe('pong');
       }),
       { numRuns: 500 },

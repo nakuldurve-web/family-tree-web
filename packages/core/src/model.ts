@@ -11,11 +11,39 @@
  */
 import type { DateParts, FamilyDate, GeoLocation } from '@ft/dates';
 
+/**
+ * Record id: 1 to 64 characters of [A-Za-z0-9_-], never "__proto__" (see `RECORD_LIMITS`).
+ * `newId()` UUIDs qualify. The wire contract (@ft/api-contract) accepts at least these.
+ */
 export type Id = string;
+/** Member user id; same rule as `Id`. */
 export type UserId = string;
 
-/** Epoch milliseconds. */
+/** Epoch milliseconds: an integer from 0 to 8,640,000,000,000,000 (the largest value a Date can hold). */
 export type Millis = number;
+
+/**
+ * Size limits core enforces on records (applyOp rejects violations with OpError 'invalid',
+ * validateState reports them), so that every core-valid state also passes the wire schema.
+ * The numbers are copies of @ft/api-contract's limits (core does not depend on the wire
+ * contract); keep them equal.
+ */
+export const RECORD_LIMITS = {
+  /** Record and user ids (api-contract MAX_ID). */
+  id: 64,
+  /** Free text: notes, descriptions, captions, labels, name parts, place names, string attribute values (MAX_STRING). */
+  text: 10_000,
+  /** Display names: the tree name and member display names (MAX_NAME). */
+  displayName: 200,
+  /** Machine tokens: attribute keys, kinship paths, pack ids and variants, MIME types (MAX_TOKEN). */
+  token: 256,
+  /** Media storage keys. */
+  storageKey: 1024,
+  /** Largest Millis (a Date holds ±8.64e15 ms; record timestamps are never before 1970). */
+  millis: 8_640_000_000_000_000,
+  /** Deepest nesting of op bodies below a top-level body, counting batch.ops and Suggestion.ops (wire MAX_OP_DEPTH is looser). */
+  opDepth: 16,
+} as const;
 
 // ───────────────────────────── People ─────────────────────────────
 
@@ -203,6 +231,15 @@ export interface Attribute {
   key: string;
   value: AttributeValue;
   sensitivity: Sensitivity;
+  /**
+   * Privacy field group of the value, set by pack-aware clients from the pack's
+   * `FieldDef.group`. It can only narrow visibility: the privacy projection shows the
+   * attribute when this group AND the groups implied by the key and sensitivity
+   * ("contact.*" → 'contact', special → 'special', otherwise 'attributes') are all visible.
+   * One of `ATTRIBUTE_GROUPS`: 'media' and 'relationships' describe files and links, never a
+   * field value, and are rejected.
+   */
+  group?: AttributeGroup;
   consent?: { grantedBy: UserId; at: Millis };
   deletedAt?: Millis;
 }
@@ -277,7 +314,15 @@ export type SuggestionStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn'
 export interface Suggestion {
   id: Id;
   authorUserId: UserId;
+  /** Never empty in a full tree; a projected copy may hold none when all were redacted (see `hiddenOps`). */
   ops: OpBody[];
+  /**
+   * Set only by the privacy projection: how many of the suggestion's top-level ops were
+   * redacted entirely for this viewer (partially redacted ops stay in `ops`). Approving a
+   * projected suggestion locally applies only `ops`; the server applies the full list.
+   * Servers refuse new suggestions that carry it (see `authorize`).
+   */
+  hiddenOps?: number;
   status: SuggestionStatus;
   comment?: string;
   createdAt: Millis;
@@ -322,6 +367,13 @@ export const FIELD_GROUPS: readonly FieldGroup[] = [
   'notes',
   'relationships',
 ] as const;
+
+/**
+ * Field groups an `Attribute.group` may name. 'media' (files, whose audience is set per item)
+ * and 'relationships' (which governs whether links and unions exist) never describe a field value.
+ */
+export type AttributeGroup = Exclude<FieldGroup, 'media' | 'relationships'>;
+export const ATTRIBUTE_GROUPS: readonly AttributeGroup[] = ['names', 'dates', 'places', 'contact', 'attributes', 'special', 'notes'] as const;
 
 /**
  * Who may see something. Widest to narrowest: members ⊃ editors ⊃ admins.
@@ -432,6 +484,14 @@ export type OpBody =
       at?: Millis;
     }
   | { type: 'entity.restore'; entity: EntityKind; id: Id }
+  /**
+   * Server-to-client only: produced by `projectOp` for records that left the viewer's
+   * projection (e.g. a tombstone a non-editor never keeps, or a place no visible event uses
+   * any more). Removes the record outright (no tombstone), does nothing when it is missing,
+   * fails with 'conflict' while another record still references it, and has no inverse.
+   * `authorize` always denies it, so clients can never submit it.
+   */
+  | { type: 'entity.forget'; entity: EntityKind; id: Id }
   // structural ops
   | { type: 'siblings.reorder'; parentId: Id; childIds: Id[] }
   | {
@@ -546,7 +606,13 @@ export interface GraphPath {
 
 export interface SiblingInfo {
   personId: Id;
-  /** Shares both birth parents (full) or one (half); 'step'/'adoptive' when only through such links. */
+  /**
+   * 'full' when both birth parents are shared, or when exactly one is shared and neither has
+   * a second birth parent recorded (two brothers with only their father entered are not
+   * provably half-siblings); 'half' when exactly one birth parent is shared and a different
+   * second birth parent is recorded for at least one of them (the rule of @ft/kinship's
+   * isHalfSibling); 'step'/'adoptive' when only through such links.
+   */
   relation: 'full' | 'half' | 'step' | 'adoptive' | 'other';
   /** Age of the sibling relative to the subject. */
   relativeAge: RelativeAge;

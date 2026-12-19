@@ -14,12 +14,17 @@
  * is someone else (claimed by another member, or guarded by another member's claimed person):
  * person.privacy/managedBy/living (living decides the deceased/minor defaults); the audience or
  * uploader of their media, or dropping them from a media item's people, and the audience, author or person of notes the editor did not write
- * (uploaders and authors always see their own records); the person, key or sensitivity of their
- * names, events and attributes (which decide the governing audience and field group); the date
+ * (uploaders and authors always see their own records); the person, key, sensitivity or pack
+ * field group of their names, events and attributes (which decide the governing audience and
+ * field groups; a group can only narrow, but moving it can still widen one viewer's view); the date
  * or type of their birth events, or deleting them (birth decides minor status); nor merge
  * such a person in either direction (a merge keeps one node's privacy and living status and
  * unions the guardians, so it can re-label the other node's data). Owners and admins remain
  * unrestricted.
+ *
+ * Projection-only bodies are never accepted from clients, whatever the role: entity.forget, and
+ * suggestion records carrying `hiddenOps` (a redacted copy) in suggestion.create or
+ * governance.restore, which also may not restore a suggestion holding an entity.forget.
  *
  * Internal inverse ops carry records that are written verbatim, so they are checked against the
  * state: person.unmerge from an admin may not touch the owner's member record or create an owner;
@@ -28,6 +33,7 @@
  * and no protected-field changes on other people). Other unmerges need an admin.
  */
 import type { AuthDecision, EntityKind, Id, OpBody, Role, TreeState, UserId } from './model';
+import { RECORD_LIMITS } from './model';
 import { ENTITY_COLLECTION, getOwn, isActive, isEntityKind, strings, valuesOf } from './internal/collections';
 import { deepEqual, mapId } from './internal/equal';
 import { isObj } from './internal/guards';
@@ -46,7 +52,7 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const REASSIGN_FIELDS: Partial<Record<EntityKind, readonly string[]>> = {
   name: ['personId'],
   event: ['personId', 'unionId'],
-  attribute: ['personId', 'key', 'sensitivity'],
+  attribute: ['personId', 'key', 'sensitivity', 'group'],
 };
 
 interface Ctx {
@@ -96,10 +102,23 @@ function combine(parts: AuthDecision[]): AuthDecision {
 
 function decide(c: Ctx, body: OpBody, depth: number): AuthDecision {
   if (!isObj(body) || typeof body.type !== 'string') return deny('malformed op');
-  if (depth > 16) return deny('op nesting too deep');
+  if (depth > RECORD_LIMITS.opDepth) return deny('op nesting too deep');
   if (body.type === 'batch') {
     if (!Array.isArray(body.ops)) return deny('malformed batch');
     return combine(body.ops.map((p) => decide(c, p, depth + 1)));
+  }
+  // Bodies that only a server's privacy projection produces.
+  if (body.type === 'entity.forget') return deny('entity.forget is sent by servers only');
+  if (body.type === 'suggestion.create' && isObj(body.suggestion) && body.suggestion.hiddenOps !== undefined) {
+    return deny('a suggestion with hidden ops is a projected copy and cannot be submitted');
+  }
+  if (body.type === 'governance.restore') {
+    // It writes suggestion records verbatim: a projected copy would replace the full suggestion
+    // with its redaction, and an entity.forget inside one would wait to be approved.
+    for (const sug of arr(body.suggestions)) {
+      if (isObj(sug) && sug.hiddenOps !== undefined) return deny('a suggestion with hidden ops is a projected copy and cannot be restored');
+      if (isObj(sug) && arr(sug.ops).some((op) => holdsForget(op, depth + 1))) return deny('entity.forget is sent by servers only');
+    }
   }
   switch (c.role) {
     case 'owner':
@@ -114,11 +133,19 @@ function decide(c: Ctx, body: OpBody, depth: number): AuthDecision {
   }
 }
 
+/** Whether a (proposed) body contains entity.forget, through batches. */
+function holdsForget(body: unknown, depth: number): boolean {
+  if (!isObj(body) || depth > RECORD_LIMITS.opDepth) return false;
+  if (body.type === 'entity.forget') return true;
+  return body.type === 'batch' && arr(body.ops).some((op) => holdsForget(op, depth + 1));
+}
+
 /** A suggestion may only be approved by someone allowed to apply its ops directly. */
 function canApprove(c: Ctx, suggestionId: unknown, depth: number): AuthDecision {
   const s = typeof suggestionId === 'string' ? getOwn(c.state.suggestions, suggestionId) : undefined;
   if (!s) return ALLOW; // applyOp reports the missing suggestion
-  const d = decide(c, { type: 'batch', ops: s.ops }, depth + 1);
+  // The ops sit one level below the decide body, as applyOp counts them.
+  const d = combine(arr(s.ops).map((op) => decide(c, op as OpBody, depth + 1)));
   return d.kind === 'allow' ? ALLOW : deny(`approving this suggestion requires permission for its ops${d.kind === 'deny' ? `: ${d.reason}` : ''}`);
 }
 

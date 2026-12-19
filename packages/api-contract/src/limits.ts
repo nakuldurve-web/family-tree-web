@@ -1,20 +1,53 @@
 /**
  * Protocol constants shared by server and clients. Changing any of these is a
  * wire change: bump PROTOCOL_VERSION when a value shrinks or a shape changes.
+ *
+ * @ft/core keeps copies of the record limits in RECORD_LIMITS (it does not depend
+ * on this package) and enforces them on apply and in validateState, so every
+ * core-valid state passes the wire schemas. test/limits.test.ts checks the copies
+ * stay equal: MAX_ID, MAX_STRING, MAX_NAME, MAX_TOKEN, MAX_STORAGE_KEY,
+ * MAX_MILLIS, and core's op depth below MAX_OP_DEPTH.
  */
 
-/** Sent in `hello`; the server refuses clients on another major protocol. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * Sent in `hello`; the server refuses clients on another major protocol.
+ *
+ * 2 (not backward compatible with 1):
+ * - servers may send a large snapshot as `snapshot-chunk` messages (see snapshot.ts);
+ * - clients may send `undo` (server-side undo) and get the reject code 'undo-conflict';
+ * - server-to-client bodies include core's projection-only shapes (entity.forget,
+ *   Suggestion.hiddenOps), which clients may never send back;
+ * - Attribute.group; ids are 1–64 of [A-Za-z0-9_-] (1 also allowed '.', ':' and '~');
+ * - the WebSocket error code 'snapshot-too-large'.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** Most ops in one `ops` WebSocket message (either direction; servers chunk catch-up). */
 export const MAX_OPS_PER_MESSAGE = 200;
 
 /**
  * Largest WebSocket message, in UTF-8 bytes. Cloudflare caps WebSocket frames at
- * 1 MiB, so this leaves headroom; snapshots larger than this must be chunked or
- * fetched another way.
+ * 1 MiB, so this leaves headroom; a snapshot larger than this is sent as
+ * `snapshot-chunk` messages (see snapshot.ts).
  */
 export const MAX_MESSAGE_BYTES = 1_000_000;
+
+/**
+ * Largest snapshot: UTF-8 bytes of the JSON text of its `state` (the viewer's
+ * projected TreeState). A snapshot whose single `snapshot` message would exceed
+ * MAX_MESSAGE_BYTES travels as `snapshot-chunk` messages; one larger than this
+ * cannot be sent over the socket at all (the server sends `error`
+ * 'snapshot-too-large'). Clients stop assembling past it, which bounds their memory.
+ */
+export const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Most `snapshot-chunk` messages in one snapshot. Every chunk but the last is
+ * filled to within a few bytes of MAX_MESSAGE_BYTES, and JSON escaping costs at
+ * most two message bytes per byte of snapshot text (a quote or backslash), so a
+ * MAX_SNAPSHOT_BYTES snapshot needs at most about 135 chunks.
+ */
+export const MAX_SNAPSHOT_CHUNKS = 256;
 
 /** Longest free-text value (notes, descriptions, captions, name parts …), in UTF-16 code units. */
 export const MAX_STRING = 10_000;
@@ -25,8 +58,14 @@ export const MAX_ID = 64;
 /** Longest display name (tree names, member/user display names, requester names). */
 export const MAX_NAME = 200;
 
-/** Longest machine token (attribute keys, kinship paths, variants, mime types, storage keys …). */
+/** Longest machine token (attribute keys, kinship paths, pack ids and variants …). */
 export const MAX_TOKEN = 256;
+
+/** Longest media storage key (object key in private storage). */
+export const MAX_STORAGE_KEY = 1024;
+
+/** Largest epoch-milliseconds value: the most a JS Date can hold (8.64e15). */
+export const MAX_MILLIS = 8_640_000_000_000_000;
 
 /** Longest URL accepted in responses (signed upload/read URLs, checkout URLs). */
 export const MAX_URL = 4096;

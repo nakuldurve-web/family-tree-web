@@ -259,17 +259,33 @@ describe('suggestions', () => {
 });
 
 describe('undo', () => {
-  it("undoes another member's confirmed edit and everyone converges", async () => {
+  it("lets an owner undo another member's confirmed edit (server-side) and everyone converges", async () => {
     const net = await network([OWNER, EDITOR]);
     net.flush();
     const [a, b] = net.peers as [Net['peers'][0], Net['peers'][0]];
-    const before = structuredClone(b.client.state);
+    const before = structuredClone(a.client.state);
+    const op = b.client.submit(patchPerson('p1', { sex: 'female' }));
+    net.flush();
+    const inv = a.client.undo(op.opId);
+    expect(inv).not.toBeNull();
+    net.flush();
+    expect(jsonEqual(a.client.state, before)).toBe(true);
+    expect(net.server.outcome(TREE, (inv as { opId: string }).opId)).toMatchObject({ kind: 'applied' });
+    expectConverged(net);
+  });
+
+  it("refuses an editor's undo of someone else's op: only the author or an admin may undo", async () => {
+    const net = await network([OWNER, EDITOR]);
+    net.flush();
+    const [a, b] = net.peers as [Net['peers'][0], Net['peers'][0]];
     const op = a.client.submit(patchPerson('p1', { sex: 'female' }));
     net.flush();
     const inv = b.client.undo(op.opId);
-    expect(inv).not.toBeNull();
+    expect(inv).not.toBeNull(); // shown optimistically until the server answers
+    expect(b.client.state.persons.p1?.sex).toBe('male');
     net.flush();
-    expect(jsonEqual(b.client.state, before)).toBe(true);
+    expect(b.events).toContainEqual(expect.objectContaining({ type: 'rejected', code: 'forbidden', undoOf: op.opId }));
+    expect(b.client.state.persons.p1?.sex).toBe('female');
     expectConverged(net);
   });
 
@@ -301,7 +317,9 @@ describe('privacy projection', () => {
     ];
     for (const b of bodies) o.client.submit(b);
     net.flush();
-    expect(net.server.stats.snapshots.fallback).toBeGreaterThan(0);
+    // Core's projectOp is closed for these (tombstone + forget, a place announced with its
+    // event), so no snapshot is needed any more.
+    expect(net.server.stats.snapshots.fallback).toBe(0);
     expectConverged(net);
   });
 });

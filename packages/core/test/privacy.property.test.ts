@@ -8,10 +8,12 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
+  ATTRIBUTE_GROUPS,
   FIELD_GROUPS,
   projectOp,
   projectState,
   type Audience,
+  type AttributeGroup,
   type FieldGroup,
   type OpBody,
   type Person,
@@ -37,6 +39,8 @@ interface PersonSpec {
   mediaOther: number | null;
   uploader: number;
   parent: number | null;
+  /** Pack field group of an extra attribute (Attribute.group only narrows visibility). */
+  attrGroup: AttributeGroup;
 }
 type AudSpec = { k: 'members' | 'editors' | 'admins' | 'self' } | { k: 'only'; p: number };
 
@@ -58,6 +62,7 @@ const personSpec: fc.Arbitrary<PersonSpec> = fc.record({
   mediaOther: fc.option(fc.nat(5), { nil: null }),
   uploader: fc.nat(5),
   parent: fc.option(fc.nat(5), { nil: null }),
+  attrGroup: fc.constantFrom(...ATTRIBUTE_GROUPS),
 });
 
 const scenario: fc.Arbitrary<Scenario> = fc.record({
@@ -75,7 +80,7 @@ interface Scenario {
 }
 
 const pid = (i: number): string => `p${i}`;
-const S = (what: string, i: number): string => `SECRET~${what}~${i}~`;
+const S = (what: string, i: number): string => `SECRET_${what}_${i}_`; // valid as a record id too
 
 function toAudience(a: AudSpec, n: number): Audience {
   return a.k === 'only' ? { only: [pid(a.p % n)] } : a.k;
@@ -124,6 +129,7 @@ function build(sc: Scenario): TreeState {
     s.attributes[`ac${i}`] = { id: `ac${i}`, personId: id, key: 'contact.email', value: S('contact', i), sensitivity: 'normal' };
     s.attributes[`as${i}`] = { id: `as${i}`, personId: id, key: 'india.gotra', value: S('special', i), sensitivity: 'special' };
     s.attributes[`aa${i}`] = { id: `aa${i}`, personId: id, key: 'india.native', value: S('attr', i), sensitivity: 'normal' };
+    s.attributes[`ag${i}`] = { id: `ag${i}`, personId: id, key: 'india.thread', value: S('gattr', i), sensitivity: 'normal', group: p.attrGroup };
     s.notes[`nt${i}`] = {
       id: `nt${i}`, personId: id, body: S('note', i), authorUserId: USERS[p.noteAuthor] as string, createdAt: NOW,
       ...(p.noteAudience ? { audience: toAudience(p.noteAudience, n) } : {}),
@@ -200,6 +206,9 @@ function expectations(s: TreeState, viewer: string): Array<{ secret: string; vis
     out.push({ secret: S('contact', i), visible: o.group(p, 'contact') });
     out.push({ secret: S('special', i), visible: o.group(p, 'special') });
     out.push({ secret: S('attr', i), visible: o.group(p, 'attributes') });
+    // A pack group adds a group the viewer must also see; it never replaces 'attributes'.
+    const grouped = s.attributes[`ag${i}`];
+    if (grouped) out.push({ secret: S('gattr', i), visible: o.group(p, 'attributes') && o.group(p, grouped.group ?? 'attributes') });
     const note = s.notes[`nt${i}`];
     if (note) {
       let v = note.authorUserId === viewer || o.inSelf(p) || (note.audience !== undefined ? o.ok(note.audience, [p]) : o.group(p, 'notes'));

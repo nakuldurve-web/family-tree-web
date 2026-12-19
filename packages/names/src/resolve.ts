@@ -13,10 +13,12 @@ import {
   type NameKind,
   type NamePart,
   type ParentLink,
+  type ParentLinkKind,
   type Person,
   type TreeGraph,
   type TreeState,
   type Union,
+  type UnionStatus,
 } from '@ft/core';
 import { cleanValue, orderParts } from './format';
 import { canonicalScript, isIndicScript } from './scripts';
@@ -62,33 +64,44 @@ export function activeNames(state: TreeState, personId: Id): Name[] {
     .sort(byId);
 }
 
+/** A union of a person, with the other partner. */
+export interface PartnerUnion {
+  union: Union;
+  partner: Person;
+}
+
 /** The relationships computed parts read. Deleted links, unions and persons are ignored (core's graph rules). */
 export interface Relations {
-  /** Active birth-link parents, in core's graph order. */
-  birthParents(id: Id): Person[];
-  /** Partners in unions with status 'current', engagements excluded, in core's graph order. */
-  currentPartners(id: Id): Person[];
+  /** Active parents linked to `id` by a link of `kind`, in core's graph order. */
+  parents(id: Id, kind: ParentLinkKind): Person[];
+  /**
+   * Active unions of `id` of any status, engagements excluded, in core's
+   * graph order: union order for `id`, then start date, then id.
+   */
+  unions(id: Id): PartnerUnion[];
 }
 
 const isPerson = (p: Person | undefined): p is Person => p !== undefined;
 
 function graphRelations(graph: () => TreeGraph): Relations {
   return {
-    birthParents(id) {
+    parents(id, kind) {
       const g = graph();
       return g
-        .parentsOf(id, ['birth'])
+        .parentsOf(id, [kind])
         .map((x) => g.person(x.personId))
         .filter(isPerson);
     },
-    currentPartners(id) {
+    unions(id) {
       const g = graph();
+      const out: PartnerUnion[] = [];
       // A union counts as a marriage for naming unless it is only an engagement.
-      return g
-        .spousesOf(id, { currentOnly: true })
-        .filter((s) => s.union.kind !== 'engagement')
-        .map((s) => g.person(s.personId))
-        .filter(isPerson);
+      for (const s of g.spousesOf(id)) {
+        if (s.union.kind === 'engagement') continue;
+        const partner = g.person(s.personId);
+        if (partner) out.push({ union: s.union, partner });
+      }
+      return out;
     },
   };
 }
@@ -127,23 +140,21 @@ function indexedRelations(state: TreeState): Relations {
     return createGraph({ ...state, persons, parentLinks, unions, events: {} });
   };
   return {
-    birthParents(id) {
-      linksByChild ??= groupBy(state.parentLinks, (l) => (l.kind === 'birth' && typeof l.childId === 'string' ? [l.childId] : []));
-      const entries = linksByChild.get(id);
-      if (!entries) return [];
+    parents(id, kind) {
+      linksByChild ??= groupBy(state.parentLinks, (l) => (typeof l.childId === 'string' ? [l.childId] : []));
+      const entries = linksByChild.get(id)?.filter(([, l]) => l.kind === kind);
+      if (!entries?.length) return [];
       const links = Object.create(null) as Record<Id, ParentLink>;
       for (const [key, l] of entries) links[key] = l;
-      return graphRelations(() => local([id, ...entries.map(([, l]) => l.parentId)], links, {})).birthParents(id);
+      return graphRelations(() => local([id, ...entries.map(([, l]) => l.parentId)], links, {})).parents(id, kind);
     },
-    currentPartners(id) {
-      unionsByPartner ??= groupBy(state.unions, (u) =>
-        u.status === 'current' && Array.isArray(u.partners) ? u.partners.filter((x): x is Id => typeof x === 'string') : [],
-      );
+    unions(id) {
+      unionsByPartner ??= groupBy(state.unions, (u) => (Array.isArray(u.partners) ? u.partners.filter((x): x is Id => typeof x === 'string') : []));
       const entries = unionsByPartner.get(id);
       if (!entries) return [];
       const unions = Object.create(null) as Record<Id, Union>;
       for (const [key, u] of entries) unions[key] = u;
-      return graphRelations(() => local([id, ...entries.flatMap(([, u]) => u.partners)], {}, unions)).currentPartners(id);
+      return graphRelations(() => local([id, ...entries.flatMap(([, u]) => u.partners)], {}, unions)).unions(id);
     },
   };
 }
@@ -258,22 +269,69 @@ function inScript(record: Name, rules: NameRules, requested: string | undefined)
  */
 const isRealPerson = (p: Person | undefined): p is Person => p !== undefined && p.placeholder !== true;
 
-/** The father: a male birth parent, else the birth parent who is not the mother. */
-function birthFather(rel: Relations, id: Id): Person | undefined {
-  const ps = rel.birthParents(id);
+const DEFAULT_LINK_KINDS: readonly ParentLinkKind[] = ['birth'];
+const DEFAULT_STATUSES: readonly UnionStatus[] = ['current'];
+const LATEST_HUSBAND_STATUSES: readonly UnionStatus[] = ['current', 'widowed'];
+
+/** A non-empty list from rule data (packs come from JSON), else `fallback`. */
+function listOr<T>(v: readonly T[] | undefined, fallback: readonly T[]): readonly T[] {
+  return Array.isArray(v) && v.length > 0 ? v : fallback;
+}
+
+/** Union statuses that count as a marriage for `rule` (its `when`, and the unions 'latest-husband' reads). */
+const statusesOf = (rule: ComputedPartRule): readonly UnionStatus[] =>
+  listOr(rule.statuses, rule.from === 'latest-husband' ? LATEST_HUSBAND_STATUSES : DEFAULT_STATUSES);
+
+/**
+ * The parents a rule reads: those of the first kind in `kinds` for which the
+ * person has any parent link. A kind with only some parents recorded (or an
+ * unknown placeholder parent) is still the one used, so adoptive and birth
+ * parents are never mixed.
+ */
+function parentsByPreference(rel: Relations, id: Id, kinds: readonly ParentLinkKind[]): Person[] {
+  for (const kind of kinds) {
+    const ps = rel.parents(id, kind);
+    if (ps.length > 0) return ps;
+  }
+  return [];
+}
+
+/** The father: a male parent, else the parent who is not the mother (of exactly two). */
+function fatherOf(rel: Relations, id: Id, kinds: readonly ParentLinkKind[]): Person | undefined {
+  const ps = parentsByPreference(rel, id, kinds);
   const male = ps.find((p) => p.sex === 'male');
   if (male) return male;
   if (ps.length === 2 && ps.some((p) => p.sex === 'female')) return ps.find((p) => p.sex !== 'female');
   return undefined;
 }
 
-/** The mother: a female birth parent, else the birth parent who is not the father. */
-function birthMother(rel: Relations, id: Id): Person | undefined {
-  const ps = rel.birthParents(id);
+/** The mother: a female parent, else the parent who is not the father (of exactly two). */
+function motherOf(rel: Relations, id: Id, kinds: readonly ParentLinkKind[]): Person | undefined {
+  const ps = parentsByPreference(rel, id, kinds);
   const female = ps.find((p) => p.sex === 'female');
   if (female) return female;
   if (ps.length === 2 && ps.some((p) => p.sex === 'male')) return ps.find((p) => p.sex !== 'male');
   return undefined;
+}
+
+/**
+ * The husband a husband rule reads, from `unions` (core's order, engagements
+ * excluded). Only a partner known to be male is a husband.
+ * - 'current-husband': the first male partner in a current union.
+ * - 'latest-husband': the partner of the last union whose status is in
+ *   `statuses`, if male. A later union with someone else (a placeholder, a
+ *   partner of unknown sex) is not skipped over in favour of an earlier husband.
+ * Unknown sex of the person: a rule with `sex` unset takes the male partner;
+ * a rule restricted to a sex was already skipped (no union kind tells which
+ * partner is the wife).
+ */
+function husbandOf(unions: readonly PartnerUnion[], rule: ComputedPartRule): Person | undefined {
+  if (rule.from === 'current-husband') {
+    return unions.find((u) => u.union.status === 'current' && u.partner.sex === 'male' && isRealPerson(u.partner))?.partner;
+  }
+  const statuses = statusesOf(rule);
+  const latest = unions.filter((u) => statuses.includes(u.union.status)).at(-1);
+  return latest && latest.partner.sex === 'male' ? latest.partner : undefined;
 }
 
 /**
@@ -327,14 +385,20 @@ const MAX_LINE_DEPTH = 32;
  * first applicable rule for a part type wins. Values come from the source
  * person's name in `script` (default: the first of rules.scripts).
  *
- * - 'birth-father' / 'birth-mother': the active birth-link parent of that sex
- *   (or the other birth parent when only the mother / father is known by sex);
- * - 'current-husband': a male partner in a union with status 'current'
- *   (engagements do not count);
+ * - 'birth-father' / 'birth-mother': the parent of that sex (or the other
+ *   parent when only the mother / father is known by sex), among the parents
+ *   of the first of `linkKinds` (default ['birth']) the person has;
+ * - 'current-husband': a male partner in a union with status 'current';
+ * - 'latest-husband': the male partner of the most recent union (union
+ *   order, then start date) whose status is in `statuses` (default current
+ *   and widowed);
  * - 'paternal-line': father, father's father, … up to `depth` (default 1),
  *   one part per generation, each prefixed by the sex of the child at that
- *   step ("binti Ahmad", "bin Ali").
- * 'when': unmarried = no current union, married = a current union.
+ *   step ("binti Ahmad", "bin Ali"); `linkKinds` applies at each generation.
+ * Engagements are not marriages. 'when': married = a union whose status is
+ * in the rule's `statuses` (default: current), unmarried = none; the birth
+ * record of a person who has a married record is evaluated as unmarried.
+ * A person of unknown sex never matches a rule restricted by `sex`.
  */
 export function computedParts(
   state: TreeState,
@@ -355,22 +419,28 @@ export function computedPartsWith(lk: Lookup, personId: Id, rules: NameRules, sc
   const rel = lk.relations;
   const target = canonicalScript(script ?? rules.scripts?.[0] ?? 'Latn');
   const maiden = kind === 'birth' && lk.namesOf(personId).some((n) => n.kind === 'married' && hasPart(n));
-  const married = !maiden && rel.currentPartners(personId).length > 0;
+  let unionList: readonly PartnerUnion[] | undefined;
+  // A maiden name is evaluated as if no union existed.
+  const unions = (): readonly PartnerUnion[] => (unionList ??= maiden ? [] : rel.unions(personId));
 
   const out: NamePart[] = [];
   const filled = new Set<string>();
   for (const rule of rulesList) {
     if (!rule || filled.has(rule.part)) continue;
     if (rule.sex !== undefined && person.sex !== rule.sex) continue;
-    if (rule.when === 'married' && !married) continue;
-    if (rule.when === 'unmarried' && married) continue;
+    if (rule.when === 'married' || rule.when === 'unmarried') {
+      const statuses = statusesOf(rule);
+      const married = unions().some((u) => statuses.includes(u.union.status));
+      if (married !== (rule.when === 'married')) continue;
+    }
+    const kinds = listOr(rule.linkKinds, DEFAULT_LINK_KINDS);
     const parts: NamePart[] = [];
     if (rule.from === 'paternal-line') {
       const depth = Math.min(MAX_LINE_DEPTH, Math.max(1, Math.floor(rule.depth ?? 1)));
       const seen = new Set<Id>([personId]);
       let child: Person = person;
       for (let level = 0; level < depth; level++) {
-        const father = birthFather(rel, child.id);
+        const father = fatherOf(rel, child.id, kinds);
         // An unknown (placeholder) father ends the chain: skipping him would
         // name his father as the child's father.
         if (!isRealPerson(father) || seen.has(father.id)) break;
@@ -382,9 +452,9 @@ export function computedPartsWith(lk: Lookup, personId: Id, rules: NameRules, sc
       }
     } else {
       let source: Person | undefined;
-      if (rule.from === 'birth-father') source = birthFather(rel, personId);
-      else if (rule.from === 'birth-mother') source = birthMother(rel, personId);
-      else if (!maiden) source = rel.currentPartners(personId).find((p) => p.sex === 'male' && isRealPerson(p));
+      if (rule.from === 'birth-father') source = fatherOf(rel, personId, kinds);
+      else if (rule.from === 'birth-mother') source = motherOf(rel, personId, kinds);
+      else if (rule.from === 'current-husband' || rule.from === 'latest-husband') source = husbandOf(unions(), rule);
       if (isRealPerson(source)) {
         const v = sourceValue(lk, source.id, rule.sourcePart, target, rules);
         if (v) parts.push({ type: rule.part, value: prefixFor(rule, person.sex) + v });

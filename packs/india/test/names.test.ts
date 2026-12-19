@@ -1,11 +1,12 @@
 /**
  * Naming patterns: the Marathi variant computes the middle name from the tree
  * (father's given name before marriage, husband's after, for women; father's
- * given name always, for men); Hindi and Indian English use the pack-level
- * pattern with stored parts only.
+ * given name always, for men). A widow keeps her late husband's name, and a
+ * dattak or adopted child takes the adoptive father's. Hindi and Indian
+ * English use the pack-level pattern with stored parts only.
  */
 import { describe, expect, it } from 'vitest';
-import { applyOps, type OpBody } from '@ft/core';
+import { applyOps, type OpBody, type ParentLinkKind, type UnionStatus } from '@ft/core';
 import { computedParts, createNameResolver, resolveName } from '@ft/names';
 import { resolvePackVariant } from '@ft/packs';
 import { indiaPack } from '../src/index';
@@ -49,10 +50,27 @@ describe('Marathi computed names (variant mr)', () => {
     expect(computedParts(state, 'madhuri', mr, 'Deva', { kind: 'birth' })).toEqual([{ type: 'father-name', value: 'श्रीकांत' }]);
   });
 
-  it('a dattak son has no computed father-name (birth links only), so the family stores it', () => {
-    // Limitation of @ft/names: 'birth-father' reads birth links only. The stored part is shown instead.
-    expect(computedParts(state, 'aditya', mr)).toEqual([]);
+  it('a dattak son takes his adoptive father\'s given name, computed from the dattak link', () => {
+    // Nothing is stored: the fixture's name record for Aditya has only his given name and surname.
+    expect(computedParts(state, 'aditya', mr)).toEqual([{ type: 'father-name', value: 'महेश' }]);
     expect(text('aditya')).toBe('आदित्य महेश जोशी');
+  });
+
+  it('a widow keeps her late husband\'s given name', () => {
+    // Govind died first (union status "widowed"); Gangubai's father is not in the tree.
+    expect(computedParts(state, 'gangubai', mr)).toEqual([{ type: 'husband-name', value: 'गोविंद' }]);
+    expect(text('gangubai')).toBe('गंगूबाई गोविंद जोशी');
+    expect(text('gangubai', mr, { kind: 'birth' })).toBe('गंगूबाई खरे');
+  });
+
+  it('a widow who remarried takes her current husband\'s name, from the later union', () => {
+    expect(text('pallavi')).toBe('पल्लवी कुणाल देशमुख');
+  });
+
+  it('a stepfather never gives his name: Ishaan keeps his late father\'s', () => {
+    expect(computedParts(state, 'ishaan', mr)).toEqual([{ type: 'father-name', value: 'सचिन' }]);
+    expect(text('ishaan')).toBe('ईशान सचिन गोखले');
+    expect(text('riya')).toBe('रिया कुणाल देशमुख');
   });
 
   it('follows a marriage: the middle name changes when the union is recorded', () => {
@@ -76,6 +94,69 @@ describe('Marathi computed names (variant mr)', () => {
     expect(resolveName(withUnion('engagement'), 'anita', mr).text).toBe('अनिता सुरेश जोशी');
   });
 
+  describe('link kinds and union statuses', () => {
+    const put = (body: OpBody[]) => applyOps(state, body, { actor: OWNER, now: NOW }).state;
+    const personOp = (id: string, sex: 'male' | 'female'): OpBody => ({
+      type: 'entity.put',
+      entity: 'person',
+      value: { id, sex, living: 'living', createdBy: OWNER, createdAt: NOW },
+    });
+    const nameOp = (id: string, given: string, surname: string): OpBody => ({
+      type: 'entity.put',
+      entity: 'name',
+      value: { id: `n-${id}`, personId: id, kind: 'birth', script: 'Deva', parts: [{ type: 'given', value: given }, { type: 'surname', value: surname }], primary: true },
+    });
+    const linkOp = (child: string, parent: string, kind: ParentLinkKind): OpBody => ({
+      type: 'entity.put',
+      entity: 'parentLink',
+      value: { id: `l-${child}-${parent}`, childId: child, parentId: parent, kind },
+    });
+    const statusOp = (union: string, status: UnionStatus): OpBody => ({ type: 'entity.patch', entity: 'union', id: union, patch: { status } });
+
+    it('a dattak daughter takes her adoptive father\'s name, even when her birth father is recorded', () => {
+      const s = put([
+        personOp('gauri', 'female'),
+        nameOp('gauri', 'गौरी', 'जोशी'),
+        personOp('balwant', 'male'),
+        nameOp('balwant', 'बळवंत', 'कुलकर्णी'),
+        linkOp('gauri', 'balwant', 'birth'),
+        linkOp('gauri', 'mahesh', 'dattak'),
+        linkOp('gauri', 'vandana', 'dattak'),
+      ]);
+      expect(resolveName(s, 'gauri', mr).text).toBe('गौरी महेश जोशी');
+    });
+
+    it('an adopted son takes the adoptive father\'s name; a foster or step father gives none', () => {
+      const s = put([
+        personOp('omkar', 'male'),
+        nameOp('omkar', 'ओंकार', 'जोशी'),
+        personOp('dinesh', 'male'),
+        nameOp('dinesh', 'दिनेश', 'जोशी'),
+        linkOp('omkar', 'dinesh', 'adoptive'),
+        personOp('chetan', 'male'),
+        nameOp('chetan', 'चेतन', 'जोशी'),
+        linkOp('chetan', 'dinesh', 'foster'),
+        personOp('mihir', 'male'),
+        nameOp('mihir', 'मिहीर', 'जोशी'),
+        linkOp('mihir', 'dinesh', 'step'),
+      ]);
+      expect(resolveName(s, 'omkar', mr).text).toBe('ओंकार दिनेश जोशी');
+      expect(resolveName(s, 'chetan', mr).text).toBe('चेतन जोशी');
+      expect(resolveName(s, 'mihir', mr).text).toBe('मिहीर जोशी');
+    });
+
+    it('a divorced woman shows her father\'s name again', () => {
+      const s = put([statusOp('u-sanjay-madhuri', 'divorced')]);
+      expect(resolveName(s, 'madhuri', mr).text).toBe('माधुरी श्रीकांत जोशी');
+    });
+
+    it('a widow does not show her father\'s name next to her husband\'s', () => {
+      const s = put([statusOp('u-sanjay-madhuri', 'widowed')]);
+      expect(computedParts(s, 'madhuri', mr)).toEqual([{ type: 'husband-name', value: 'संजय' }]);
+      expect(resolveName(s, 'madhuri', mr).text).toBe('माधुरी संजय जोशी');
+    });
+  });
+
   it('works in Latin script from Latin records', () => {
     expect(text('sanjay', mr, { script: 'Latn' })).toBe('Sanjay Suresh Joshi');
   });
@@ -88,7 +169,7 @@ describe('Marathi computed names (variant mr)', () => {
 
   it('the batch resolver agrees with resolveName', () => {
     const resolve = createNameResolver(state, mr);
-    for (const id of ['sanjay', 'madhuri', 'anita', 'smita', 'aditya', 'aarav']) expect(resolve(id).text).toBe(text(id));
+    for (const id of ['sanjay', 'madhuri', 'anita', 'smita', 'aditya', 'aarav', 'gangubai', 'pallavi', 'ishaan']) expect(resolve(id).text).toBe(text(id));
   });
 
   it('people without names resolve to empty text', () => {
