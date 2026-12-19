@@ -6,3 +6,8 @@ node_modules/
 .dev.vars
 __pycache__/
 *.pyc
+dist/
+coverage/
+.turbo/
+*.tsbuildinfo
+.wrangler/

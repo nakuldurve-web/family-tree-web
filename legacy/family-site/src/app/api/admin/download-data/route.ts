@@ -1,9 +1,13 @@
 import { getR2 } from '@/lib/db';
+import { isAdmin } from '@/lib/auth';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (!isAdmin(request)) {
+    return new Response('Unauthorized', { status: 401 });
+  }
   try {
     const r2 = getR2();
 

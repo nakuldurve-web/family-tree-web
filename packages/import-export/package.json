@@ -1,0 +1,23 @@
+{
+  "name": "@ft/import-export",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@ft/api-contract": "workspace:*",
+    "@ft/core": "workspace:*",
+    "@ft/dates": "workspace:*",
+    "@ft/names": "workspace:*",
+    "@ft/pack-india": "workspace:*",
+    "@ft/packs": "workspace:*",
+    "exceljs": "^4.4.0"
+  }
+}
