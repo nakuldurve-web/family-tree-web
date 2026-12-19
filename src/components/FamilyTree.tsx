@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import html2canvas from 'html2canvas';
 import type { RawNodeDatum, CustomNodeElementProps } from 'react-d3-tree';
 
 const Tree = dynamic(
@@ -51,8 +52,9 @@ const GEN_COLORS = [
   { border: '#059669', bg: '#ecfdf5', text: '#064e3b', label: 'Generation 4' },
   { border: '#d97706', bg: '#fffbeb', text: '#78350f', label: 'Generation 5' },
   { border: '#e11d48', bg: '#fff1f2', text: '#881337', label: 'Generation 6' },
+  { border: '#4f46e5', bg: '#eef2ff', text: '#312e81', label: 'Generation 7' },
+  { border: '#c026d3', bg: '#fdf4ff', text: '#701a75', label: 'Generation 8' },
 ];
-
 function getGenColor(gen: number) {
   return GEN_COLORS[Math.max(0, gen) % GEN_COLORS.length];
 }
@@ -294,6 +296,7 @@ function DetailPanel({ person, spouse, links, genLabel, onClose }: DetailPanelPr
                   <a
                     key={link.id}
                     href={link.url}
+                    title={link.description || 'View link'}
                     target="_blank"
                     rel="noopener noreferrer"
                     style={{
@@ -354,7 +357,7 @@ export default function FamilyTree({ people, spouses, links }: Props) {
   const [search, setSearch] = useState('');
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-
+  const [takingScreenshot, setTakingScreenshot] = useState(false);
   const highlightedPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const INITIAL_ZOOM = 0.5;
@@ -407,6 +410,34 @@ export default function FamilyTree({ people, spouses, links }: Props) {
     setTranslate({ x: (containerRef.current?.clientWidth ?? 800) / 2, y: 60 });
   }
 
+    async function handleScreenshot() {
+    if (!containerRef.current || takingScreenshot) return;
+  
+    setTakingScreenshot(true);
+  
+    try {
+      const canvas = await html2canvas(containerRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+      });
+  
+      const link = document.createElement('a');
+  
+      link.download = `family-tree-${new Date()
+        .toISOString()
+        .slice(0, 10)}.png`;
+  
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    } catch (error) {
+      console.error('Screenshot failed:', error);
+      alert('Could not create screenshot.');
+    } finally {
+      setTakingScreenshot(false);
+    }
+  }
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     const term = search.trim().toLowerCase();
@@ -460,8 +491,8 @@ export default function FamilyTree({ people, spouses, links }: Props) {
     const altName = person?.alt_name?.trim() ?? '';
 
     const personLinks = linksMap.get(personId) ?? [];
-    const hasDetails = !!(spouse || personLinks.length > 0);
-
+    const spouseLinks = spouse ? (linksMap.get(spouse.id) ?? []) : [];
+    const hasDetails = true;
     return (
       <g>
         <foreignObject
@@ -475,6 +506,7 @@ export default function FamilyTree({ people, spouses, links }: Props) {
             {/* Main card */}
             <div
               onClick={toggleNode}
+              title={person?.tooltip || person?.full_name || ''}
               style={{
                 background: isHighlighted ? '#fef3c7' : colors.bg,
                 border: isHighlighted ? '2px solid #f59e0b' : `1px solid ${colors.border}`,
@@ -637,25 +669,45 @@ export default function FamilyTree({ people, spouses, links }: Props) {
     <div className="w-full">
       <style>{GLOBAL_STYLES}</style>
 
-      {/* Search bar */}
-      <form onSubmit={handleSearch} className="flex gap-2 mb-4 max-w-sm">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name…"
-          className="flex-1 border border-tan-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent-400"
-        />
-        <button type="submit" className="bg-accent-600 hover:bg-accent-500 text-white px-4 py-1.5 rounded-lg text-sm font-medium transition-colors">
-          Find
-        </button>
-        {highlightedId && (
-          <button type="button" onClick={() => { setHighlightedId(null); setSearch(''); }} className="text-sm text-tan-400 hover:text-tan-600 px-2">
-            ✕
-          </button>
-        )}
-      </form>
-
+  {/* Search bar */}
+  <form onSubmit={handleSearch} className="flex flex-wrap gap-2 mb-4">
+    <input
+      type="search"
+      value={search}
+      onChange={(e) => setSearch(e.target.value)}
+      placeholder="Search by name…"
+      className="flex-1 min-w-[180px] border border-tan-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent-400"
+    />
+  
+    <button
+      type="submit"
+      className="bg-accent-600 hover:bg-accent-500 text-white px-4 py-1.5 rounded-lg text-sm font-medium transition-colors"
+    >
+      Find
+    </button>
+  
+    <button
+      type="button"
+      onClick={handleScreenshot}
+      disabled={takingScreenshot}
+      className="bg-green-600 hover:bg-green-500 disabled:bg-green-300 text-white px-4 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap"
+    >
+      {takingScreenshot ? 'Preparing…' : '📷 Take Screenshot'}
+    </button>
+  
+    {highlightedId && (
+      <button
+        type="button"
+        onClick={() => {
+          setHighlightedId(null);
+          setSearch('');
+        }}
+        className="text-sm text-tan-400 hover:text-tan-600 px-2"
+      >
+        ✕
+      </button>
+    )}
+  </form>
       {/* Tree container */}
       <div
         ref={containerRef}
@@ -734,7 +786,7 @@ export default function FamilyTree({ people, spouses, links }: Props) {
           <DetailPanel
             person={selectedPerson}
             spouse={spouseMap.get(selectedPerson.id)}
-            links={linksMap.get(selectedPerson.id) ?? []}
+            links={ [ ...(linksMap.get(selectedPerson.id) ?? []), ...(spouseMap.get(selectedPerson.id) ? (linksMap.get(spouseMap.get(selectedPerson.id)!.id) ?? []) : []) ] }
             genLabel={selectedGenLabel}
             onClose={() => setSelectedPersonId(null)}
           />
