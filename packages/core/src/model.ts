@@ -421,7 +421,16 @@ export type OpBody =
         unset?: Array<Exclude<keyof EntityMap[K], 'id'> & string>;
       };
     }[EntityKind]
-  | { type: 'entity.delete'; entity: EntityKind; id: Id }
+  | {
+      type: 'entity.delete';
+      entity: EntityKind;
+      id: Id;
+      /**
+       * Soft-delete timestamp to record instead of the apply context's `now`.
+       * Set by applyOp on the inverse of `entity.restore` so undo restores the original `deletedAt` exactly.
+       */
+      at?: Millis;
+    }
   | { type: 'entity.restore'; entity: EntityKind; id: Id }
   // structural ops
   | { type: 'siblings.reorder'; parentId: Id; childIds: Id[] }
@@ -436,11 +445,28 @@ export type OpBody =
       keepId: Id;
       mergeId: Id;
       restore: Partial<{ [K in EntityKind]: EntityMap[K][] }>;
+      /** Governance records the merge re-pointed (claims on mergeId, the claimant's member record), verbatim. */
+      claims?: Claim[];
+      members?: Member[];
+      /** Previous `settings.founderIds` when the merge replaced mergeId in it. */
+      founderIds?: Id[];
     }
   // governance ops
-  | { type: 'settings.patch'; patch: Partial<TreeSettings> }
+  | {
+      type: 'settings.patch';
+      /** Shallow merge. An `undefined` value removes the key (same as listing it in `unset`). */
+      patch: Partial<TreeSettings>;
+      /** Optional keys to remove (only optional settings may be removed). */
+      unset?: Array<keyof TreeSettings>;
+    }
   | { type: 'member.put'; member: Member }
-  | { type: 'member.patch'; userId: UserId; patch: Partial<Omit<Member, 'userId'>> }
+  | {
+      type: 'member.patch';
+      userId: UserId;
+      patch: Partial<Omit<Member, 'userId'>>;
+      /** Optional keys to remove. */
+      unset?: Array<'personId' | 'displayName' | 'removedAt'>;
+    }
   | { type: 'member.remove'; userId: UserId }
   | { type: 'claim.request'; claim: Claim }
   | { type: 'claim.decide'; id: Id; status: 'approved' | 'rejected' | 'revoked' }

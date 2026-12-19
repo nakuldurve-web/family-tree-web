@@ -1,0 +1,605 @@
+/**
+ * REST API: request/response schemas, the error body, and a route table that the
+ * server (routing + validation) and clients (typed fetch) share.
+ *
+ * Conventions:
+ * - Bodies are JSON; times are epoch milliseconds (as in the domain model).
+ * - Every 2xx response with a JSON body matches the route's `response` schema;
+ *   routes with nothing to return answer `{ ok: true }`.
+ * - Every error response is `{ error: { code, message, issues? } }` with the HTTP
+ *   status from API_ERROR_STATUS.
+ * - Request schemas may apply defaults (invite expiry and uses), so clients send
+ *   `RouteRequest<N>` (z.input) and servers receive `ParsedRouteRequest<N>` (z.output).
+ */
+import { z } from 'zod';
+import { GeoLocationSchema } from './dates';
+import { MAX_EMAIL, MAX_MESSAGE_TEXT, MAX_NAME, MAX_PATH_SEGMENT, MAX_REPORTED_ISSUES, MAX_STRING } from './limits';
+import {
+  CountrySchema,
+  DisplayNameSchema,
+  EmailSchema,
+  HttpUrlSchema,
+  ID_PATTERN,
+  IdSchema,
+  InviteCodeSchema,
+  LocaleSchema,
+  MillisSchema,
+  UserIdSchema,
+  clipText,
+  uniqueArray,
+} from './primitives';
+import { MediaKindSchema, RoleSchema } from './records';
+import { checkMediaUpload, MediaMimeSchema } from './media';
+
+// ───────────── errors ─────────────
+
+export const API_ERROR_CODES = [
+  'bad-request',
+  'validation-failed',
+  'unauthorized',
+  'invalid-code',
+  'forbidden',
+  'not-found',
+  'conflict',
+  'gone',
+  'payload-too-large',
+  'unsupported-media-type',
+  'plan-required',
+  'quota-exceeded',
+  'rate-limited',
+  'internal',
+  'unavailable',
+] as const;
+export const ApiErrorCodeSchema = z.enum(API_ERROR_CODES);
+export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;
+
+/** HTTP status for each error code. */
+export const API_ERROR_STATUS: { readonly [C in ApiErrorCode]: number } = {
+  'bad-request': 400, // malformed JSON, missing body
+  'validation-failed': 422, // body/query/params do not match the schema
+  unauthorized: 401, // no or expired session
+  'invalid-code': 400, // wrong or expired email OTP
+  forbidden: 403, // signed in but not allowed (role, not a member)
+  'not-found': 404,
+  conflict: 409, // e.g. already a member, invite already used up
+  gone: 410, // expired invite, deleted tree
+  'payload-too-large': 413,
+  'unsupported-media-type': 415,
+  'plan-required': 402, // feature needs the family plan
+  'quota-exceeded': 403, // media storage or editor limit reached
+  'rate-limited': 429,
+  internal: 500,
+  unavailable: 503,
+};
+
+export const ApiIssueSchema = z
+  .object({
+    path: z.array(z.union([z.string().max(MAX_PATH_SEGMENT), z.number().int()])).max(32),
+    message: z.string().max(MAX_MESSAGE_TEXT),
+  })
+  .strict();
+export type ApiIssue = z.infer<typeof ApiIssueSchema>;
+
+export const ApiErrorBodySchema = z
+  .object({
+    error: z
+      .object({
+        code: ApiErrorCodeSchema,
+        message: z.string().max(MAX_MESSAGE_TEXT),
+        /** Field-level problems for 'validation-failed'. */
+        issues: z.array(ApiIssueSchema).max(MAX_REPORTED_ISSUES).optional(),
+      })
+      .strict(),
+  })
+  .strict();
+export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
+
+/** Builds an error body. */
+export function apiError(code: ApiErrorCode, message: string, issues?: ApiIssue[]): ApiErrorBody {
+  return { error: { code, message: clipText(message, MAX_MESSAGE_TEXT), ...(issues && issues.length ? { issues: issues.slice(0, MAX_REPORTED_ISSUES) } : {}) } };
+}
+
+/** Converts a ZodError into a 'validation-failed' error body. */
+export function validationError(error: z.ZodError, message = 'request does not match the schema'): ApiErrorBody {
+  const issues = error.issues.slice(0, MAX_REPORTED_ISSUES).map((i) => ({
+    path: i.path.slice(0, 32).map((p) => (typeof p === 'string' ? clipText(p, MAX_PATH_SEGMENT) : p)),
+    message: clipText(i.message, MAX_MESSAGE_TEXT),
+  }));
+  return apiError('validation-failed', message, issues);
+}
+
+// ───────────── shared ─────────────
+
+/** `{ ok: true }` for routes with nothing else to return. */
+export const OkResponseSchema = z.object({ ok: z.literal(true) }).strict();
+
+export const PLANS = ['free', 'family'] as const;
+export const PlanSchema = z.enum(PLANS);
+export type Plan = z.infer<typeof PlanSchema>;
+
+/** Roles an invite can grant (ownership is transferred, never invited). */
+export const InviteRoleSchema = RoleSchema.exclude(['owner']);
+
+/** Culture-pack id, e.g. "india". */
+export const PackIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/, 'pack id must be lower-case letters, digits and "-"');
+
+/** "<pack>/<variant>", e.g. "india/mr", "india/en-IN". */
+export const PackVariantSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9][a-z0-9-]{0,31}\/[A-Za-z0-9][A-Za-z0-9-]*$/, 'variant must look like "<pack>/<variant>", e.g. "india/mr"');
+
+/** A trimmed, non-empty display name. */
+const RequiredNameSchema = z.string().trim().min(1, 'name is required').max(MAX_NAME);
+
+// ───────────── auth ─────────────
+
+export const EmailStartRequestSchema = z.object({ email: EmailSchema }).strict();
+
+export const EmailVerifyRequestSchema = z
+  .object({
+    email: EmailSchema,
+    /** One-time code from the email. */
+    code: z.string().trim().regex(/^[A-Za-z0-9]{4,10}$/, 'code must be 4–10 letters or digits'),
+  })
+  .strict();
+
+export const MeUserSchema = z
+  .object({
+    id: UserIdSchema,
+    email: z.string().max(MAX_EMAIL).email(),
+    displayName: DisplayNameSchema,
+    locale: LocaleSchema,
+    country: CountrySchema.optional(),
+  })
+  .strict();
+export type MeUser = z.infer<typeof MeUserSchema>;
+
+export const EmailVerifyResponseSchema = z.object({ user: MeUserSchema }).strict();
+
+// ───────────── trees ─────────────
+
+export const TreeSummarySchema = z
+  .object({
+    id: IdSchema,
+    name: DisplayNameSchema,
+    /** The caller's role in this tree. */
+    role: RoleSchema,
+    plan: PlanSchema,
+    memberCount: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+export type TreeSummary = z.infer<typeof TreeSummarySchema>;
+
+export const MeResponseSchema = z.object({ user: MeUserSchema, trees: z.array(TreeSummarySchema) }).strict();
+
+export const CreateTreeRequestSchema = z
+  .object({
+    name: RequiredNameSchema,
+    packs: uniqueArray(PackIdSchema).refine((a) => a.length <= 20, 'at most 20 packs'),
+    /** Must name one of `packs`; empty only when no pack is enabled. */
+    defaultVariant: z.union([z.literal(''), PackVariantSchema]),
+    referenceLocation: GeoLocationSchema.optional(),
+  })
+  .strict()
+  .superRefine((b, ctx) => {
+    if (b.defaultVariant === '') {
+      if (b.packs.length > 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['defaultVariant'], message: 'choose a variant of an enabled pack' });
+      return;
+    }
+    const pack = b.defaultVariant.slice(0, b.defaultVariant.indexOf('/'));
+    if (!b.packs.includes(pack)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['defaultVariant'], message: `pack "${pack}" is not enabled` });
+    }
+  });
+
+export const CreateTreeResponseSchema = z.object({ treeId: IdSchema }).strict();
+
+export const TreeListResponseSchema = z.array(TreeSummarySchema);
+
+export const TreeParamsSchema = z.object({ id: IdSchema }).strict();
+
+// ───────────── invites ─────────────
+
+export const CreateInviteRequestSchema = z
+  .object({
+    /** The node the invitee is expected to claim. */
+    personId: IdSchema.optional(),
+    role: InviteRoleSchema,
+    expiresInDays: z.number().int().min(1).max(90).default(14),
+    maxUses: z.number().int().min(1).max(100).default(1),
+    /** Approve the claim without review (only for invites tied to a node). */
+    autoApprove: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((b, ctx) => {
+    if (b.autoApprove && b.personId === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['autoApprove'], message: 'auto-approve needs a personId' });
+    }
+  });
+
+export const CreateInviteResponseSchema = z
+  .object({ code: InviteCodeSchema, url: HttpUrlSchema, expiresAt: MillisSchema })
+  .strict();
+
+export const InviteParamsSchema = z.object({ code: InviteCodeSchema }).strict();
+
+/** Public landing-page preview: only what an invitee needs to decide (no tree data). */
+export const InvitePreviewSchema = z
+  .object({
+    treeName: DisplayNameSchema,
+    inviterName: DisplayNameSchema,
+    /** Display name of the node to claim, when the invite is tied to one and the person is visible to invitees. */
+    personLabel: DisplayNameSchema.optional(),
+    role: InviteRoleSchema,
+    expired: z.boolean(),
+  })
+  .strict();
+
+export const AcceptInviteResponseSchema = z
+  .object({
+    treeId: IdSchema,
+    /** Set when the invite is tied to a node: the (pending or auto-approved) claim. */
+    claimId: IdSchema.optional(),
+  })
+  .strict();
+
+// ───────────── media ─────────────
+
+export const MediaUploadRequestSchema = z
+  .object({
+    kind: MediaKindSchema,
+    mime: MediaMimeSchema,
+    bytes: z.number().int().positive(),
+    personIds: uniqueArray(IdSchema).refine((a) => a.length <= 100, 'at most 100 people per item'),
+    caption: z.string().max(MAX_STRING).optional(),
+  })
+  .strict()
+  .superRefine((b, ctx) => {
+    const r = checkMediaUpload(b.kind, b.mime, b.bytes);
+    if (!r.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [r.code === 'unsupported-media-type' ? 'mime' : 'bytes'], message: r.message });
+  });
+
+export const MediaUploadResponseSchema = z
+  .object({
+    mediaId: IdSchema,
+    /** Signed, time-limited URL to PUT the bytes to. */
+    uploadUrl: HttpUrlSchema,
+    storageKey: z.string().min(1).max(1024),
+    expiresAt: MillisSchema,
+  })
+  .strict();
+
+export const MediaParamsSchema = z.object({ id: IdSchema, mediaId: IdSchema }).strict();
+
+export const MediaUrlResponseSchema = z.object({ url: HttpUrlSchema, expiresAt: MillisSchema }).strict();
+
+// ───────────── public ─────────────
+
+export const RemovalRequestSchema = z
+  .object({
+    /** An invite code or a tree id: whatever the requester was given. */
+    treeHint: z.string().trim().min(1).max(64).regex(ID_PATTERN, 'treeHint must be an invite code or tree id'),
+    /** Which person the request is about (free text: the requester may not know ids). */
+    personDescription: z.string().trim().min(1).max(MAX_STRING),
+    requesterName: RequiredNameSchema,
+    /** Email or phone number to reach the requester. */
+    requesterContact: z.string().trim().min(3).max(320),
+    reason: z.string().trim().min(1).max(MAX_STRING),
+  })
+  .strict();
+
+export const RemovalResponseSchema = z.object({ requestId: IdSchema }).strict();
+
+// ───────────── export & billing ─────────────
+
+export const EXPORT_FORMATS = ['json', 'gedcom'] as const;
+/** Unknown query parameters (cache busters, tracking tags) are ignored rather than rejected. */
+export const ExportQuerySchema = z.object({ format: z.enum(EXPORT_FORMATS).default('json') }).strip();
+
+/** Content types of export downloads (GEDCOM 7's registered media type). */
+export const EXPORT_CONTENT_TYPES: { readonly [F in (typeof EXPORT_FORMATS)[number]]: string } = {
+  json: 'application/json',
+  gedcom: 'text/vnd.familysearch.gedcom',
+};
+
+export const CheckoutRequestSchema = z
+  .object({
+    plan: z.literal('family'),
+    provider: z.enum(['razorpay', 'stripe']),
+    period: z.enum(['year', 'month']),
+  })
+  .strict();
+
+export const CheckoutResponseSchema = z.object({ url: HttpUrlSchema }).strict();
+
+// ───────────── route table ─────────────
+
+export type HttpMethod = 'GET' | 'POST' | 'DELETE';
+
+export interface RouteDef {
+  readonly method: HttpMethod;
+  /** Express-style pattern; `:name` segments are path parameters. */
+  readonly path: string;
+  /** 'session' routes need a signed-in user (401 otherwise). */
+  readonly auth: 'public' | 'session';
+  readonly params: z.ZodTypeAny | null;
+  readonly query: z.ZodTypeAny | null;
+  /** JSON body schema, or null when the route takes no body. */
+  readonly request: z.ZodTypeAny | null;
+  /** JSON 2xx body schema, or null for file downloads. */
+  readonly response: z.ZodTypeAny | null;
+  readonly responseType: 'json' | 'file';
+}
+
+export const ROUTES = {
+  authEmailStart: {
+    method: 'POST',
+    path: '/auth/email/start',
+    auth: 'public',
+    params: null,
+    query: null,
+    request: EmailStartRequestSchema,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
+  authEmailVerify: {
+    method: 'POST',
+    path: '/auth/email/verify',
+    auth: 'public',
+    params: null,
+    query: null,
+    request: EmailVerifyRequestSchema,
+    response: EmailVerifyResponseSchema,
+    responseType: 'json',
+  },
+  authLogout: {
+    method: 'POST',
+    path: '/auth/logout',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
+  me: {
+    method: 'GET',
+    path: '/me',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: null,
+    response: MeResponseSchema,
+    responseType: 'json',
+  },
+  createTree: {
+    method: 'POST',
+    path: '/trees',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: CreateTreeRequestSchema,
+    response: CreateTreeResponseSchema,
+    responseType: 'json',
+  },
+  listTrees: {
+    method: 'GET',
+    path: '/trees',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: null,
+    response: TreeListResponseSchema,
+    responseType: 'json',
+  },
+  getTree: {
+    method: 'GET',
+    path: '/trees/:id',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: null,
+    response: TreeSummarySchema,
+    responseType: 'json',
+  },
+  deleteTree: {
+    method: 'DELETE',
+    path: '/trees/:id',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
+  createInvite: {
+    method: 'POST',
+    path: '/trees/:id/invites',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: CreateInviteRequestSchema,
+    response: CreateInviteResponseSchema,
+    responseType: 'json',
+  },
+  previewInvite: {
+    method: 'GET',
+    path: '/invites/:code',
+    auth: 'public',
+    params: InviteParamsSchema,
+    query: null,
+    request: null,
+    response: InvitePreviewSchema,
+    responseType: 'json',
+  },
+  acceptInvite: {
+    method: 'POST',
+    path: '/invites/:code/accept',
+    auth: 'session',
+    params: InviteParamsSchema,
+    query: null,
+    request: null,
+    response: AcceptInviteResponseSchema,
+    responseType: 'json',
+  },
+  mediaUploadUrl: {
+    method: 'POST',
+    path: '/trees/:id/media/upload-url',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: MediaUploadRequestSchema,
+    response: MediaUploadResponseSchema,
+    responseType: 'json',
+  },
+  mediaUrl: {
+    method: 'GET',
+    path: '/trees/:id/media/:mediaId/url',
+    auth: 'session',
+    params: MediaParamsSchema,
+    query: null,
+    request: null,
+    response: MediaUrlResponseSchema,
+    responseType: 'json',
+  },
+  removalRequest: {
+    method: 'POST',
+    path: '/public/removal-requests',
+    auth: 'public',
+    params: null,
+    query: null,
+    request: RemovalRequestSchema,
+    response: RemovalResponseSchema,
+    responseType: 'json',
+  },
+  exportTree: {
+    method: 'GET',
+    path: '/trees/:id/export',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: ExportQuerySchema,
+    request: null,
+    response: null,
+    responseType: 'file',
+  },
+  checkout: {
+    method: 'POST',
+    path: '/trees/:id/checkout',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: CheckoutRequestSchema,
+    response: CheckoutResponseSchema,
+    responseType: 'json',
+  },
+} as const satisfies Record<string, RouteDef>;
+
+export type Routes = typeof ROUTES;
+export type RouteName = keyof Routes;
+
+type In<S> = S extends z.ZodTypeAny ? z.input<S> : undefined;
+type Out<S> = S extends z.ZodTypeAny ? z.output<S> : undefined;
+
+/** Body a client sends (defaults optional). */
+export type RouteRequest<N extends RouteName> = In<Routes[N]['request']>;
+/** Body the server sees after validation (defaults applied). */
+export type ParsedRouteRequest<N extends RouteName> = Out<Routes[N]['request']>;
+/** JSON body of a 2xx response (undefined for file downloads). */
+export type RouteResponse<N extends RouteName> = Out<Routes[N]['response']>;
+export type RouteQuery<N extends RouteName> = In<Routes[N]['query']>;
+export type RouteParams<N extends RouteName> = Out<Routes[N]['params']>;
+
+// ───────────── path helpers ─────────────
+
+type ParamNames<P extends string> = P extends `${string}:${infer Name}/${infer Rest}`
+  ? Name | ParamNames<`/${Rest}`>
+  : P extends `${string}:${infer Name}`
+    ? Name
+    : never;
+
+/** `{ id: string; mediaId: string }` for "/trees/:id/media/:mediaId/url". */
+export type PathParams<P extends string> = { [K in ParamNames<P>]: string };
+
+function segments(path: string): string[] {
+  return path.split('/').filter((s) => s.length > 0);
+}
+
+/**
+ * Fills a route pattern with URL-encoded parameters. Throws when one is missing,
+ * empty, or a dot segment: encodeURIComponent leaves "." and ".." as they are,
+ * and URL parsers resolve them ("/trees/.." becomes "/"), so the request would
+ * reach another route.
+ */
+export function buildPath<P extends string>(pattern: P, params: PathParams<P>): string {
+  const values: Record<string, string> = params;
+  return (
+    '/' +
+    segments(pattern)
+      .map((seg) => {
+        if (!seg.startsWith(':')) return seg;
+        const name = seg.slice(1);
+        const v = Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
+        if (v === undefined || v === '') throw new Error(`missing path parameter "${name}" for ${pattern}`);
+        if (v === '.' || v === '..') throw new Error(`path parameter "${name}" cannot be "${v}" (a dot segment) for ${pattern}`);
+        return encodeURIComponent(v);
+      })
+      .join('/')
+  );
+}
+
+/**
+ * Matches a pathname (no query string) against a pattern. Returns the decoded
+ * parameters, or null. A trailing slash is ignored.
+ */
+export function matchPath(pattern: string, pathname: string): Record<string, string> | null {
+  const want = segments(pattern);
+  const got = segments(pathname);
+  if (want.length !== got.length) return null;
+  const params: Record<string, string> = {};
+  for (let i = 0; i < want.length; i++) {
+    const w = want[i] as string;
+    const g = got[i] as string;
+    if (w.startsWith(':')) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(g);
+      } catch {
+        return null;
+      }
+      Object.defineProperty(params, w.slice(1), { value: decoded, enumerable: true, writable: true, configurable: true });
+    } else if (w !== g) return null;
+  }
+  return params;
+}
+
+export interface RouteMatch {
+  name: RouteName;
+  route: RouteDef;
+  params: Record<string, string>;
+}
+
+/** Finds the route for a method and pathname. Literal segments win over parameters. */
+export function findRoute(method: string, pathname: string): RouteMatch | null {
+  let best: { match: RouteMatch; literals: number } | null = null;
+  for (const name of Object.keys(ROUTES) as RouteName[]) {
+    const route: RouteDef = ROUTES[name];
+    if (route.method !== method.toUpperCase()) continue;
+    const params = matchPath(route.path, pathname);
+    if (!params) continue;
+    const literals = segments(route.path).filter((s) => !s.startsWith(':')).length;
+    if (!best || literals > best.literals) best = { match: { name, route, params }, literals };
+  }
+  return best?.match ?? null;
+}
+
+/**
+ * Parses the query string of a URL into a plain object (last value wins) so it
+ * can be validated with a route's `query` schema.
+ */
+export function queryObject(search: string | URLSearchParams): Record<string, string> {
+  const sp = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const out: Record<string, string> = {};
+  for (const [k, v] of sp) Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
+  return out;
+}

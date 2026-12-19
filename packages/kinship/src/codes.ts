@@ -1,0 +1,43 @@
+/** Step-code tables shared by normalisation, pattern matching and descriptions. */
+import type { Sex } from '@ft/core';
+import type { AgeMark, KinStep, StepCode } from './types';
+
+export const STEP_CODES: readonly StepCode[] = ['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp'];
+
+export const PARENT_CODES: ReadonlySet<StepCode> = new Set<StepCode>(['F', 'M', 'P']);
+export const CHILD_CODES: ReadonlySet<StepCode> = new Set<StepCode>(['S', 'D', 'C']);
+export const SIBLING_CODES: ReadonlySet<StepCode> = new Set<StepCode>(['B', 'Z', 'Sb']);
+export const SPOUSE_CODES: ReadonlySet<StepCode> = new Set<StepCode>(['H', 'W', 'Sp']);
+
+/** Group aliases usable wherever a code is allowed in a pattern. */
+export const ALIASES: ReadonlyMap<string, ReadonlySet<StepCode>> = new Map([
+  ['Par', PARENT_CODES],
+  ['Ch', CHILD_CODES],
+  ['Sib', SIBLING_CODES],
+  ['Spo', SPOUSE_CODES],
+]);
+
+const SEXES: ReadonlySet<string> = new Set<Sex>(['female', 'male', 'other', 'unknown']);
+
+export function isSex(v: unknown): v is Sex {
+  return typeof v === 'string' && SEXES.has(v);
+}
+
+export function isStepCode(v: unknown): v is StepCode {
+  return typeof v === 'string' && (STEP_CODES as readonly string[]).includes(v);
+}
+
+/** 'other' and 'unknown' both map to the sex-neutral code. */
+const bySex = (sex: Sex, male: StepCode, female: StepCode, neutral: StepCode): StepCode =>
+  sex === 'male' ? male : sex === 'female' ? female : neutral;
+
+export const parentCode = (sex: Sex): StepCode => bySex(sex, 'F', 'M', 'P');
+export const childCode = (sex: Sex): StepCode => bySex(sex, 'S', 'D', 'C');
+export const siblingCode = (sex: Sex): StepCode => bySex(sex, 'B', 'Z', 'Sb');
+export const spouseCode = (sex: Sex): StepCode => bySex(sex, 'H', 'W', 'Sp');
+
+export const isSiblingStep = (s: KinStep): boolean => SIBLING_CODES.has(s.code);
+export const isSpouseStep = (s: KinStep): boolean => SPOUSE_CODES.has(s.code);
+
+/** Age mark of a step for matching and keys: missing means unknown. */
+export const ageOf = (s: KinStep): AgeMark => s.age ?? 'u';
