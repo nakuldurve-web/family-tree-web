@@ -172,6 +172,20 @@ type Rec = Record<string, unknown>;
 
 const sortBy = <T>(xs: T[], key: (x: T) => string): T[] => [...xs].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
+/**
+ * JSON with object keys sorted and undefined values dropped, so equal content
+ * gives an equal sort key whatever order a writer built the object in.
+ */
+function canon(x: unknown): string {
+  if (x === undefined) return 'undefined';
+  if (x === null || typeof x !== 'object') return JSON.stringify(x);
+  if (Array.isArray(x)) return `[${x.map((v) => (v === undefined ? 'null' : canon(v))).join(',')}]`;
+  const entries = Object.entries(x as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canon(v)}`).join(',')}}`;
+}
+
 function dateView(d: FamilyDate | undefined): Rec | undefined {
   if (!d) return undefined;
   const { approx: _a, ...rest } = d;
@@ -186,7 +200,7 @@ function dateView(d: FamilyDate | undefined): Rec | undefined {
  */
 export function structure(state: TreeState, opts: { media?: boolean } = {}): Rec {
   const names = Object.values(state.names);
-  const nameKey = (n: Name): string => `${n.kind}|${n.script}|${JSON.stringify(n.parts)}`;
+  const nameKey = (n: Name): string => `${n.kind}|${n.script}|${canon(n.parts)}`;
   const byId = new Map(names.map((n) => [n.id, n]));
   const place = (id: Id | undefined): Rec | undefined => {
     const p = id !== undefined ? state.places[id] : undefined;
@@ -203,7 +217,7 @@ export function structure(state: TreeState, opts: { media?: boolean } = {}): Rec
         primary: n.primary,
         variantOf: n.variantOf !== undefined ? nameKey(byId.get(n.variantOf) as Name) : undefined,
       })),
-      (n) => `${n.personId}|${n.kind}|${n.script}|${JSON.stringify(n.parts)}`,
+      (n) => `${n.personId}|${n.kind}|${n.script}|${canon(n.parts)}`,
     ),
     parentLinks: sortBy(
       Object.values(state.parentLinks).map((l) => ({ childId: l.childId, parentId: l.parentId, kind: l.kind, unionId: l.unionId, siblingRank: l.siblingRank })),
@@ -229,7 +243,10 @@ export function structure(state: TreeState, opts: { media?: boolean } = {}): Rec
         observeBy: e.observeBy,
         observedParts: e.observedParts,
       })),
-      (e) => `${e.owner}|${e.type}|${JSON.stringify(e.date)}|${e.description ?? ''}`,
+      // The whole content breaks ties: events alike in owner, type, date and
+      // description (e.g. two undated births at different places) must not fall
+      // back to storage order, which differs between a tree and its round trip.
+      (e) => `${e.owner}|${e.type}|${canon(e.date)}|${e.description ?? ''}|${canon(e)}`,
     ),
     ties: sortBy(
       Object.values(state.ties).map((t) => ({ fromId: t.fromId, toId: t.toId, kind: t.kind, occasion: t.occasion, label: t.label })),

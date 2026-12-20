@@ -155,7 +155,47 @@ export const MeUserSchema = z
   .strict();
 export type MeUser = z.infer<typeof MeUserSchema>;
 
-export const EmailVerifyResponseSchema = z.object({ user: MeUserSchema }).strict();
+/**
+ * Session transport.
+ *
+ * Web clients are authenticated by the cookie SESSION_COOKIE_NAME, which the
+ * server sets on authEmailVerify (HttpOnly; Secure; SameSite=Lax; Path=/; the
+ * "__Host-" prefix forbids a Domain attribute). Browser JavaScript never sees
+ * the token. State-changing requests that carry the cookie must also carry an
+ * Origin header naming the app (CSRF protection).
+ *
+ * Native apps send `X-Client: native` (CLIENT_KIND_HEADER: NATIVE_CLIENT_KIND)
+ * on authEmailVerify and no Origin header; they then get the token in the
+ * response's `session` and no cookie, and authenticate later requests with
+ * `Authorization: Bearer <token>` (no Origin check applies to those). A request
+ * with an Origin header is a browser's and always gets the cookie instead
+ * (browsers send Origin with every POST; cross-origin pages cannot even send
+ * the header, since servers do not allow it in CORS), so page scripts never
+ * see a token.
+ *
+ * Sessions last 30 days and are renewed (same token, later expiry) when a
+ * request arrives with less than half of that left. A request that sends an
+ * Authorization header is judged by it alone, never by a cookie it also sends.
+ */
+export const SESSION_COOKIE_NAME = '__Host-ft_session';
+/** Request header a native app sets on authEmailVerify to receive the session token in the body. */
+export const CLIENT_KIND_HEADER = 'X-Client';
+/** Value of CLIENT_KIND_HEADER for native apps. */
+export const NATIVE_CLIENT_KIND = 'native';
+
+/** An opaque session token: URL-safe base64 (the server sends 32 random bytes, 43 characters). */
+export const SessionTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{32,256}$/, 'session token must be 32–256 URL-safe base64 characters');
+
+export const SessionGrantSchema = z.object({ token: SessionTokenSchema, expiresAt: MillisSchema }).strict();
+export type SessionGrant = z.infer<typeof SessionGrantSchema>;
+
+export const EmailVerifyResponseSchema = z
+  .object({
+    user: MeUserSchema,
+    /** Only for native clients (see SESSION_COOKIE_NAME); web clients get the cookie. */
+    session: SessionGrantSchema.optional(),
+  })
+  .strict();
 
 // ───────────── trees ─────────────
 
@@ -218,9 +258,36 @@ export const CreateInviteRequestSchema = z
     }
   });
 
+/**
+ * A created invite. `code` is shown once (servers keep only a hash of it) and
+ * `url` is the link to share; `inviteId` (optional for compatibility with
+ * older servers) names the invite in listInvites / revokeInvite.
+ */
 export const CreateInviteResponseSchema = z
-  .object({ code: InviteCodeSchema, url: HttpUrlSchema, expiresAt: MillisSchema })
+  .object({ code: InviteCodeSchema, url: HttpUrlSchema, expiresAt: MillisSchema, inviteId: IdSchema.optional() })
   .strict();
+
+export const InviteIdParamsSchema = z.object({ id: IdSchema, inviteId: IdSchema }).strict();
+
+/** An invite as tree admins see it in listInvites: never its code. */
+export const InviteSummarySchema = z
+  .object({
+    id: IdSchema,
+    role: InviteRoleSchema,
+    personId: IdSchema.optional(),
+    expiresAt: MillisSchema,
+    maxUses: z.number().int().min(1).max(100),
+    uses: z.number().int().nonnegative(),
+    autoApprove: z.boolean(),
+    createdAt: MillisSchema,
+    /** Expired, or every use taken. */
+    expired: z.boolean(),
+  })
+  .strict();
+export type InviteSummary = z.infer<typeof InviteSummarySchema>;
+
+/** Invites of a tree that were not revoked, newest first (at most 100). */
+export const InviteListResponseSchema = z.array(InviteSummarySchema).max(100);
 
 export const InviteParamsSchema = z.object({ code: InviteCodeSchema }).strict();
 
@@ -259,6 +326,36 @@ export const MediaUploadRequestSchema = z
     const r = checkMediaUpload(b.kind, b.mime, b.bytes);
     if (!r.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [r.code === 'unsupported-media-type' ? 'mime' : 'bytes'], message: r.message });
   });
+
+/**
+ * Media upload protocol:
+ * 1. mediaUploadUrl reserves the bytes against the tree's quota (refused with
+ *    'plan-required' or 'quota-exceeded') and answers a mediaId, the storage
+ *    key (always mediaStorageKey(treeId, mediaId)) and a signed uploadUrl valid
+ *    until expiresAt.
+ * 2. The client sends the file with MEDIA_UPLOAD_METHOD to uploadUrl, with
+ *    Content-Type equal to the requested `mime` and a Content-Length of at most
+ *    the requested `bytes` (no cookie or Authorization needed: the URL is the
+ *    credential, and it works once). The answer is MediaUploadDoneSchema;
+ *    errors are 'payload-too-large', 'unsupported-media-type', 'gone' (expired
+ *    URL or reservation), 'forbidden' (tampered URL) or 'conflict' (already used).
+ * 3. The client then submits an `entity.put` of a MediaItem with id = mediaId,
+ *    storageKey, the same kind and mime, and bytes = the uploaded size. Servers
+ *    refuse media records whose file was not uploaded this way, whose storage
+ *    key is not the tree's own, or whose storageKey, mime or bytes change later.
+ */
+export const MEDIA_UPLOAD_METHOD = 'PUT';
+
+/** Object key of a tree's media item in private storage: "trees/<treeId>/media/<mediaId>". */
+export function mediaStorageKey(treeId: string, mediaId: string): string {
+  if (!IdSchema.safeParse(treeId).success || !IdSchema.safeParse(mediaId).success) throw new Error('mediaStorageKey needs a tree id and a media id');
+  return `trees/${treeId}/media/${mediaId}`;
+}
+
+/** The answer to a successful upload: what to put in the MediaItem record. */
+export const MediaUploadDoneSchema = z
+  .object({ mediaId: IdSchema, storageKey: z.string().min(1).max(MAX_STORAGE_KEY), bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) })
+  .strict();
 
 export const MediaUploadResponseSchema = z
   .object({
@@ -303,6 +400,11 @@ export const EXPORT_CONTENT_TYPES: { readonly [F in (typeof EXPORT_FORMATS)[numb
   gedcom: 'text/vnd.familysearch.gedcom',
 };
 
+/**
+ * Owner only. Until a payment provider is configured (phase 4) the server
+ * answers 'unavailable' ("payments are not configured"); a tree already on
+ * the family plan gets 'conflict'.
+ */
 export const CheckoutRequestSchema = z
   .object({
     plan: z.literal('family'),
@@ -373,6 +475,22 @@ export const ROUTES = {
     response: MeResponseSchema,
     responseType: 'json',
   },
+  /**
+   * Deletes the caller's account. Refused with 'conflict' while they own a
+   * tree (transfer or delete it first). Otherwise they leave every tree (their
+   * claimed node becomes unclaimed; what they wrote stays, attributed to a
+   * former member), their sessions end and their personal data is erased.
+   */
+  deleteAccount: {
+    method: 'DELETE',
+    path: '/me',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
   createTree: {
     method: 'POST',
     path: '/trees',
@@ -421,6 +539,28 @@ export const ROUTES = {
     query: null,
     request: CreateInviteRequestSchema,
     response: CreateInviteResponseSchema,
+    responseType: 'json',
+  },
+  /** Admins and the owner only. */
+  listInvites: {
+    method: 'GET',
+    path: '/trees/:id/invites',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: null,
+    response: InviteListResponseSchema,
+    responseType: 'json',
+  },
+  /** Admins and the owner only; idempotent. A revoked invite can no longer be previewed or accepted. */
+  revokeInvite: {
+    method: 'DELETE',
+    path: '/trees/:id/invites/:inviteId',
+    auth: 'session',
+    params: InviteIdParamsSchema,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
     responseType: 'json',
   },
   previewInvite: {

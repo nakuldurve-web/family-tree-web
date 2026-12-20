@@ -1,0 +1,4 @@
+# Copy to .dev.vars (git-ignored) for `wrangler dev`, then fill in the value.
+# SESSION_SECRET: at least 32 random characters, e.g. the output of `openssl rand -base64 48`.
+# Use a different value in every environment; deployments set it with `wrangler secret put`.
+SESSION_SECRET=

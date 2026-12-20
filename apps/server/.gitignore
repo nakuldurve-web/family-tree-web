@@ -1,0 +1,7 @@
+# Local secrets: wrangler reads .dev.vars, .dev.vars.<env> and .env files. Never commit them.
+.dev.vars*
+!.dev.vars.example
+.env*
+# Output of `wrangler types` (src/env.ts is the source of truth) and of `wrangler check startup`.
+worker-configuration.d.ts
+*.cpuprofile

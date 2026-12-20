@@ -35,6 +35,9 @@ importers:
       '@ft/dates':
         specifier: workspace:*
         version: link:../../packages/dates
+      '@ft/import-export':
+        specifier: workspace:*
+        version: link:../../packages/import-export
       '@ft/kinship':
         specifier: workspace:*
         version: link:../../packages/kinship
@@ -50,6 +53,9 @@ importers:
       '@ft/sync':
         specifier: workspace:*
         version: link:../../packages/sync
+      '@ft/tree-engine':
+        specifier: workspace:*
+        version: link:../../packages/tree-engine
       hono:
         specifier: ^4.13.27
         version: 4.13.27

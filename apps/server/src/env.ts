@@ -1,10 +1,35 @@
+import type { Context } from 'hono';
+
 /** Bindings and variables of the Worker (see wrangler.jsonc). */
 export interface Env {
   TREE: DurableObjectNamespace<import('./tree-do').TreeDO>;
+  /** D1 "accounts" (schema in migrations/). */
   DB: D1Database;
+  /** Private media (R2). */
   MEDIA: R2Bucket;
+  /** Origin of the web app (e.g. "https://app.example"): the only CORS origin, and an allowed Origin for CSRF checks. */
   APP_ORIGIN: string;
-  /** 'log' prints one-time codes to the console (dev), 'test' keeps them for tests. */
+  /**
+   * How sign-in emails are delivered (see src/email.ts): 'log' prints them to
+   * the console and 'test' records them in a D1 table — both for local
+   * development and tests only, and refused on any non-loopback host; any other
+   * value names a provider, and one that is not implemented fails closed.
+   */
   EMAIL_MODE: string;
+  /**
+   * Secret, at least 32 characters (`.dev.vars` locally; `wrangler secret put
+   * SESSION_SECRET --env <env>` when deployed; required by wrangler.jsonc):
+   * keys the HMACs of sign-in codes, rate-limit keys and media upload/download
+   * tokens. Rotating it invalidates pending codes and outstanding media URLs
+   * (minutes-long) and restarts rate-limit windows; sessions and invites are
+   * unaffected (their ids are plain SHA-256 of random tokens).
+   */
   SESSION_SECRET: string;
 }
+
+/** Hono environment of the app. */
+export interface AppEnv {
+  Bindings: Env;
+}
+
+export type AppContext = Context<AppEnv>;

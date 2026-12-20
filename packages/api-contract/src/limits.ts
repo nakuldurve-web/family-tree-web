@@ -33,6 +33,13 @@ export const MAX_OPS_PER_MESSAGE = 200;
 export const MAX_MESSAGE_BYTES = 1_000_000;
 
 /**
+ * Largest REST request body, in bytes. Servers refuse a larger body with
+ * 'payload-too-large' before parsing it (media bytes go to signed upload URLs,
+ * not through JSON).
+ */
+export const MAX_REQUEST_BODY_BYTES = 1_000_000;
+
+/**
  * Largest snapshot: UTF-8 bytes of the JSON text of its `state` (the viewer's
  * projected TreeState). A snapshot whose single `snapshot` message would exceed
  * MAX_MESSAGE_BYTES travels as `snapshot-chunk` messages; one larger than this

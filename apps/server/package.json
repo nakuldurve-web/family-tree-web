@@ -6,17 +6,25 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
+    "db:migrate:production": "wrangler d1 migrations apply DB --env production --remote",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
+    "@ft/api-contract": "workspace:*",
     "@ft/core": "workspace:*",
     "@ft/dates": "workspace:*",
-    "@ft/names": "workspace:*",
+    "@ft/import-export": "workspace:*",
     "@ft/kinship": "workspace:*",
-    "@ft/packs": "workspace:*",
+    "@ft/names": "workspace:*",
     "@ft/pack-india": "workspace:*",
-    "@ft/api-contract": "workspace:*",
+    "@ft/packs": "workspace:*",
     "@ft/sync": "workspace:*",
+    "@ft/tree-engine": "workspace:*",
     "hono": "^4.13.27",
     "zod": "3.25.76"
   },

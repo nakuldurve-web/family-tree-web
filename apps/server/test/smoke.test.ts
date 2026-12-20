@@ -12,7 +12,7 @@ describe('harness', () => {
     expect(await stub.ping()).toBe(1);
   });
   it('has migrated D1 and R2', async () => {
-    const row = await env.DB.prepare("SELECT name FROM sqlite_master WHERE name = 'schema_probe'").first();
+    const row = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'").first();
     expect(row).not.toBeNull();
     await env.MEDIA.put('k', 'v');
     expect(await (await env.MEDIA.get('k'))!.text()).toBe('v');

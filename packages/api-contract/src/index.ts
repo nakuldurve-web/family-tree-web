@@ -9,3 +9,4 @@ export * from './media';
 export * from './messages';
 export * from './snapshot';
 export * from './rest';
+export * from './sync-endpoint';

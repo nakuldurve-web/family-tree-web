@@ -20,9 +20,16 @@ import {
   ExportQuerySchema,
   findRoute,
   InvitePreviewSchema,
+  InviteListResponseSchema,
+  InviteSummarySchema,
   matchPath,
+  MEDIA_UPLOAD_METHOD,
+  MediaUploadDoneSchema,
+  mediaStorageKey,
+  MAX_MESSAGE_BYTES,
   MAX_NAME,
   MAX_REPORTED_ISSUES,
+  MAX_REQUEST_BODY_BYTES,
   MAX_STRING,
   MediaUploadRequestSchema,
   MediaUploadResponseSchema,
@@ -33,6 +40,10 @@ import {
   RemovalRequestSchema,
   RemovalResponseSchema,
   ROUTES,
+  CLIENT_KIND_HEADER,
+  NATIVE_CLIENT_KIND,
+  SESSION_COOKIE_NAME,
+  SessionTokenSchema,
   TreeListResponseSchema,
   TreeSummarySchema,
   validationError,
@@ -78,6 +89,38 @@ describe('auth', () => {
     bad(MeResponseSchema, { user, trees: [{ ...summary, plan: 'gold' }] });
     ok(OkResponseSchema, { ok: true });
     bad(OkResponseSchema, { ok: false });
+  });
+});
+
+describe('auth transport', () => {
+  const token = 'A'.repeat(20) + '-_' + 'z09'.repeat(7);
+
+  it('names the session cookie, the native-client header and the body limit', () => {
+    // "__Host-" makes browsers insist on Secure, Path=/ and no Domain.
+    expect(SESSION_COOKIE_NAME).toBe('__Host-ft_session');
+    expect(SESSION_COOKIE_NAME.startsWith('__Host-')).toBe(true);
+    expect(CLIENT_KIND_HEADER).toBe('X-Client');
+    expect(NATIVE_CLIENT_KIND).toBe('native');
+    expect(MAX_REQUEST_BODY_BYTES).toBe(1_000_000);
+    expect(MAX_REQUEST_BODY_BYTES).toBeLessThanOrEqual(MAX_MESSAGE_BYTES);
+  });
+
+  it('session tokens are URL-safe base64 of a bounded length', () => {
+    expect(token).toHaveLength(43);
+    ok(SessionTokenSchema, token);
+    bad(SessionTokenSchema, 'short');
+    bad(SessionTokenSchema, `${token}=`);
+    bad(SessionTokenSchema, token.replace('A', '+'));
+    bad(SessionTokenSchema, 'a'.repeat(257));
+  });
+
+  it('verify answers with a session only for native clients (optional, strict)', () => {
+    ok(EmailVerifyResponseSchema, { user, session: { token, expiresAt: NOW } });
+    ok(EmailVerifyResponseSchema, { user });
+    bad(EmailVerifyResponseSchema, { user, session: { token } });
+    bad(EmailVerifyResponseSchema, { user, session: { token: 'bad token', expiresAt: NOW } });
+    bad(EmailVerifyResponseSchema, { user, session: { token, expiresAt: NOW, userId: 'u-1' } });
+    bad(EmailVerifyResponseSchema, { user, token });
   });
 });
 
@@ -145,6 +188,20 @@ describe('invites', () => {
     ok(AcceptInviteResponseSchema, { treeId: 't1' });
     ok(AcceptInviteResponseSchema, { treeId: 't1', claimId: 'c1' });
   });
+
+  it('may name the created invite (optional, so older responses still parse)', () => {
+    ok(CreateInviteResponseSchema, { code: 'Ab3dE6gh', url: 'https://example.app/invite/Ab3dE6gh', expiresAt: NOW, inviteId: 'inv-1' });
+    bad(CreateInviteResponseSchema, { code: 'Ab3dE6gh', url: 'https://example.app/invite/Ab3dE6gh', expiresAt: NOW, inviteId: '../x' });
+  });
+
+  it('lists invites for admins without their codes', () => {
+    const inv = { id: 'inv-1', role: 'viewer', personId: 'p1', expiresAt: NOW, maxUses: 2, uses: 1, autoApprove: true, createdAt: NOW, expired: false };
+    ok(InviteSummarySchema, inv);
+    ok(InviteListResponseSchema, [inv, { ...inv, id: 'inv-2', personId: undefined, autoApprove: false }]);
+    bad(InviteSummarySchema, { ...inv, code: 'Ab3dE6gh' });
+    bad(InviteSummarySchema, { ...inv, role: 'owner' });
+    bad(InviteSummarySchema, { ...inv, uses: -1 });
+  });
 });
 
 describe('media', () => {
@@ -175,6 +232,16 @@ describe('media', () => {
     ok(MediaUrlResponseSchema, { url: 'http://localhost:8787/media/m1?sig=x', expiresAt: NOW });
     bad(MediaUrlResponseSchema, { url: 'ftp://example/x', expiresAt: NOW });
     bad(MediaUrlResponseSchema, { url: 'https://example/x' });
+  });
+
+  it('describes the upload protocol: a PUT to the signed URL, the tree-scoped storage key and the receipt', () => {
+    expect(MEDIA_UPLOAD_METHOD).toBe('PUT');
+    expect(mediaStorageKey('t1', 'm1')).toBe('trees/t1/media/m1');
+    expect(() => mediaStorageKey('../t', 'm1')).toThrow();
+    expect(() => mediaStorageKey('t1', '')).toThrow();
+    ok(MediaUploadDoneSchema, { mediaId: 'm1', storageKey: 'trees/t1/media/m1', bytes: 10 });
+    bad(MediaUploadDoneSchema, { mediaId: 'm1', storageKey: 'trees/t1/media/m1', bytes: -1 });
+    bad(MediaUploadDoneSchema, { mediaId: 'm1', storageKey: 'trees/t1/media/m1', bytes: 10, url: 'https://x' });
   });
 });
 
@@ -252,7 +319,7 @@ describe('errors', () => {
 
 describe('route table', () => {
   const names = Object.keys(ROUTES) as RouteName[];
-  const examples: Record<string, string> = { id: 'tree-1', mediaId: 'm-1', code: 'Ab3dE6gh' };
+  const examples: Record<string, string> = { id: 'tree-1', mediaId: 'm-1', code: 'Ab3dE6gh', inviteId: 'inv-1' };
 
   it('has the routes the plan lists', () => {
     const table = names.map((n) => `${ROUTES[n].method} ${ROUTES[n].path}`).sort();
@@ -274,6 +341,10 @@ describe('route table', () => {
         'POST /public/removal-requests',
         'GET /trees/:id/export',
         'POST /trees/:id/checkout',
+        // Stage 3 additions.
+        'DELETE /me',
+        'GET /trees/:id/invites',
+        'DELETE /trees/:id/invites/:inviteId',
       ].sort(),
     );
   });
@@ -350,6 +421,13 @@ describe('route table', () => {
     expect(p && Object.prototype.hasOwnProperty.call(p, '__proto__')).toBe(true);
   });
 
+  it('DELETE /me deletes the account; GET /me still reads it', () => {
+    expect(findRoute('DELETE', '/me')?.name).toBe('deleteAccount');
+    expect(findRoute('GET', '/me')?.name).toBe('me');
+    expect(findRoute('DELETE', '/trees/t1/invites/inv-1')).toMatchObject({ name: 'revokeInvite', params: { id: 't1', inviteId: 'inv-1' } });
+    expect(findRoute('GET', '/trees/t1/invites')?.name).toBe('listInvites');
+  });
+
   it('request types follow the schemas', () => {
     const invite: RouteRequest<'createInvite'> = { role: 'viewer' };
     expect(ROUTES.createInvite.request.parse(invite)).toMatchObject({ expiresInDays: 14 });
@@ -376,6 +454,9 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   removalRequest: { request: { treeHint: 'Ab3dE6gh', personDescription: 'My grandmother', requesterName: 'Meera', requesterContact: 'meera@example.com', reason: 'No consent' }, response: { requestId: 'r1' } },
   exportTree: {},
   checkout: { request: { plan: 'family', provider: 'stripe', period: 'year' }, response: { url: 'https://checkout.stripe.com/c/pay/x' } },
+  deleteAccount: { response: { ok: true } },
+  listInvites: { response: [{ id: 'inv-1', role: 'viewer', expiresAt: NOW, maxUses: 1, uses: 0, autoApprove: false, createdAt: NOW, expired: false }] },
+  revokeInvite: { response: { ok: true } },
 };
 
 /** Top-level keys a schema cannot do without (an object schema, possibly wrapped in refinements). */

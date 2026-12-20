@@ -1,26 +1,110 @@
 // Cloudflare Worker for the family-tree service: API, tree Durable Objects, media.
-// Secrets (set with `wrangler secret put`): SESSION_SECRET.
+// Setup, environments and deployment: see README.md.
+//
+// The top level is LOCAL DEVELOPMENT and the tests (wrangler dev, vitest); it is not
+// deployed. Deployments use a named environment: `wrangler deploy --env staging` or
+// `--env production`.
+//
+// Wrangler environments do NOT inherit vars, secrets, durable_objects, d1_databases or
+// r2_buckets: every environment repeats them in full (test/deploy-config.test.ts checks
+// this, and that no two environments share a database or bucket). compatibility_*,
+// migrations, observability and upload_source_maps are inherited.
+//
+// Secrets are never in this file. SESSION_SECRET (at least 32 random characters) comes
+// from .dev.vars locally and from `wrangler secret put SESSION_SECRET --env <env>` in a
+// deployment; `secrets.required` makes `wrangler deploy` refuse a Worker without it.
 {
-  "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "family-tree",
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "family-tree-dev",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  // Workers Logs keep the server's own console lines (errors and warnings, which never
+  // contain personal data or tokens). Invocation logs are off: they would record every
+  // request URL, and URLs carry invite codes and media tokens.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   "durable_objects": {
     "bindings": [{ "name": "TREE", "class_name": "TreeDO" }]
   },
+  // Durable Object class history, shared by every environment. Never edit a deployed
+  // entry; append a new tag instead.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TreeDO"] }],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "family-tree-accounts",
+      "database_name": "family-tree-accounts-dev",
+      // Local only (wrangler dev keeps a local copy under .wrangler/state).
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media-dev" }],
+  "secrets": { "required": ["SESSION_SECRET"] },
+  // Local-development values:
+  // - APP_ORIGIN: the web app's origin (the only CORS origin; also trusted by the CSRF check);
+  // - EMAIL_MODE: "log" prints sign-in emails to the wrangler dev console. "log" and "test"
+  //   only work on loopback hosts and fail closed (503) anywhere else (see src/email.ts).
   "vars": {
     "APP_ORIGIN": "http://localhost:5173",
     "EMAIL_MODE": "log"
+  },
+
+  "env": {
+    "staging": {
+      "name": "family-tree-staging",
+      "durable_objects": {
+        "bindings": [{ "name": "TREE", "class_name": "TreeDO" }]
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "family-tree-accounts-staging",
+          // REPLACE with the id printed by `wrangler d1 create family-tree-accounts-staging`.
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media-staging" }],
+      "secrets": { "required": ["SESSION_SECRET"] },
+      "vars": {
+        // REPLACE with the staging web app's origin (same site as this Worker; see README).
+        "APP_ORIGIN": "https://staging.family-tree.invalid",
+        // No email provider is implemented yet: sign-in answers 503 until one is (src/email.ts).
+        "EMAIL_MODE": "unconfigured"
+      }
+      // Serve the API on the app's site, e.g.:
+      // "routes": [{ "pattern": "api.staging.example.org", "custom_domain": true }]
+    },
+
+    "production": {
+      "name": "family-tree-production",
+      "durable_objects": {
+        "bindings": [{ "name": "TREE", "class_name": "TreeDO" }]
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "family-tree-accounts-production",
+          // REPLACE with the id printed by `wrangler d1 create family-tree-accounts-production`.
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media-production" }],
+      "secrets": { "required": ["SESSION_SECRET"] },
+      "vars": {
+        // REPLACE with the production web app's origin (same site as this Worker; see README).
+        "APP_ORIGIN": "https://family-tree.invalid",
+        // No email provider is implemented yet: sign-in answers 503 until one is (src/email.ts).
+        "EMAIL_MODE": "unconfigured"
+      }
+      // Serve the API on the app's site, and turn off the workers.dev URL once it is, e.g.:
+      // "routes": [{ "pattern": "api.example.org", "custom_domain": true }],
+      // "workers_dev": false
+    }
   }
 }
