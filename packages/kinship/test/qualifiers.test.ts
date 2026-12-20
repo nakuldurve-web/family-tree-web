@@ -171,7 +171,7 @@ describe('checkPattern validates qualifiers', () => {
   });
 
   const cases: Array<[string, RegExp]> = [
-    ['F~foo', /unknown qualifier "~foo" at position 2 \(parent, child and sibling steps: birth adoptive step foster dattak unknown nonbirth; sibling steps: half full; spouse steps: current former widowed\)/],
+    ['F~foo', /unknown qualifier "~foo" at position 2 \(parent, child and sibling steps: birth adoptive step foster dattak unknown nonbirth; sibling steps: half full; spouse steps: current former widowed engaged married\)/],
     ['F~Step', /unknown qualifier "~Step"/],
     ['F~', /missing qualifier after "~" at position 2/],
     ['F~.M', /missing qualifier after "~" at position 2/],
@@ -259,7 +259,7 @@ describe('qualifiers against normalised paths', () => {
   it('spouse steps carry the union status, and the path key stays unqualified', () => {
     const [toEx] = findPaths(s, 'other', 'dad');
     const k = normalizePath(s, toEx as GraphPath);
-    expect(k.steps).toEqual([{ code: 'H', link: 'union', unionStatus: 'divorced', personId: 'dad' }]);
+    expect(k.steps).toEqual([{ code: 'H', link: 'union', unionStatus: 'divorced', unionKind: 'marriage', personId: 'dad' }]);
     expect(pathKey(k)).toBe('H');
     const cur = normalizePath(s, findPaths(s, 'mum', 'sdad')[0] as GraphPath);
     expect(cur.steps[0]?.unionStatus).toBe('current');

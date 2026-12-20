@@ -86,8 +86,10 @@ function findGeneralizedOverride(
  * ("F.B" also names "F.eB" and "F.yB"; never the other way round). For
  * rules, each rule's terms are looked up with variant fallback ("en-IN" →
  * "en"); a matching rule without a term for the variant is skipped so a
- * later, more general rule can answer. The hit carries a copy of the
- * answering rule's review metadata, and the key of an age-generalized override.
+ * later, more general rule can answer, unless it is a describe rule
+ * (`describe: true`): then the search ends with null, and the caller shows the
+ * composed description. The hit carries a copy of the answering rule's review
+ * metadata, and the key of an age-generalized override.
  */
 export function termForPath(path: KinPath, rules: KinshipRuleSet, variant: string, overrides: KinTermOverride[] = []): TermHit | null {
   const key = pathKey(path);
@@ -105,7 +107,10 @@ export function termForPath(path: KinPath, rules: KinshipRuleSet, variant: strin
   for (const rule of Array.isArray(rules?.rules) ? rules.rules : []) {
     if (typeof rule !== 'object' || rule === null || !ruleMatches(rule, path)) continue;
     const term = lookupVariant(rule.terms, variant);
-    if (term === undefined) continue;
+    if (term === undefined) {
+      if (rule.describe === true) return null;
+      continue;
+    }
     const review = copyReview(rule.review);
     return review === undefined ? { term, source: 'rule' } : { term, source: 'rule', review };
   }

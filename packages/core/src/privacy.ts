@@ -3,7 +3,8 @@
  *
  * Audience semantics (see `Audience` in model.ts): members ⊃ editors ⊃ admins by role;
  * 'self' = the person's claimant plus the claimants of its guardians, falling back to
- * admins only when none of those is claimed; `{ only }` = claimants of the listed
+ * admins only when none of those is claimed and neither the person nor a guardian is formerly
+ * claimed (then 'self' admits nobody else); `{ only }` = claimants of the listed
  * persons plus everyone 'self' covers. The 'self' set of a person always sees that
  * person's fields, and note authors always see their own notes.
  *
@@ -88,6 +89,8 @@ class Viewer {
   private readonly groupCache = new Map<string, boolean>();
   private readonly minorCache = new Map<Id, boolean>();
   private births: Map<Id, LifeEvent[]> | undefined;
+  /** Persons with a revoked claim (an approved claim that ended), built once. */
+  private revoked: Set<Id> | undefined;
 
   constructor(
     readonly state: TreeState,
@@ -127,7 +130,20 @@ class Viewer {
     return this.isMember && typeof pid === 'string' && this.selfClaimants(pid).has(this.userId);
   }
 
-  private minor(pid: Id): boolean {
+  /** No current claimant, and an approved claim on the person ended (see `ClaimStatus`). */
+  formerlyClaimed(pid: Id): boolean {
+    const p = this.person(pid);
+    if (!p || typeof p.claimedBy === 'string') return false;
+    if (!this.revoked) {
+      this.revoked = new Set();
+      for (const c of valuesOf(this.state.claims ?? {})) {
+        if (isObj(c) && c.status === 'revoked' && typeof c.personId === 'string') this.revoked.add(c.personId);
+      }
+    }
+    return this.revoked.has(pid);
+  }
+
+  minor(pid: Id): boolean {
     let m = this.minorCache.get(pid);
     if (m === undefined) {
       // Index birth events once per viewer: scanning all events per person is O(persons × events).
@@ -158,7 +174,14 @@ class Viewer {
     if (typeof aud === 'object' && aud.only.some((id) => this.person(id)?.claimedBy === this.userId)) return true;
     const claimants = new Set<UserId>();
     for (const pid of context) for (const u of this.selfClaimants(pid)) claimants.add(u);
-    return claimants.size > 0 ? claimants.has(this.userId) : this.isAdmin;
+    if (claimants.size > 0) return claimants.has(this.userId);
+    // Nobody is 'self': admins steward never-claimed people, but not what a former claimant kept.
+    return this.isAdmin && !context.some((pid) => this.selfReleased(pid));
+  }
+
+  /** The person or one of their guardians is formerly claimed: their 'self' never falls back to admins. */
+  selfReleased(pid: Id): boolean {
+    return this.formerlyClaimed(pid) || strings(this.person(pid)?.managedBy).some((g) => this.formerlyClaimed(g));
   }
 
   canSeeGroup(pid: unknown, group: FieldGroup): boolean {
@@ -404,6 +427,14 @@ export interface Visibility {
   audienceFor(personId: Id, group: FieldGroup): Audience;
   /** Field mask for one person. */
   visibleGroups(personId: Id): Record<FieldGroup, boolean>;
+  /** Whether the viewer's projection (projectState) holds the record, tombstones included (false for missing records). */
+  holds(kind: EntityKind, id: Id): boolean;
+  /** Whether the person counts as a minor on this day (core `isMinor`). */
+  isMinor(personId: Id): boolean;
+  /** Whether the person has no claimant and an approved claim on them ended (see `Audience`). */
+  formerlyClaimed(personId: Id): boolean;
+  /** Whether the person or one of their guardians is formerly claimed, so an empty 'self' admits nobody (see `Audience`). */
+  selfReleased(personId: Id): boolean;
 }
 
 /**
@@ -418,6 +449,7 @@ export function createVisibility(state: TreeState, viewer: UserId, today: Gregor
     if (!p || (p.deletedAt !== undefined && !v.isEditor)) return false;
     return v.canSeeGroup(personId, group);
   };
+  let refs: { visible: Set<Id>; any: Set<Id> } | undefined;
   return {
     canSee: can,
     audienceFor: (personId, group) => v.audienceFor(personId, group),
@@ -426,6 +458,18 @@ export function createVisibility(state: TreeState, viewer: UserId, today: Gregor
       for (const g of FIELD_GROUPS) out[g] = can(personId, g);
       return out;
     },
+    holds: (kind, id) => {
+      if (!v.isMember || !isEntityKind(kind) || typeof id !== 'string') return false;
+      const rec: unknown = getOwn(state[ENTITY_COLLECTION[kind]] as Obj, id);
+      if (!isObj(rec)) return false;
+      if (kind !== 'place') return projectEntity(v, kind, rec) !== null;
+      // Places depend on which events use them: indexed once (O(events)).
+      refs ??= placeRefs(v);
+      return placeVisible(v, id, refs.visible, refs.any);
+    },
+    isMinor: (personId) => v.person(personId) !== undefined && v.minor(personId),
+    formerlyClaimed: (personId) => v.formerlyClaimed(personId),
+    selfReleased: (personId) => v.selfReleased(personId),
   };
 }
 

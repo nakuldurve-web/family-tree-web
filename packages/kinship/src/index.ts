@@ -8,4 +8,4 @@ export { describePath, stepWords, isFallbackWord, isPossessiveTemplate } from '.
 export { computeKinship, kinshipBothWays, type ComputeKinshipOptions } from './compute';
 export { termForPath, overridesFromState } from './terms';
 export { variantCandidates, variantsMatch, bareVariant } from './variants';
-export { STEP_CODES, ALIASES } from './codes';
+export { STEP_CODES, ALIASES, FALLBACK_WORD_KEYS } from './codes';

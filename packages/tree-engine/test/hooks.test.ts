@@ -39,7 +39,7 @@ describe('policy hook', () => {
     const o = new FakeClient(h.engine, OWNER);
     c.hello();
     o.hello();
-    c.ops(op(putPerson('p9'), CONTRIB));
+    c.ops(op(putPerson('p9', { createdBy: CONTRIB }), CONTRIB));
     const target = op(patchPerson('p1', { sex: 'other' }));
     o.ops(target);
     o.undo(target.opId, uuidGen(5)());

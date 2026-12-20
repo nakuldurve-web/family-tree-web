@@ -101,8 +101,9 @@ export function checkPack(pack: CulturePack): string[] {
     // kinship's own validator, so the "~kind" qualifier grammar is checked exactly as the engine parses it.
     const err = checkPattern(rule.pattern);
     if (err !== null) at(['kinship', 'rules', i, 'pattern'], err);
-    // The engine skips a matching rule that has no term for the variant, so a rule without terms is dead.
-    if (Object.keys(rule.terms).length === 0) at(['kinship', 'rules', i, 'terms'], 'the rule has no terms');
+    // The engine skips a matching rule that has no term for the variant, so a rule without terms is dead,
+    // unless it is a describe rule: that one ends the search and the path gets the composed description.
+    if (Object.keys(rule.terms).length === 0 && rule.describe !== true) at(['kinship', 'rules', i, 'terms'], 'the rule has no terms');
     for (const [key, term] of Object.entries(rule.terms)) {
       if (!knownTermKeys.has(key)) at(['kinship', 'rules', i, 'terms', key], `"${key}" is not a variant of this pack`);
       if (!isText(term)) at(['kinship', 'rules', i, 'terms', key], 'the term is blank');

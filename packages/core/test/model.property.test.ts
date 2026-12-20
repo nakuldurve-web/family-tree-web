@@ -52,6 +52,11 @@ function runSequence(cmds: Array<{ k: number; seed: number }>): void {
 
     const next = deepFreeze(result.state);
     expect(validateState(next), `${kind}: ${JSON.stringify(body)}`).toEqual([]);
+    if (body.type === 'member.remove') {
+      // Removal releases the member's approved claims (their nodes can be claimed again).
+      expect(Object.values(next.claims).some((c) => c.userId === body.userId && c.status === 'approved')).toBe(false);
+      expect(Object.values(next.persons).some((p) => p.claimedBy === body.userId)).toBe(false);
+    }
 
     deepFreeze(result.inverse);
     const undo = applyOps(next, result.inverse, { actor: OWNER, now: now + 1 });

@@ -1,0 +1,415 @@
+/**
+ * Authorization and privacy rules found by the server's security and privacy reviews:
+ * 1. authorship fields cannot be forged or changed;
+ * 2. editors cannot write blind (records outside their projection) and cannot change the
+ *    visibility-deciding fields of any minor;
+ * 3. claim.request refusals do not tell a person's claim, minor or existence status apart;
+ * 4. a person whose approved claim ended keeps their 'self' data from the admins;
+ * 5. member.remove releases the member's approved claims, with an exact inverse.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  CLAIM_UNAVAILABLE,
+  OpError,
+  applyOp,
+  applyOps,
+  authorize,
+  canSee,
+  createVisibility,
+  projectState,
+  validateState,
+  type MediaItem,
+  type Note,
+  type OpBody,
+  type TreeState,
+} from '../src/index';
+import { NOW, OWNER, TODAY, apply, attr, ctx, deepFreeze, event, expectOpError, family, gdate, name, person, put, withMember } from './helpers';
+
+const ED = 'u-ed';
+const ADMIN = 'u-admin';
+
+const photo = (id: string, personIds: string[], extra: Partial<MediaItem> = {}): MediaItem => ({
+  id,
+  kind: 'photo',
+  storageKey: `k-${id}`,
+  mime: 'image/jpeg',
+  bytes: 1,
+  personIds,
+  uploadedBy: OWNER,
+  createdAt: NOW,
+  ...extra,
+});
+const note = (id: string, personId: string | undefined, body: string, extra: Partial<Note> = {}): Note => ({
+  id,
+  ...(personId !== undefined ? { personId } : {}),
+  body,
+  authorUserId: OWNER,
+  createdAt: NOW,
+  ...extra,
+});
+const patch = (entity: string, id: string, p: Record<string, unknown>, unset?: string[]): OpBody =>
+  ({ type: 'entity.patch', entity, id, patch: p, ...(unset ? { unset } : {}) }) as unknown as OpBody;
+const del = (entity: string, id: string): OpBody => ({ type: 'entity.delete', entity, id }) as unknown as OpBody;
+const restore = (entity: string, id: string): OpBody => ({ type: 'entity.restore', entity, id }) as unknown as OpBody;
+
+/**
+ * family() plus:
+ * - kid: guarded by me (claimed by u-me); kid2: guarded by dad (claimed by the editor u-ed);
+ * - orphan: a minor by birth (2016) with no guardian and no claimant, whose attributes, media,
+ *   notes and dates are shown to members by override (so editors can see them);
+ * - g2 guards ward2, nobody claimed; loose: an unclaimed adult; bro: never claimed (a pending
+ *   claim by u-v); teen: born 2008-06-01, an adult on TODAY but a minor on 2026-01-01.
+ * Members: u-admin, u-ed (editor, dad), u-me (contributor, me), u-v (viewer), u-x (contributor).
+ */
+function tree(): TreeState {
+  let s = apply(
+    family(),
+    put('person', person('kid', { managedBy: ['me'] })),
+    put('person', person('kid2', { managedBy: ['dad'] })),
+    put('person', person('orphan', { privacy: { attributes: 'members', media: 'members', notes: 'members', dates: 'members' } })),
+    put('event', event('e-orphan', 'orphan', 'birth', gdate(2016, 4, 4))),
+    put('person', person('teen', { privacy: { dates: 'members' } })),
+    put('event', event('e-teen', 'teen', 'birth', gdate(2008, 6, 1))),
+    put('person', person('g2')),
+    put('person', person('ward2', { managedBy: ['g2'] })),
+    put('person', person('loose')),
+    put('place', { id: 'pl-hidden', name: 'HiddenPlace' }),
+    put('place', { id: 'pl-open', name: 'OpenPlace' }),
+    put('event', event('e-kid-res', 'kid', 'residence', undefined, { placeId: 'pl-hidden' })),
+    put('event', event('e-bro-res', 'bro', 'residence', undefined, { placeId: 'pl-open' })),
+    put('attribute', attr('a-bro-gotra', 'bro', 'india.gotra', 'BroGotra', { sensitivity: 'special' })),
+    put('attribute', attr('a-bro-native', 'bro', 'india.native', 'BroNative')),
+    put('attribute', attr('a-me-gotra', 'me', 'india.gotra', 'MyGotra', { sensitivity: 'special' })),
+    put('attribute', attr('a-orphan-native', 'orphan', 'india.native', 'OrphanNative')),
+    put('note', note('nt-orphan', 'orphan', 'OrphanNote')),
+    put('note', note('nt-orphan-ed', 'orphan', 'EditorsOrphanNote', { authorUserId: ED })),
+    put('media', photo('m-orphan', ['orphan'], { caption: 'OrphanPhoto' })),
+    put('media', photo('m-me-self', ['me'], { audience: 'self', caption: 'MeSelfPhoto', uploadedBy: 'u-me' })),
+    put('note', note('nt-me-self', 'me', 'MeSelfNote', { audience: 'self', authorUserId: 'u-me' })),
+  );
+  s = withMember(s, ADMIN, 'admin');
+  s = withMember(s, ED, 'editor', 'dad');
+  s = withMember(s, 'u-me', 'contributor', 'me');
+  s = withMember(s, 'u-v', 'viewer');
+  s = withMember(s, 'u-x', 'contributor');
+  s = apply(s, { type: 'claim.request', claim: { id: 'c-v-bro', personId: 'bro', userId: 'u-v', status: 'pending', requestedAt: NOW } });
+  return deepFreeze(s);
+}
+
+const kind = (s: TreeState, actor: string, body: OpBody, today = TODAY): string => authorize(s, actor, body, today).kind;
+const seen = (s: TreeState, viewer: string): string => JSON.stringify(projectState(s, viewer, TODAY));
+
+// ───────────── 1. authorship ─────────────
+
+describe('authorship cannot be forged', () => {
+  it('applyOp refuses to patch or unset authorship fields, for anyone', () => {
+    const s = tree();
+    expectOpError(() => applyOp(s, patch('person', 'loose', { createdBy: ED }), ctx()), 'invalid');
+    expectOpError(() => applyOp(s, patch('media', 'm-orphan', { uploadedBy: ED }), ctx()), 'invalid');
+    expectOpError(() => applyOp(s, patch('note', 'nt-orphan', { authorUserId: ED }), ctx()), 'invalid');
+    expectOpError(() => applyOp(s, patch('note', 'nt-orphan', {}, ['authorUserId']), ctx()), 'invalid');
+    for (const actor of [OWNER, ADMIN, ED, 'u-x']) {
+      expect(kind(s, actor, patch('note', 'nt-orphan', { authorUserId: actor }))).toBe('deny');
+      expect(kind(s, actor, patch('person', 'loose', { createdBy: actor }))).toBe('deny');
+      expect(kind(s, actor, patch('media', 'm-orphan', { uploadedBy: actor }))).toBe('deny');
+    }
+  });
+
+  it('a new record must name its creator as the author, for every role (no suggestion either)', () => {
+    const s = tree();
+    for (const actor of [OWNER, ADMIN, ED, 'u-x', 'u-me']) {
+      const other = actor === OWNER ? ED : OWNER;
+      expect(kind(s, actor, put('note', note('nt-new', 'me', 'x', { authorUserId: other }))), actor).toBe('deny');
+      expect(kind(s, actor, put('media', photo('m-new', ['me'], { uploadedBy: other }))), actor).toBe('deny');
+      expect(kind(s, actor, put('person', person('p-new', { createdBy: other }))), actor).toBe('deny');
+      expect(kind(s, actor, put('attribute', attr('a-new', 'me', 'india.gotra', 'g', { sensitivity: 'special', consent: { grantedBy: other, at: NOW } }))), actor).toBe('deny');
+    }
+    expect(kind(s, OWNER, put('note', note('nt-new', 'me', 'x')))).toBe('allow');
+    expect(kind(s, ED, put('note', note('nt-new', 'loose', 'x', { authorUserId: ED })))).toBe('allow');
+    expect(kind(s, ED, put('media', photo('m-new', ['loose'], { uploadedBy: ED })))).toBe('allow');
+    expect(kind(s, ED, put('person', person('p-new', { createdBy: ED })))).toBe('allow');
+    expect(kind(s, 'u-x', put('person', person('p-new', { createdBy: 'u-x' })))).toBe('suggest');
+    expect(kind(s, 'u-me', put('note', note('nt-new', 'me', 'x', { authorUserId: 'u-me' })))).toBe('allow');
+    // Consent can only be given (or re-given) in one's own name.
+    expect(kind(s, ED, patch('attribute', 'a-bro-native', { consent: { grantedBy: OWNER, at: NOW } }))).toBe('deny');
+    expect(kind(s, ED, patch('attribute', 'a-bro-native', { consent: { grantedBy: ED, at: NOW } }))).toBe('allow');
+  });
+
+  it('a suggestion is authored by its creator, and its ops must be authored by them too', () => {
+    const s = tree();
+    const sug = (author: string, ops: OpBody[]): OpBody => ({ type: 'suggestion.create', suggestion: { id: 's-new', authorUserId: author, ops, status: 'pending', createdAt: NOW } });
+    expect(kind(s, ADMIN, sug('u-x', [put('person', person('p-new', { createdBy: 'u-x' }))]))).toBe('deny');
+    expect(kind(s, OWNER, sug('u-x', [put('person', person('p-new', { createdBy: 'u-x' }))]))).toBe('deny');
+    expect(kind(s, 'u-x', sug('u-x', [put('note', note('nt-new', 'me', 'x'))]))).toBe('deny');
+    expect(kind(s, 'u-x', sug('u-x', [{ type: 'batch', ops: [put('person', person('p-new', { createdBy: 'u-x' }))] }]))).toBe('allow');
+  });
+
+  it("approving a suggestion checks authorship against the suggestion's author, not the approver", () => {
+    const ops = [put('person', person('p-new', { createdBy: 'u-x' })), put('note', note('nt-new', 'p-new', 'hello', { authorUserId: 'u-x' }))];
+    const s = apply(
+      tree(),
+      { type: 'suggestion.create', suggestion: { id: 's-ok', authorUserId: 'u-x', ops, status: 'pending', createdAt: NOW } },
+      // A record built without authorize (a forged log entry): its op is authored by someone else.
+      { type: 'suggestion.create', suggestion: { id: 's-forged', authorUserId: 'u-x', ops: [put('note', note('nt-f', 'me', 'f'))], status: 'pending', createdAt: NOW } },
+    );
+    const approve = (id: string): OpBody => ({ type: 'suggestion.decide', id, status: 'approved' });
+    for (const actor of [OWNER, ADMIN, ED]) {
+      expect(kind(s, actor, approve('s-ok')), actor).toBe('allow');
+      expect(kind(s, actor, approve('s-forged')), actor).toBe('deny');
+    }
+    const r = applyOp(s, approve('s-ok'), ctx(ED));
+    expect(r.state.notes['nt-new']?.authorUserId).toBe('u-x');
+  });
+
+  it('stored inverses keep their recorded authors', () => {
+    const s0 = tree();
+    const merged = applyOp(s0, { type: 'person.merge', keepId: 'loose', mergeId: 'bro' }, ctx(ADMIN));
+    const [unmerge] = merged.inverse;
+    expect(kind(merged.state, ADMIN, unmerge as OpBody)).toBe('allow');
+    const deleted = apply(s0, del('note', 'nt-orphan'));
+    expect(kind(deleted, ED, restore('note', 'nt-orphan'))).toBe('allow');
+    expect(applyOp(deleted, restore('note', 'nt-orphan'), ctx(ED)).state.notes['nt-orphan']?.authorUserId).toBe(OWNER);
+  });
+});
+
+// ───────────── 2. blind writes and minors ─────────────
+
+describe('editors cannot write records they cannot see', () => {
+  it('patch, delete and restore need the record in the editor\'s projection', () => {
+    const s = tree();
+    // bro's special attributes fall back to admins (nobody claimed bro): hidden from the editor.
+    expect(seen(s, ED)).not.toContain('BroGotra');
+    expect(kind(s, ED, patch('attribute', 'a-bro-gotra', { value: 'Tampered' }))).toBe('deny');
+    expect(kind(s, ED, del('attribute', 'a-bro-gotra'))).toBe('deny');
+    const tomb = apply(s, del('attribute', 'a-bro-gotra'));
+    expect(kind(tomb, ED, restore('attribute', 'a-bro-gotra'))).toBe('deny');
+    // Owners and admins keep their powers; visible records stay editable.
+    expect(kind(s, ADMIN, patch('attribute', 'a-bro-gotra', { value: 'x' }))).toBe('allow');
+    expect(kind(tomb, OWNER, restore('attribute', 'a-bro-gotra'))).toBe('allow');
+    expect(kind(s, ED, patch('attribute', 'a-bro-native', { value: 'x' }))).toBe('allow');
+    expect(kind(s, ED, del('attribute', 'a-bro-native'))).toBe('allow');
+    expect(kind(apply(s, del('attribute', 'a-bro-native')), ED, restore('attribute', 'a-bro-native'))).toBe('allow');
+  });
+
+  it('notes, media and places follow the same rule', () => {
+    const s = tree();
+    expect(kind(s, ED, patch('note', 'nt-me-self', { body: 'x' }))).toBe('deny');
+    expect(kind(s, ED, patch('media', 'm-me-self', { caption: 'x' }))).toBe('deny');
+    // pl-hidden is used only by an event of kid (a minor whose dates are admins-only).
+    expect(seen(s, ED)).not.toContain('HiddenPlace');
+    expect(kind(s, ED, patch('place', 'pl-hidden', { name: 'x' }))).toBe('deny');
+    expect(kind(s, ED, del('place', 'pl-hidden'))).toBe('deny');
+    expect(kind(s, ED, patch('place', 'pl-open', { name: 'x' }))).toBe('allow');
+    expect(kind(s, ADMIN, patch('place', 'pl-hidden', { name: 'x' }))).toBe('allow');
+  });
+
+  it('a missing record is refused like a hidden one, unless the same body creates it', () => {
+    const s = tree();
+    const hidden = authorize(s, ED, patch('attribute', 'a-bro-gotra', { value: 'x' }), TODAY);
+    const missing = authorize(s, ED, patch('attribute', 'a-nope', { value: 'x' }), TODAY);
+    expect(missing).toEqual(hidden);
+    const created = put('attribute', attr('a-new', 'loose', 'india.native', 'v'));
+    expect(kind(s, ED, { type: 'batch', ops: [created, patch('attribute', 'a-new', { value: 'w' }), del('attribute', 'a-new')] })).toBe('allow');
+  });
+
+  it('an editor cannot rewrite hidden records through a forged person.unmerge', () => {
+    const s = tree();
+    const cur = s.attributes['a-bro-gotra'];
+    if (!cur) throw new Error('fixture');
+    const body = { type: 'person.unmerge', keepId: 'loose', mergeId: 'g2', restore: { attribute: [{ ...cur, value: 'Tampered' }] } } as unknown as OpBody;
+    expect(kind(s, ED, body)).toBe('deny');
+    const n = s.notes['nt-me-self'];
+    if (!n) throw new Error('fixture');
+    expect(kind(s, ED, { type: 'person.unmerge', keepId: 'loose', mergeId: 'g2', restore: { note: [{ ...n, body: 'x' }] } } as unknown as OpBody)).toBe('deny');
+  });
+
+  it('an editor can still undo their own merge of people whose records they can see', () => {
+    const s = tree();
+    const r = applyOp(s, { type: 'person.merge', keepId: 'loose', mergeId: 'gm' }, ctx(ED));
+    expect(kind(r.state, ED, r.inverse[0] as OpBody)).toBe('allow');
+  });
+});
+
+describe("editors cannot change the visibility-deciding fields of any minor", () => {
+  it('person fields of a minor nobody guards or claims', () => {
+    const s = tree();
+    for (const p of [{ privacy: { special: 'members' } }, { living: 'deceased' }, { managedBy: ['loose'] }]) {
+      expect(kind(s, ED, patch('person', 'orphan', p)), JSON.stringify(p)).toBe('deny');
+    }
+    expect(kind(s, ED, patch('person', 'orphan', {}, ['privacy']))).toBe('deny');
+    expect(kind(s, ED, patch('person', 'ward2', {}, ['managedBy']))).toBe('deny');
+    expect(kind(s, ED, patch('person', 'orphan', { sex: 'female' }))).toBe('allow');
+    expect(kind(s, OWNER, patch('person', 'orphan', { living: 'deceased' }))).toBe('allow');
+    expect(kind(s, ADMIN, patch('person', 'orphan', { privacy: { special: 'members' } }))).toBe('allow');
+  });
+
+  it("an editor who is the minor's 'self' (guardian's claimant) still manages them", () => {
+    const s = tree();
+    expect(kind(s, ED, patch('person', 'kid2', { privacy: { names: 'admins' } }))).toBe('allow');
+  });
+
+  it('birth events of a minor', () => {
+    const s = tree();
+    expect(kind(s, ED, patch('event', 'e-orphan', { date: gdate(1950) }))).toBe('deny');
+    expect(kind(s, ED, patch('event', 'e-orphan', { type: 'residence' }))).toBe('deny');
+    expect(kind(s, ED, del('event', 'e-orphan'))).toBe('deny');
+    expect(kind(s, ED, patch('event', 'e-orphan', { description: 'born at home' }))).toBe('allow');
+  });
+
+  it("a minor's attributes, media and notes", () => {
+    const s = tree();
+    expect(seen(s, ED)).toContain('OrphanNative');
+    for (const p of [{ key: 'custom.x' }, { sensitivity: 'special' }, { group: 'names' }, { personId: 'loose' }]) {
+      expect(kind(s, ED, patch('attribute', 'a-orphan-native', p)), JSON.stringify(p)).toBe('deny');
+    }
+    expect(kind(s, ED, patch('attribute', 'a-orphan-native', { value: 'v2' }))).toBe('allow');
+    expect(kind(s, ED, patch('media', 'm-orphan', { audience: 'members' }))).toBe('deny');
+    expect(kind(s, ED, patch('media', 'm-orphan', { personIds: ['orphan', 'loose'] }))).toBe('deny');
+    expect(kind(s, ED, patch('media', 'm-orphan', { caption: 'new caption' }))).toBe('allow');
+    expect(kind(s, ED, put('media', photo('m-new', ['orphan'], { uploadedBy: ED, audience: 'members' })))).toBe('deny');
+    expect(kind(s, ED, put('media', photo('m-new', ['orphan'], { uploadedBy: ED })))).toBe('allow');
+    expect(kind(s, ED, patch('note', 'nt-orphan', { audience: 'members' }))).toBe('deny');
+    expect(kind(s, ED, patch('note', 'nt-orphan', { personId: 'loose' }))).toBe('deny');
+    expect(kind(s, ED, patch('note', 'nt-orphan-ed', { audience: 'members' }))).toBe('deny');
+    expect(kind(s, ED, patch('note', 'nt-orphan', { body: 'edited' }))).toBe('allow');
+    expect(kind(s, ADMIN, patch('media', 'm-orphan', { audience: 'members' }))).toBe('allow');
+  });
+
+  it("deleting a minor's guardian or merging a minor needs an admin", () => {
+    const s = tree();
+    expect(kind(s, ED, del('person', 'g2'))).toBe('deny');
+    expect(kind(s, ADMIN, del('person', 'g2'))).toBe('allow');
+    expect(kind(s, ED, del('person', 'loose'))).toBe('allow');
+    expect(kind(s, ED, { type: 'person.merge', keepId: 'loose', mergeId: 'orphan' })).toBe('deny');
+    expect(kind(s, ED, { type: 'person.merge', keepId: 'orphan', mergeId: 'loose' })).toBe('deny');
+    expect(kind(s, ADMIN, { type: 'person.merge', keepId: 'loose', mergeId: 'orphan' })).toBe('allow');
+  });
+
+  it("minor status is judged on the caller's day", () => {
+    const s = tree();
+    const body = patch('person', 'teen', { living: 'deceased' });
+    expect(kind(s, ED, body, TODAY)).toBe('allow');
+    expect(kind(s, ED, body, { year: 2026, month: 1, day: 1 })).toBe('deny');
+    expect(createVisibility(s, ED, { year: 2026, month: 1, day: 1 }).isMinor('teen')).toBe(true);
+    expect(createVisibility(s, ED, TODAY).isMinor('teen')).toBe(false);
+  });
+});
+
+// ───────────── 3. claim refusals ─────────────
+
+describe('claim.request refusals are uniform', () => {
+  const request = (personId: string): OpBody => ({ type: 'claim.request', claim: { id: 'c-new', personId, userId: 'u-x', status: 'pending', requestedAt: NOW } });
+
+  it('missing, deleted and already-claimed people get one message that names nobody', () => {
+    const s = apply(tree(), del('person', 'loose'));
+    const errors = [expectOpError(() => applyOp(s, request('nobody'), ctx('u-x')), 'not-found'), expectOpError(() => applyOp(s, request('loose'), ctx('u-x')), 'deleted'), expectOpError(() => applyOp(s, request('me'), ctx('u-x')), 'conflict')];
+    for (const e of errors) expect(e.message).toBe(CLAIM_UNAVAILABLE);
+    expect(CLAIM_UNAVAILABLE).not.toMatch(/claimed by|does not exist|deleted|minor/);
+  });
+});
+
+// ───────────── 4. released claims ─────────────
+
+describe("a released claim keeps the person's 'self' data private", () => {
+  const revoke: OpBody = { type: 'claim.decide', id: 'claim-u-me-me', status: 'revoked' };
+
+  it('admins do not gain what the former claimant kept to themselves', () => {
+    const s0 = tree();
+    for (const v of [OWNER, ADMIN]) for (const secret of ['MyGotra', 'MeSelfPhoto', 'MeSelfNote']) expect(seen(s0, v)).not.toContain(secret);
+    const s = apply(s0, revoke);
+    expect(validateState(s)).toEqual([]);
+    for (const v of [OWNER, ADMIN, ED]) for (const secret of ['MyGotra', 'MeSelfPhoto', 'MeSelfNote']) expect(seen(s, v), `${v} ${secret}`).not.toContain(secret);
+    // The former claimant is no longer 'self' (they still see what they wrote or uploaded).
+    expect(seen(s, 'u-me')).not.toContain('MyGotra');
+    expect(canSee(s, ADMIN, 'me', 'special', TODAY)).toBe(false);
+  });
+
+  it('never-claimed people keep the admin fallback (pending and rejected claims do not count)', () => {
+    const s = tree();
+    expect(seen(s, ADMIN)).toContain('BroGotra');
+    const rejected = apply(s, { type: 'claim.decide', id: 'c-v-bro', status: 'rejected' });
+    expect(seen(rejected, ADMIN)).toContain('BroGotra');
+  });
+
+  it("the guardians' claimants still see a formerly claimed ward", () => {
+    let s = apply(tree(), put('person', person('ck', { managedBy: ['dad'] })), put('attribute', attr('a-ck', 'ck', 'india.gotra', 'CkGotra', { sensitivity: 'special' })));
+    s = withMember(s, 'u-y', 'viewer', 'ck');
+    s = apply(s, { type: 'claim.decide', id: 'claim-u-y-ck', status: 'revoked' });
+    expect(seen(s, ED)).toContain('CkGotra');
+    expect(seen(s, ADMIN)).not.toContain('CkGotra');
+    expect(seen(s, 'u-y')).not.toContain('CkGotra');
+  });
+
+  it("removing a member keeps the 'self' data of the wards they guarded from the admins", () => {
+    // kid is guarded by me (u-me); never claimed itself.
+    const s0 = apply(tree(), put('attribute', attr('a-kid', 'kid', 'india.gotra', 'KidGotra', { sensitivity: 'special' })));
+    expect(seen(s0, 'u-me')).toContain('KidGotra');
+    expect(seen(s0, ADMIN)).not.toContain('KidGotra');
+    const s = apply(s0, { type: 'member.remove', userId: 'u-me' });
+    for (const v of [OWNER, ADMIN, ED]) expect(seen(s, v), v).not.toContain('KidGotra');
+    expect(kind(s, ED, patch('person', 'kid', { living: 'deceased' }))).toBe('deny');
+    // A never-claimed ward of a never-claimed guardian stays with the admins.
+    const t = apply(tree(), put('attribute', attr('a-ward2', 'ward2', 'india.gotra', 'Ward2Gotra', { sensitivity: 'special' })));
+    expect(seen(t, ADMIN)).toContain('Ward2Gotra');
+  });
+
+  it('a new approved claim gives the new claimant the node again', () => {
+    let s = apply(tree(), revoke);
+    s = apply(s, { type: 'claim.request', claim: { id: 'c-x', personId: 'me', userId: 'u-x', status: 'pending', requestedAt: NOW } }, { type: 'claim.decide', id: 'c-x', status: 'approved' });
+    expect(seen(s, 'u-x')).toContain('MyGotra');
+    expect(seen(s, ADMIN)).not.toContain('MyGotra');
+  });
+
+  it('editors cannot change what protects a formerly claimed person; admins can', () => {
+    const s = apply(tree(), revoke);
+    expect(kind(s, ED, patch('person', 'me', { privacy: { special: 'members' } }))).toBe('deny');
+    expect(kind(s, ED, { type: 'person.merge', keepId: 'loose', mergeId: 'me' })).toBe('deny');
+    expect(kind(s, ADMIN, patch('person', 'me', { privacy: { special: 'members' } }))).toBe('allow');
+  });
+});
+
+// ───────────── 5. member.remove releases claims ─────────────
+
+describe('member.remove releases the member\'s approved claims', () => {
+  it('revokes the claim, clears both mirrors, and undoes exactly', () => {
+    // A pending claim from before the approval (claim.request refuses new ones once a user has a node).
+    const t = tree();
+    const s0 = deepFreeze({ ...t, claims: { ...t.claims, 'c-me-pending': { id: 'c-me-pending', personId: 'loose', userId: 'u-me', status: 'pending', requestedAt: NOW } } } as TreeState);
+    expect(validateState(s0)).toEqual([]);
+    const r = applyOp(s0, { type: 'member.remove', userId: 'u-me' }, ctx(ADMIN, NOW + 5));
+    const s = r.state;
+    expect(s.members['u-me']).toEqual({ userId: 'u-me', role: 'contributor', displayName: 'u-me', joinedAt: NOW, removedAt: NOW + 5 });
+    expect(s.persons.me?.claimedBy).toBeUndefined();
+    expect(s.claims['claim-u-me-me']).toMatchObject({ status: 'revoked', decidedBy: ADMIN, decidedAt: NOW + 5 });
+    expect(s.claims['c-me-pending']?.status).toBe('pending');
+    expect(validateState(s)).toEqual([]);
+    expect(r.inverse).toEqual([
+      { type: 'governance.restore', members: [s0.members['u-me']], claims: [s0.claims['claim-u-me-me']], persons: [s0.persons.me] },
+    ]);
+    expect(applyOps(s, r.inverse, ctx(ADMIN, NOW + 6)).state).toStrictEqual(s0);
+    // The released data stays private, and the node can be claimed again.
+    expect(seen(s, ADMIN)).not.toContain('MyGotra');
+    const again = applyOps(
+      s,
+      [
+        { type: 'claim.request', claim: { id: 'c-x', personId: 'me', userId: 'u-x', status: 'pending', requestedAt: NOW } },
+        { type: 'claim.decide', id: 'c-x', status: 'approved' },
+      ],
+      ctx(ADMIN),
+    ).state;
+    expect(again.persons.me?.claimedBy).toBe('u-x');
+    expect(validateState(again)).toEqual([]);
+  });
+
+  it('removing a member without a claim is unchanged', () => {
+    const s0 = tree();
+    const r = applyOp(s0, { type: 'member.remove', userId: 'u-x' }, ctx(ADMIN));
+    expect(r.inverse).toEqual([{ type: 'governance.restore', members: [s0.members['u-x']] }]);
+  });
+
+  it('is never refused for the claim it releases', () => {
+    const s = tree();
+    expect(kind(s, ADMIN, { type: 'member.remove', userId: 'u-me' })).toBe('allow');
+    expect(() => applyOp(s, { type: 'member.remove', userId: 'u-me' }, ctx(ADMIN))).not.toThrow(OpError);
+  });
+});

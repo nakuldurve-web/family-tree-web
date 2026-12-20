@@ -10,8 +10,29 @@
  *   own claim requests and own suggestions (contributor only); anything else becomes a
  *   suggestion for contributors and is denied for viewers.
  *
+ * Authorship (every role, owners included): a new record (entity.put) must name its author in its
+ * authorship fields (model.ts AUTHORSHIP_FIELDS: Person.createdBy, MediaItem.uploadedBy,
+ * Note.authorUserId) and in any consent it records (Attribute.consent.grantedBy, also when a patch
+ * writes one); entity.patch may never change authorship. The author is the actor, except for the ops
+ * of a suggestion being approved, whose author is the suggestion's author (so approvals keep working).
+ * A suggestion must be authored by its creator and its ops must be authored by them. Ops the server
+ * applies itself skip authorize, and stored inverses never create records, so both keep the
+ * recorded authors.
+ *
+ * No blind writes: an editor may only patch, delete or restore a record their own projection holds
+ * (projectState for the editor on the caller's day); a missing record is refused the same way unless
+ * an earlier put of the same body creates it.
+ *
+ * Minors: an editor may not change the visibility-deciding fields of any minor (core isMinor on the
+ * caller's day) unless they are the minor's 'self' (the minor's or a guardian's claimant), whether or
+ * not the minor has a guardian or claimant: the fields listed below, plus any change of the people of
+ * a media item showing a minor, the audience or person of any note about a minor (their own included),
+ * deleting a minor's guardian (which drops the minor's managedBy) and merging a minor.
+ *
  * Hardening beyond the role table: an editor may not change what protects a person whose 'self'
- * is someone else (claimed by another member, or guarded by another member's claimed person):
+ * is someone else (claimed by another member, or guarded by another member's claimed person, or
+ * formerly claimed: an approved claim on them ended, so their 'self' admits nobody but their
+ * guardians' claimants):
  * person.privacy/managedBy/living (living decides the deceased/minor defaults); the audience or
  * uploader of their media, or dropping them from a media item's people, and the audience, author or person of notes the editor did not write
  * (uploaders and authors always see their own records); the person, key, sensitivity or pack
@@ -32,11 +53,13 @@
  * only re-point records between them (no member records, claimedBy changes or approved claims,
  * and no protected-field changes on other people). Other unmerges need an admin.
  */
+import type { GregorianDay } from '@ft/dates';
 import type { AuthDecision, EntityKind, Id, OpBody, Role, TreeState, UserId } from './model';
-import { RECORD_LIMITS } from './model';
+import { AUTHORSHIP_FIELDS, RECORD_LIMITS } from './model';
 import { ENTITY_COLLECTION, getOwn, isActive, isEntityKind, strings, valuesOf } from './internal/collections';
 import { deepEqual, mapId } from './internal/equal';
 import { isObj } from './internal/guards';
+import { createVisibility, type Visibility } from './privacy';
 import { activeMember } from './selectors';
 
 const ALLOW: AuthDecision = { kind: 'allow' };
@@ -55,19 +78,84 @@ const REASSIGN_FIELDS: Partial<Record<EntityKind, readonly string[]>> = {
   attribute: ['personId', 'key', 'sensitivity', 'group'],
 };
 
+const BLIND = 'editors can only change records they can see';
+const PRIVACY = "only the person (or their guardian) can change a claimed person's or a minor's visibility";
+
 interface Ctx {
   state: TreeState;
   actor: UserId;
   role: Role;
   /** Persons the actor may self-edit: their claimed person and minors managed by it. */
   self: ReadonlySet<Id>;
+  /** Whom new records must name as their author: the actor, or the author of a suggestion being approved. */
+  author: UserId;
+  /** `${kind}\0${id}` of records an entity.put in the body being judged creates. */
+  created: ReadonlySet<string>;
+  facts: Facts;
 }
 
-/** Permission check for an actor proposing a body. */
-export function authorize(state: TreeState, actor: UserId, body: OpBody): AuthDecision {
+/** Answers that need an index or the actor's projection, built on first use. */
+class Facts {
+  private vis: Visibility | undefined;
+  private wards: Map<Id, Id[]> | undefined;
+
+  constructor(
+    private readonly state: TreeState,
+    private readonly actor: UserId,
+    private readonly today: GregorianDay,
+  ) {}
+
+  get visibility(): Visibility {
+    this.vis ??= createVisibility(this.state, this.actor, this.today);
+    return this.vis;
+  }
+
+  /** Active persons that `pid` guards (managedBy). */
+  wardsOf(pid: Id): Id[] {
+    if (!this.wards) {
+      this.wards = new Map();
+      for (const p of valuesOf(this.state.persons)) {
+        if (!isActive(p)) continue;
+        for (const g of strings(p.managedBy)) this.wards.set(g, [...(this.wards.get(g) ?? []), p.id]);
+      }
+    }
+    return this.wards.get(pid) ?? [];
+  }
+}
+
+/** Today's date in UTC, for callers that pass no day. */
+function utcToday(): GregorianDay {
+  const d = new Date();
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+/**
+ * Permission check for an actor proposing a body. `today` decides who is a minor and what the
+ * actor's projection holds; pass the day the host projects with (defaults to the UTC day now).
+ */
+export function authorize(state: TreeState, actor: UserId, body: OpBody, today?: GregorianDay): AuthDecision {
   const m = activeMember(state, actor);
   if (!m) return deny('not a member of this tree');
-  return decide({ state, actor, role: m.role, self: selfSet(state, actor) }, body, 0);
+  const ctx: Ctx = {
+    state,
+    actor,
+    role: m.role,
+    self: selfSet(state, actor),
+    author: actor,
+    created: createdBy(body),
+    facts: new Facts(state, actor, today ?? utcToday()),
+  };
+  return decide(ctx, body, 0);
+}
+
+/** Keys of the records entity.puts in `body` create (through batches, not into suggestions). */
+function createdBy(body: unknown, out = new Set<string>(), depth = 0): Set<string> {
+  if (!isObj(body) || depth > RECORD_LIMITS.opDepth) return out;
+  if (body.type === 'batch') for (const op of arr(body.ops)) createdBy(op, out, depth + 1);
+  else if (body.type === 'entity.put' && isEntityKind(body.entity) && isObj(body.value) && typeof body.value.id === 'string') {
+    out.add(`${body.entity}\u0000${body.value.id}`);
+  }
+  return out;
 }
 
 function selfSet(state: TreeState, actor: UserId): Set<Id> {
@@ -120,9 +208,13 @@ function decide(c: Ctx, body: OpBody, depth: number): AuthDecision {
       if (isObj(sug) && arr(sug.ops).some((op) => holdsForget(op, depth + 1))) return deny('entity.forget is sent by servers only');
     }
   }
+  // Authorship binds every role, owners included.
+  const forged = body.type === 'suggestion.create' ? suggestionAuthorship(c, body, depth) : authorshipViolation(body, c.author);
+  if (forged) return deny(forged);
   switch (c.role) {
     case 'owner':
-      return ALLOW;
+      // An approval applies ops on the suggestion author's behalf: their authorship is checked.
+      return body.type === 'suggestion.decide' && body.status === 'approved' ? canApprove(c, body.id, depth) : ALLOW;
     case 'admin':
       return adminRule(c, body, depth);
     case 'editor':
@@ -140,12 +232,70 @@ function holdsForget(body: unknown, depth: number): boolean {
   return body.type === 'batch' && arr(body.ops).some((op) => holdsForget(op, depth + 1));
 }
 
-/** A suggestion may only be approved by someone allowed to apply its ops directly. */
+/**
+ * Why a leaf body forges authorship (see the module doc), or null. `author` is whom new records
+ * must name: the actor, or the author of the suggestion whose ops are judged.
+ */
+function authorshipViolation(body: unknown, author: UserId): string | null {
+  if (!isObj(body) || !isEntityKind(body.entity)) return null;
+  const kind = body.entity;
+  const fields = AUTHORSHIP_FIELDS[kind] ?? [];
+  if (body.type === 'entity.put') {
+    const v: unknown = body.value;
+    if (!isObj(v)) return null; // applyOp rejects it
+    for (const f of fields) if (v[f] !== author) return `a new ${kind} must name its author (${f}: ${author})`;
+    if (kind === 'attribute' && v.consent !== undefined && !(isObj(v.consent) && v.consent.grantedBy === author)) {
+      return 'consent can only be recorded in your own name';
+    }
+    return null;
+  }
+  if (body.type === 'entity.patch') {
+    const p: unknown = body.patch;
+    const touched = [...(isObj(p) ? Object.keys(p) : []), ...strings(body.unset)];
+    const f = fields.find((x) => touched.includes(x));
+    if (f !== undefined) return `${f} cannot be changed: authorship is fixed when the record is created`;
+    if (kind === 'attribute' && isObj(p) && p.consent !== undefined && !(isObj(p.consent) && p.consent.grantedBy === author)) {
+      return 'consent can only be recorded in your own name';
+    }
+  }
+  return null;
+}
+
+/** A suggestion is authored by its creator, and so are the records its ops create (through batches). */
+function suggestionAuthorship(c: Ctx, body: Extract<OpBody, { type: 'suggestion.create' }>, depth: number): string | null {
+  const sug: unknown = body.suggestion;
+  if (!isObj(sug)) return null; // applyOp rejects it
+  if (sug.authorUserId !== c.actor) return 'suggestions must be authored by yourself';
+  const walk = (op: unknown, d: number): string | null => {
+    if (!isObj(op) || d > RECORD_LIMITS.opDepth) return null;
+    if (op.type === 'batch') {
+      for (const x of arr(op.ops)) {
+        const why = walk(x, d + 1);
+        if (why) return why;
+      }
+      return null;
+    }
+    return authorshipViolation(op, c.actor);
+  };
+  for (const op of arr(sug.ops)) {
+    const why = walk(op, depth + 1);
+    if (why) return `suggestion op: ${why}`;
+  }
+  return null;
+}
+
+/**
+ * A suggestion may only be approved by someone allowed to apply its ops directly. Authorship
+ * of its ops is judged against the suggestion's author.
+ */
 function canApprove(c: Ctx, suggestionId: unknown, depth: number): AuthDecision {
   const s = typeof suggestionId === 'string' ? getOwn(c.state.suggestions, suggestionId) : undefined;
   if (!s) return ALLOW; // applyOp reports the missing suggestion
+  const created = new Set(c.created);
+  for (const op of arr(s.ops)) createdBy(op, created, depth + 1);
+  const onBehalf: Ctx = { ...c, author: s.authorUserId, created };
   // The ops sit one level below the decide body, as applyOp counts them.
-  const d = combine(arr(s.ops).map((op) => decide(c, op as OpBody, depth + 1)));
+  const d = combine(arr(s.ops).map((op) => decide(onBehalf, op as OpBody, depth + 1)));
   return d.kind === 'allow' ? ALLOW : deny(`approving this suggestion requires permission for its ops${d.kind === 'deny' ? `: ${d.reason}` : ''}`);
 }
 
@@ -187,12 +337,13 @@ function editorRule(c: Ctx, body: OpBody, depth: number): AuthDecision {
     case 'entity.patch':
     case 'entity.delete':
     case 'entity.restore':
-      return privacyControlViolation(c, body) ? deny("only the person (or their guardian) can change a claimed person's visibility") : ALLOW;
+      if (body.type !== 'entity.put' && blindWrite(c, body)) return deny(BLIND);
+      return privacyControlViolation(c, body) ? deny(PRIVACY) : ALLOW;
     case 'siblings.reorder':
       return ALLOW;
     case 'person.merge':
-      return protectedFrom(c, body.keepId) || protectedFrom(c, body.mergeId)
-        ? deny('merging a person who is claimed (or guarded) by someone else requires an admin')
+      return guarded(c, body.keepId) || guarded(c, body.mergeId)
+        ? deny('merging a person who is claimed (or guarded) by someone else, or a minor, requires an admin')
         : ALLOW;
     case 'person.unmerge': {
       const why = unmergeViolation(c, body);
@@ -282,11 +433,33 @@ function isSelfEdit(c: Ctx, body: EntityBody): boolean {
   return kind !== 'person' && belongsToSelf(c, kind, cur, false);
 }
 
-/** A person with a claimed 'self' that does not include the actor. */
+/**
+ * A person with a claimed 'self' that does not include the actor, or one nobody is 'self' for
+ * because they (or a guardian) are formerly claimed: their 'self' then admits nobody.
+ */
 function protectedFrom(c: Ctx, pid: unknown): boolean {
   if (typeof pid !== 'string') return false;
   const claimants = selfClaimants(c.state, pid);
-  return claimants.size > 0 && !claimants.has(c.actor);
+  if (claimants.size > 0) return !claimants.has(c.actor);
+  return c.facts.visibility.selfReleased(pid);
+}
+
+/** A minor the actor is not 'self' for (as claimant or guardian's claimant). */
+function minorFrom(c: Ctx, pid: unknown): boolean {
+  return typeof pid === 'string' && c.facts.visibility.isMinor(pid) && !selfClaimants(c.state, pid).has(c.actor);
+}
+
+/** Whose visibility-deciding fields an editor may not change. */
+function guarded(c: Ctx, pid: unknown): boolean {
+  return protectedFrom(c, pid) || minorFrom(c, pid);
+}
+
+/** A patch, delete or restore of a record the editor's projection does not hold (missing ones included, unless the body creates them). */
+function blindWrite(c: Ctx, body: Exclude<EntityBody, { type: 'entity.put' }>): boolean {
+  const id: unknown = body.id;
+  if (!isEntityKind(body.entity) || typeof id !== 'string') return false; // applyOp rejects it
+  if (c.created.has(`${body.entity}\u0000${id}`) && !currentRecord(c, body.entity, id)) return false;
+  return !c.facts.visibility.holds(body.entity, id);
 }
 
 /** `selfClaimants` for a person record that is not (yet) in the state, e.g. one carried by an unmerge. */
@@ -311,8 +484,12 @@ function unmergeViolation(c: Ctx, body: Extract<OpBody, { type: 'person.unmerge'
   // people) grants nothing only while neither has a claimant or claimed guardian, before and after.
   const restoredPersons = isObj(body.restore) ? arr(body.restore.person).filter(isObj) : [];
   const claimed = (pid: Id): boolean =>
-    selfClaimants(c.state, pid).size > 0 || restoredPersons.some((r) => r.id === pid && recordClaimants(c, r).size > 0);
+    selfClaimants(c.state, pid).size > 0 ||
+    c.facts.visibility.selfReleased(pid) ||
+    restoredPersons.some((r) => r.id === pid && recordClaimants(c, r).size > 0) ||
+    arr(body.claims).some((cl) => isObj(cl) && cl.personId === pid && cl.status === 'revoked');
   if (claimed(keepId) || claimed(mergeId)) return 'undoing a merge of a claimed or guarded person requires an admin';
+  if (minorFrom(c, keepId) || minorFrom(c, mergeId)) return 'undoing a merge of a minor requires an admin';
   if (body.members !== undefined && (!Array.isArray(body.members) || body.members.length > 0)) return MOVED_CLAIM;
   for (const cl of arr(body.claims)) {
     if (!isObj(cl)) return 'malformed claim';
@@ -359,11 +536,6 @@ function restoredRecordViolation(
   same: (a: unknown, b: unknown) => boolean,
 ): string | null {
   if (kind === 'person' && next.claimedBy !== cur.claimedBy) return MOVED_CLAIM;
-  const denied = "only the person (or their guardian) can change a claimed person's visibility";
-  // A carried tombstone deletes the record: judge it like entity.delete.
-  if (next.deletedAt !== undefined && cur.deletedAt === undefined) {
-    if (privacyControlViolation(c, { type: 'entity.delete', entity: kind, id: String(cur.id) })) return denied;
-  }
   const patch: Record<string, unknown> = {};
   const unset: string[] = [];
   for (const k of new Set([...Object.keys(cur), ...Object.keys(next)])) {
@@ -371,39 +543,61 @@ function restoredRecordViolation(
     if (next[k] === undefined) unset.push(k);
     else patch[k] = next[k];
   }
+  // Rewriting (or deleting, or restoring) a record beyond re-pointing it is a write like any other.
+  if (Object.keys(patch).length === 0 && unset.length === 0) return null;
+  if (!c.facts.visibility.holds(kind, String(cur.id))) return BLIND;
+  const fields = AUTHORSHIP_FIELDS[kind] ?? [];
+  if (fields.some((f) => Object.prototype.hasOwnProperty.call(patch, f) || unset.includes(f))) return 'person.unmerge may not change authorship';
+  // A carried tombstone deletes the record: judge it like entity.delete.
+  if (next.deletedAt !== undefined && cur.deletedAt === undefined) {
+    if (privacyControlViolation(c, { type: 'entity.delete', entity: kind, id: String(cur.id) })) return PRIVACY;
+  }
   const asPatch = { type: 'entity.patch', entity: kind, id: cur.id, patch, unset } as unknown as EntityBody;
-  return privacyControlViolation(c, asPatch) ? denied : null;
+  return privacyControlViolation(c, asPatch) ? PRIVACY : null;
 }
 
+/**
+ * Whether an editor's entity op changes what protects someone they are not 'self' for (see the
+ * module doc): `guarded` people (claimed, guarded or formerly claimed by others, and minors) for
+ * person fields, birth events, re-assignments and media audiences; minors also for any change of
+ * a media item's people and any note's audience or person.
+ */
 function privacyControlViolation(c: Ctx, body: EntityBody): boolean {
   if (!isEntityKind(body.entity)) return false;
   const kind = body.entity;
   if (body.type === 'entity.put') {
     const v: unknown = body.value;
     if (!isObj(v)) return false;
-    return kind === 'media' && v.audience !== undefined && strings(v.personIds).some((p) => protectedFrom(c, p));
+    return kind === 'media' && v.audience !== undefined && strings(v.personIds).some((p) => guarded(c, p));
   }
   if (body.type === 'entity.delete') {
-    // A birth event decides minor status; without it a minor falls under adult defaults.
     const cur = currentRecord(c, kind, body.id);
-    return kind === 'event' && cur?.type === 'birth' && protectedFrom(c, cur.personId);
+    // A birth event decides minor status; without it a minor falls under adult defaults.
+    if (kind === 'event') return cur?.type === 'birth' && guarded(c, cur.personId);
+    // Deleting a guardian drops it from its wards' managedBy, which can end their minor status.
+    if (kind === 'person' && typeof body.id === 'string') return c.facts.wardsOf(body.id).some((w) => guarded(c, w));
+    return false;
   }
   if (body.type !== 'entity.patch' || !isObj(body.patch)) return false;
   const touched = new Set([...Object.keys(body.patch), ...strings(body.unset)]);
   const cur = currentRecord(c, kind, body.id);
   if (!cur) return false;
-  if (kind === 'event' && (cur.type === 'birth' || body.patch.type === 'birth') && (touched.has('date') || touched.has('type')) && protectedFrom(c, cur.personId)) {
+  if (kind === 'event' && (cur.type === 'birth' || body.patch.type === 'birth') && (touched.has('date') || touched.has('type')) && guarded(c, cur.personId)) {
     return true;
   }
-  if (kind === 'person') return PROTECTING_PERSON_FIELDS.some((f) => touched.has(f)) && protectedFrom(c, body.id);
+  if (kind === 'person') return PROTECTING_PERSON_FIELDS.some((f) => touched.has(f)) && guarded(c, body.id);
   // Re-assigning a record to another person (or another field group) changes which audience governs it.
   const reassigning = REASSIGN_FIELDS[kind]?.some((f) => touched.has(f)) ?? false;
-  if (reassigning && protectedFrom(c, cur.personId)) return true;
+  if (reassigning && guarded(c, cur.personId)) return true;
   if (kind === 'media') {
     const before = strings(cur.personIds);
     const after = touched.has('personIds') ? strings(body.patch.personIds) : before;
     // The uploader always sees their media.
-    if (touched.has('audience') || touched.has('uploadedBy')) return [...before, ...after].some((p) => protectedFrom(c, p));
+    if (touched.has('audience') || touched.has('uploadedBy')) return [...before, ...after].some((p) => guarded(c, p));
+    if (!touched.has('personIds')) return false;
+    // A minor's media keeps its people: adding someone shows it to their 'self' when it has an
+    // audience, and dropping someone widens it when it has none.
+    if ([...before, ...after].some((p) => minorFrom(c, p))) return true;
     // Without an audience every linked person's 'media' audience must allow, so dropping a
     // protected person widens it; with one, adding a protected person exposes them to it.
     if (cur.audience === undefined) return before.some((p) => !after.includes(p) && protectedFrom(c, p));
@@ -411,7 +605,8 @@ function privacyControlViolation(c: Ctx, body: EntityBody): boolean {
   }
   // Authors always see their notes; a note without an audience follows its person's 'notes' audience.
   if (kind === 'note') {
-    return ['audience', 'authorUserId', 'personId'].some((f) => touched.has(f)) && cur.authorUserId !== c.actor && protectedFrom(c, cur.personId);
+    if (!['audience', 'authorUserId', 'personId'].some((f) => touched.has(f))) return false;
+    return minorFrom(c, cur.personId) || (cur.authorUserId !== c.actor && protectedFrom(c, cur.personId));
   }
   return false;
 }

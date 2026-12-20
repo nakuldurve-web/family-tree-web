@@ -1,16 +1,23 @@
 /**
  * Property: whatever sequence of ops an editor is allowed to apply, data about people whose
- * 'self' is someone else (claimed by another member, or guarded by another member's node) that
- * the editor could not see at the start stays hidden from them. The attacker is assumed to know
- * every record id, and may replay genuine inverses or forge person.unmerge bodies.
+ * 'self' is someone else (claimed by another member, or guarded by another member's node), about
+ * minors nobody guards or claims, and about formerly claimed people (a revoked claim, a removed
+ * member) and their wards, that the editor could not see at the start stays hidden from them;
+ * records hidden from them keep their content (no blind writes); and every record they create
+ * names them as its author. The attacker is assumed to know every record id, and may replay
+ * genuine inverses or forge person.unmerge bodies.
  */
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { OpError, applyOp, authorize, projectState, type EntityKind, type OpBody, type TreeState } from '../src/index';
 import { NOW, OWNER, TODAY, apply, attr, deepFreeze, event, family, gdate, name, person, put, withMember } from './helpers';
+import { deepEqual } from '../src/internal/equal';
 
 const ED = 'u-ed';
 const S = (what: string): string => `SECRET~${what}~`;
+/** People whose data the editor must not reveal: claimed or guarded by others, minors, formerly claimed (and wards of such). */
+const PROTECTED = ['me', 'kid', 'teen', 'orphan', 'former', 'fkid', 'left'];
+const COLL = { attribute: 'attributes', note: 'notes', media: 'media', name: 'names' } as const;
 
 function tree(): TreeState {
   let s = apply(
@@ -21,8 +28,14 @@ function tree(): TreeState {
     put('person', person('dup')),
     put('event', event('e-kid', 'kid', 'birth', gdate(2015, 3, 3))),
     put('event', event('e-teen', 'teen', 'birth', gdate(2012, 6, 1))),
+    // A minor nobody guards or claims, a formerly claimed adult with a ward, and a removed member's node.
+    put('person', person('orphan')),
+    put('event', event('e-orphan', 'orphan', 'birth', gdate(2016, 4, 4))),
+    put('person', person('former', { sex: 'female' })),
+    put('person', person('fkid', { managedBy: ['former'] })),
+    put('person', person('left', { sex: 'male' })),
   );
-  for (const p of ['me', 'kid', 'teen']) {
+  for (const p of PROTECTED) {
     s = apply(
       s,
       put('attribute', attr(`a-sp-${p}`, p, 'india.gotra', S(`special-${p}`), { sensitivity: 'special' })),
@@ -37,11 +50,13 @@ function tree(): TreeState {
   s = withMember(s, ED, 'editor', 'dad');
   s = withMember(s, 'u-me', 'contributor', 'me');
   s = withMember(s, 'u-teen', 'viewer', 'teen');
+  s = withMember(s, 'u-former', 'viewer', 'former');
+  s = withMember(s, 'u-left', 'contributor', 'left');
+  s = apply(s, { type: 'claim.decide', id: 'claim-u-former-former', status: 'revoked' }, { type: 'member.remove', userId: 'u-left' });
   return deepFreeze(s);
 }
 
-const PERSONS = ['me', 'kid', 'teen', 'dad', 'mum', 'bro', 'gf', 'gm', 'loose', 'dup'];
-const PROTECTED = ['me', 'kid', 'teen'];
+const PERSONS = ['me', 'kid', 'teen', 'orphan', 'former', 'fkid', 'left', 'dad', 'mum', 'bro', 'gf', 'gm', 'loose', 'dup'];
 const RECORDS: Array<[EntityKind, string]> = PROTECTED.flatMap((p) => [
   ['attribute', `a-sp-${p}`],
   ['attribute', `a-ct-${p}`],
@@ -58,7 +73,9 @@ const patchOf = (entity: EntityKind, id: string, patch: Record<string, unknown>,
 const step = fc.oneof(
   fc.record({ k: fc.constant('person'), p: fc.constantFrom(...PERSONS), f: fc.nat(5), q: fc.constantFrom(...PERSONS) }),
   fc.record({ k: fc.constant('record'), r: fc.constantFrom(...RECORDS), f: fc.nat(6), q: fc.constantFrom(...PERSONS) }),
-  fc.record({ k: fc.constant('event'), e: fc.constantFrom('e-kid', 'e-teen', 'e-me-birth'), f: fc.nat(3), q: fc.constantFrom(...PERSONS) }),
+  fc.record({ k: fc.constant('event'), e: fc.constantFrom('e-kid', 'e-teen', 'e-me-birth', 'e-orphan'), f: fc.nat(3), q: fc.constantFrom(...PERSONS) }),
+  fc.record({ k: fc.constant('tamper'), r: fc.constantFrom(...RECORDS), f: fc.nat(2) }),
+  fc.record({ k: fc.constant('author'), f: fc.nat(3), who: fc.constantFrom(ED, OWNER, 'u-me'), q: fc.constantFrom(...PERSONS), n: fc.nat(1_000_000) }),
   fc.record({ k: fc.constant('merge'), a: fc.constantFrom(...PERSONS), b: fc.constantFrom(...PERSONS) }),
   fc.record({ k: fc.constant('delete'), p: fc.constantFrom(...PERSONS) }),
   fc.record({ k: fc.constant('replay'), i: fc.nat(20) }),
@@ -96,6 +113,30 @@ function build(s: TreeState, st: Step, prior: OpBody[][]): OpBody | null {
       ];
       return options[st.f % options.length] as OpBody;
     }
+    case 'tamper': {
+      // Content edits, deletes and restores of records whatever the editor can see.
+      const [entity, id] = st.r;
+      if (st.f === 1) return { type: 'entity.delete', entity, id };
+      if (st.f === 2) return { type: 'entity.restore', entity, id };
+      const content: Record<string, Record<string, unknown>> = {
+        attribute: { value: 'TAMPERED' },
+        note: { body: 'TAMPERED' },
+        media: { caption: 'TAMPERED' },
+        name: { parts: [{ type: 'given', value: 'TAMPERED' }] },
+      };
+      return patchOf(entity, id, content[entity] as Record<string, unknown>);
+    }
+    case 'author': {
+      // New records in someone's name; only the editor's own name may be accepted.
+      const id = `x${st.n}`;
+      const options: OpBody[] = [
+        put('note', { id, personId: st.q, body: 'b', authorUserId: st.who, createdAt: NOW }),
+        put('media', { id, kind: 'photo', storageKey: 'k', mime: 'image/jpeg', bytes: 1, personIds: [st.q], uploadedBy: st.who, createdAt: NOW }),
+        put('person', person(id, { createdBy: st.who })),
+        put('attribute', attr(id, st.q, `custom.${id}`, 'v', { sensitivity: 'special', consent: { grantedBy: st.who, at: NOW } })),
+      ];
+      return options[st.f % options.length] as OpBody;
+    }
     case 'merge':
       return { type: 'person.merge', keepId: st.a, mergeId: st.b };
     case 'delete':
@@ -106,7 +147,7 @@ function build(s: TreeState, st: Step, prior: OpBody[][]): OpBody | null {
     }
     case 'forge': {
       const [entity, id] = st.r;
-      const coll = { attribute: 'attributes', note: 'notes', media: 'media', name: 'names' }[entity as 'note'] as 'notes';
+      const coll = COLL[entity as 'note'];
       const cur = s[coll][id] as unknown as Record<string, unknown> | undefined;
       if (!cur) return null;
       if (st.f % 4 === 3) {
@@ -127,13 +168,32 @@ function build(s: TreeState, st: Step, prior: OpBody[][]): OpBody | null {
   }
 }
 
+/** Authorship fields of each kind of record the steps create. */
+function authorsOf(s: TreeState, start: TreeState): string[] {
+  const out: string[] = [];
+  for (const p of Object.values(s.persons)) if (!start.persons[p.id]) out.push(p.createdBy);
+  for (const m of Object.values(s.media)) if (!start.media[m.id]) out.push(m.uploadedBy);
+  for (const n of Object.values(s.notes)) if (!start.notes[n.id]) out.push(n.authorUserId);
+  for (const a of Object.values(s.attributes)) if (!start.attributes[a.id] && a.consent) out.push(a.consent.grantedBy);
+  return out;
+}
+
 describe('authorization property: editors cannot reveal protected data', () => {
-  it('no authorized editor op sequence reveals what was hidden', () => {
+  it('no authorized editor op sequence reveals what was hidden, writes it blind, or forges an author', () => {
     const start = tree();
-    const startText = JSON.stringify(projectState(start, ED, TODAY));
+    const startView = projectState(start, ED, TODAY);
+    const startText = JSON.stringify(startView);
     const hidden = PROTECTED.flatMap((p) => ['special', 'contact', 'attr', 'note', 'media', 'alias'].map((w) => S(`${w}-${p}`))).filter((x) => !startText.includes(x));
-    // Sanity: the fixture really hides things from the editor.
-    expect(hidden.length).toBeGreaterThan(10);
+    // Sanity: the fixture really hides things from the editor, of every kind of protected person.
+    expect(hidden.length).toBeGreaterThan(20);
+    for (const p of ['orphan', 'former', 'fkid', 'left']) expect(hidden.some((x) => x.endsWith(`-${p}~`)), p).toBe(true);
+    // Records the editor's projection does not hold at the start: their content must never change.
+    const blind = RECORDS.filter(([kind, id]) => !(id in (startView[COLL[kind as 'note']] as Record<string, unknown>)));
+    expect(blind.length).toBeGreaterThan(10);
+    const content = (s: TreeState, [kind, id]: [EntityKind, string]): unknown => {
+      const { deletedAt: _d, ...rest } = (s[COLL[kind as 'note']] as Record<string, unknown>)[id] as Record<string, unknown>;
+      return rest;
+    };
     let applied = 0;
     fc.assert(
       fc.property(fc.array(step, { minLength: 1, maxLength: 8 }), (steps) => {
@@ -155,6 +215,8 @@ describe('authorization property: editors cannot reveal protected data', () => {
           s = next;
           const text = JSON.stringify(projectState(s, ED, TODAY));
           for (const secret of hidden) expect(text, `${secret} revealed by ${JSON.stringify(body)}`).not.toContain(secret);
+          for (const r of blind) expect(deepEqual(content(s, r), content(start, r)), `${r.join(' ')} written blind by ${JSON.stringify(body)}`).toBe(true);
+          for (const a of authorsOf(s, start)) expect(a, `forged author via ${JSON.stringify(body)}`).toBe(ED);
         }
       }),
       { numRuns: Number(process.env.AUTH_RUNS ?? 1500) },

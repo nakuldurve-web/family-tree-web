@@ -1,6 +1,6 @@
 /** Step-code tables shared by normalisation, pattern matching and descriptions. */
-import type { ParentLinkKind, Sex, UnionStatus } from '@ft/core';
-import type { AgeMark, KinStep, StepCode } from './types';
+import type { ParentLinkKind, Sex, UnionKind, UnionStatus } from '@ft/core';
+import type { AgeMark, EngagedWordKey, FallbackWordKey, KinStep, StepCode } from './types';
 
 export const STEP_CODES: readonly StepCode[] = ['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp'];
 
@@ -50,6 +50,23 @@ const UNION_STATUSES: ReadonlySet<string> = new Set<UnionStatus>(['current', 'di
 export function isUnionStatus(v: unknown): v is UnionStatus {
   return typeof v === 'string' && UNION_STATUSES.has(v);
 }
+
+const UNION_KINDS: ReadonlySet<string> = new Set<UnionKind>(['marriage', 'partnership', 'engagement', 'unknown']);
+
+export function isUnionKind(v: unknown): v is UnionKind {
+  return typeof v === 'string' && UNION_KINDS.has(v);
+}
+
+/** Union statuses that "~former" stands for (and that make an engagement a broken one). */
+export const FORMER_STATUSES: ReadonlySet<string> = new Set<UnionStatus>(['divorced', 'annulled', 'ended']);
+
+/** A spouse step whose union is recorded as an engagement. */
+export const isEngagedStep = (s: KinStep): boolean => isSpouseStep(s) && s.unionKind === 'engagement';
+
+const ENGAGED_WORD_KEYS: readonly EngagedWordKey[] = ['H~engaged', 'W~engaged', 'Sp~engaged', 'H~engaged~former', 'W~engaged~former', 'Sp~engaged~former'];
+
+/** Every key a fallback word table may have (KinshipFallback.words), in a stable order. */
+export const FALLBACK_WORD_KEYS: readonly FallbackWordKey[] = [...STEP_CODES, 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb', ...ENGAGED_WORD_KEYS];
 
 /** Grammatical gender of a step's word: m for F S B H, f for M D Z W, n for the sex-neutral codes. */
 export type Gender = 'm' | 'f' | 'n';

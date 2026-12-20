@@ -94,13 +94,16 @@ const KinshipReviewSchema = z
 
 /**
  * Patterns are checked by @ft/kinship's checkPattern in checkPack (the "~kind"
- * qualifier grammar lives there), so here a pattern is any non-empty string.
+ * qualifier grammar lives there, "H~engaged~former" included), so here a
+ * pattern is any non-empty string. `terms` may be empty only for a describe
+ * rule (`"describe": true`), which checkPack enforces.
  */
 const KinshipRuleSchema = z
   .object({
     pattern: nonEmpty,
     when: z.object({ viewerSex: SexSchema.optional(), targetSex: SexSchema.optional() }).strict().optional(),
     terms: z.record(nonEmpty, nonEmpty),
+    describe: z.boolean().optional(),
     note: z.string().optional(),
     review: KinshipReviewSchema.optional(),
   })

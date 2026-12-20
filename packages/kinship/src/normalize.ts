@@ -7,10 +7,11 @@
  * before X. A "down to a child, then up to that child's other parent" pair is
  * NOT a sibling relation and stays as two steps (e.g. "S.M": son's mother).
  * Spouse steps carry the crossed union's status (for "~current" / "~former" /
- * "~widowed" qualifiers); the path key never shows it.
+ * "~widowed" qualifiers) and kind (for "~engaged" / "~married"); the path key
+ * never shows either.
  */
-import { createGraph, type GraphPath, type GraphStep, type Id, type ParentLinkKind, type Sex, type TreeGraph, type TreeState, type UnionStatus } from '@ft/core';
-import { ageOf, childCode, isSex, isSiblingStep, isUnionStatus, parentCode, siblingCode, spouseCode } from './codes';
+import { createGraph, type GraphPath, type GraphStep, type Id, type ParentLinkKind, type Sex, type TreeGraph, type TreeState, type Union } from '@ft/core';
+import { ageOf, childCode, isSex, isSiblingStep, isUnionKind, isUnionStatus, parentCode, siblingCode, spouseCode } from './codes';
 import type { AgeMark, KinPath, KinStep } from './types';
 
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
@@ -46,11 +47,11 @@ function ageMark(g: TreeGraph, sibling: Id, of: Id): AgeMark {
 
 const linkOf = (s: GraphStep): ParentLinkKind => s.linkKind ?? 'unknown';
 
-/** Status of a recorded union (deleted ones included, as for sexIn); undefined when unknown or malformed. */
-function unionStatusIn(state: TreeState, unionId: Id | undefined): UnionStatus | undefined {
+/** A recorded union (deleted ones included, as for sexIn); undefined when the id is missing or unknown. */
+function unionIn(state: TreeState, unionId: Id | undefined): Partial<Union> | undefined {
   if (typeof unionId !== 'string' || !hasOwn(state.unions, unionId)) return undefined;
-  const status = state.unions[unionId]?.status;
-  return isUnionStatus(status) ? status : undefined;
+  const u: unknown = state.unions[unionId];
+  return typeof u === 'object' && u !== null ? (u as Partial<Union>) : undefined;
 }
 
 function simpleStep(state: TreeState, s: GraphStep): KinStep {
@@ -62,8 +63,10 @@ function simpleStep(state: TreeState, s: GraphStep): KinStep {
       return { code: childCode(sex), link: linkOf(s), personId: s.personId };
     case 'spouse': {
       const step: KinStep = { code: spouseCode(sex), link: 'union', personId: s.personId };
-      const status = unionStatusIn(state, s.unionId);
-      if (status !== undefined) step.unionStatus = status;
+      // Status and kind only when well-formed: a malformed record must not satisfy a qualifier.
+      const union = unionIn(state, s.unionId);
+      if (isUnionStatus(union?.status)) step.unionStatus = union.status;
+      if (isUnionKind(union?.kind)) step.unionKind = union.kind;
       return step;
     }
     default:

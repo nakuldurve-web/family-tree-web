@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseHlc, type Op, type SeqOp } from '@ft/core';
+import { parseHlc, type Op, type OpBody, type SeqOp } from '@ft/core';
 import {
   ADMIN,
   CONTRIB,
@@ -200,7 +200,7 @@ describe('server-side undo', () => {
   it("undoes a contributor's suggested op by withdrawing the suggestion", () => {
     const h = harness();
     const [contrib, editor] = online(h, CONTRIB, EDITOR) as [FakeClient, FakeClient];
-    const o = op(putPerson('p9'), CONTRIB);
+    const o = op(putPerson('p9', { createdBy: CONTRIB }), CONTRIB);
     contrib.ops(o);
     const suggested = contrib.result(o.opId);
     expect(suggested).toMatchObject({ t: 'suggested' });
@@ -239,7 +239,7 @@ describe('server-side undo', () => {
   it('lets the editor who merged undo the merge (authorize allows their own unmerge)', () => {
     const h = harness();
     const [editor] = online(h, EDITOR) as [FakeClient];
-    editor.ops(op(putPerson('p3'), EDITOR), op(putPerson('p4'), EDITOR));
+    editor.ops(op(putPerson('p3', { createdBy: EDITOR }), EDITOR), op(putPerson('p4', { createdBy: EDITOR }), EDITOR));
     const merge = op({ type: 'person.merge', keepId: 'p3', mergeId: 'p4' }, EDITOR);
     editor.ops(merge);
     expect(h.engine.state.persons.p4?.deletedAt).toBeDefined();
@@ -249,25 +249,30 @@ describe('server-side undo', () => {
     expect(h.engine.state.persons.p4?.deletedAt).toBeUndefined();
   });
 
-  it('does not let an editor undo a merge once a guardian of the merged person was claimed by someone else', () => {
+  it('does not let an editor undo a merge once one of the merged people became protected (a minor) since', () => {
+    // Core no longer lets an editor merge a minor or a guarded person at all (a person with
+    // guardians counts as a minor), so the protection here arises after the merge: a birth event
+    // makes the kept person a minor. The event is a new record, nothing the merge touched, so
+    // there is no undo-conflict; the unmerge itself now needs an admin.
     const h = harness();
-    h.engine.submit(op(putPerson('g')));
     h.engine.submit(op(putPerson('p3')));
-    h.engine.submit(op(putPerson('p4', { managedBy: ['g'] })));
+    h.engine.submit(op(putPerson('p4')));
     const [editor] = online(h, EDITOR) as [FakeClient];
+    const guarded = op(putPerson('p5', { managedBy: ['p3'] }));
+    h.engine.submit(guarded);
+    expect(h.engine.submit(op({ type: 'person.merge', keepId: 'p4', mergeId: 'p5' }, EDITOR))).toMatchObject({ kind: 'rejected', code: 'forbidden' });
     const merge = op({ type: 'person.merge', keepId: 'p3', mergeId: 'p4' }, EDITOR);
     editor.ops(merge);
-    expect(h.engine.state.persons.p3?.managedBy).toEqual(['g']);
-    // VIEWER claims g, so p3 (guarded by g) is now protected from the editor. The claim touches
-    // g, the claim and VIEWER's member record, nothing the merge touched: no undo-conflict.
-    h.engine.submit(op({ type: 'claim.request', claim: { id: 'cg', personId: 'g', userId: VIEWER, status: 'pending', requestedAt: 1 } }, VIEWER));
-    h.engine.submit(op({ type: 'claim.decide', id: 'cg', status: 'approved' }));
-    // Sent directly, this unmerge (which drops g from p3's guardians) needs an admin.
+    expect(editor.result(merge.opId)).toMatchObject({ t: 'ack' });
+    expect(h.engine.state.persons.p4?.deletedAt).toBeDefined();
+    const birth = { type: 'entity.put', entity: 'event', value: { id: 'e-b3', personId: 'p3', type: 'birth', date: { parts: { calendar: 'gregorian', year: 2015 } } } } as OpBody;
+    expect(h.engine.submit(op(birth))).toMatchObject({ kind: 'applied' });
     const u = undoIds();
     editor.undo(merge.opId, u);
     expect(editor.result(u)).toMatchObject({ t: 'reject', code: 'forbidden' });
-    expect(h.engine.state.persons.p3?.managedBy).toEqual(['g']);
+    expect(h.engine.state.persons.p4?.deletedAt).toBeDefined();
     expect(h.engine.undo({ opId: merge.opId, undoOpId: undoIds(), requester: ADMIN })).toMatchObject({ kind: 'applied' });
+    expect(h.engine.state.persons.p4?.deletedAt).toBeUndefined();
   });
 
   it('never lets a demoted owner take ownership back by undoing the transfer', () => {

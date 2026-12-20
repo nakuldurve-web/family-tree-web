@@ -90,7 +90,7 @@ export interface CommitInput extends CommitRecord {
 
 /**
  * The persistence port a host implements (e.g. a Durable Object over its SQLite
- * storage). Both methods are called synchronously: `commit` before the new state
+ * storage). Every method is called synchronously: `commit` before the new state
  * is adopted or anything is broadcast. If `commit` throws, the engine keeps its
  * previous state, records nothing and rethrows (a connection that sent the op
  * gets `error` 'internal' and is closed, so its client resends after reconnecting).
@@ -99,6 +99,24 @@ export interface TreeStorePort {
   commit(commit: CommitInput): void;
   /** An outcome that did not produce a commit (a rejection). */
   recordOutcome(opId: string, record: OutcomeRecord): void;
+  /**
+   * Called after every rejection recorded for `actor` (never for server-made ones, actor null):
+   * delete that actor's stored rejections (records with this actor whose outcome is 'rejected',
+   * undo rejections included) except the `keep` most recently recorded. Applied outcomes are
+   * never pruned. A pruned op that is sent again is decided afresh. Optional: a host without it
+   * must bound stored rejections itself (they are the only outcomes a member can create without
+   * changing the tree); the engine bounds the copies it holds in memory either way.
+   */
+  pruneRejections?(actor: UserId, keep: number): void;
+  /**
+   * Called by `TreeEngine.pruneHistory` with the new history floor: the host may delete the commit
+   * records with seq < floor (keep the record AT floor: its day lets a client holding the state at
+   * floor be caught up), and must persist floor and pass it back as TreeEngineOptions.historyFloor
+   * when it rebuilds the engine. Outcomes are kept (resends still get their answer). If it throws,
+   * the floor does not move and pruneHistory rethrows. Without it the host persists
+   * `engine.historyFloor` itself; the engine enforces the floor either way.
+   */
+  pruneHistory?(floor: number): void;
 }
 
 /** Optional synchronous lookups for persisted data the engine does not keep in memory. */
@@ -180,6 +198,9 @@ export interface EngineHooks {
   onInternalError?(err: unknown): void;
 }
 
+/** How much of the per-connection projection the engine double-checks (see EngineLimits.verifyProjection). */
+export type VerifyMode = 'always' | 'sample' | 'never';
+
 export interface EngineLimits {
   /** A catch-up longer than this many ops is answered with a snapshot (default 1000). */
   maxCatchUp: number;
@@ -191,6 +212,47 @@ export interface EngineLimits {
   maxSnapshotBytes: number;
   /** With a loader that can look outcomes up, at most this many outcomes are cached in memory (default 10,000). */
   outcomeCache: number;
+  /**
+   * An op whose HLC wall time is more than this many ms ahead of the engine's clock (`now`) is
+   * rejected 'clock-skew' (default MAX_CLOCK_SKEW_MS, 10 minutes), so a member cannot push every
+   * replica's HLC into the future. Clocks that are behind are always accepted. Ops the engine
+   * makes itself (undo, server ops) are stamped from its own clock. Infinity disables the check.
+   */
+  maxClockSkewMs: number;
+  /**
+   * Per connection: ops per minute (each op of an `ops` message, valid or not, and each `undo`),
+   * as a token bucket that holds one minute's worth and refills continuously by the engine's
+   * clock (default SYNC_MAX_OPS_PER_MINUTE, 600). The op that finds the bucket empty is not
+   * processed: the connection gets `error` 'rate-limited' and is closed. Each connection, a
+   * restored one included, starts with a full bucket, so hosts should also limit how often a
+   * user may (re)connect. `submit` is not limited (the host limits its own callers).
+   * Infinity disables it.
+   */
+  maxOpsPerMinute: number;
+  /**
+   * Per connection: newly recorded rejections (ops and undos) per minute, as a token bucket like
+   * maxOpsPerMinute (default SYNC_MAX_REJECTED_PER_MINUTE, 60). Resends answered from a stored
+   * outcome do not count. An op that would be rejected with the bucket empty is neither answered
+   * nor recorded: the connection gets `error` 'rate-limited' and is closed. Infinity disables it.
+   */
+  maxRejectedPerMinute: number;
+  /**
+   * Rejection outcomes kept per actor: after each new one, older ones beyond this many are
+   * dropped from memory and from the store (TreeStorePort.pruneRejections; default 1000).
+   * Infinity keeps them all.
+   */
+  maxRejectionsPerActor: number;
+  /**
+   * The shadow check (see engine.ts): before sending a projected op the engine can compare its
+   * result with projectState. 'always' checks every projected op and catch-up; 'sample' checks a
+   * random fraction (verifySampleRate) of them, per commit and viewer; 'never' trusts core's
+   * projectOp, whose closure under apply is property-tested in @ft/core. Default 'sample'.
+   * Snapshots are always built from projectState. TreeEngineOptions.verifyProjection (boolean) is
+   * the older form: true is 'always', false is 'never'; this setting wins when both are given.
+   */
+  verifyProjection: VerifyMode;
+  /** Fraction of projected results 'sample' checks, 0–1 (default 0.05). */
+  verifySampleRate: number;
 }
 
 export interface TreeEngineOptions {
@@ -219,12 +281,19 @@ export interface TreeEngineOptions {
   newId?: () => string;
   limits?: Partial<EngineLimits>;
   /**
-   * Compare every live projected op's result with projectState before sending
-   * it, and a catch-up's final state, falling back to a snapshot on any
-   * difference (default true). This is what guarantees each client holds exactly
-   * projectState at the seq it was last sent.
+   * Older form of limits.verifyProjection: true is 'always' (compare every live projected op's
+   * result and every catch-up with projectState, falling back to a snapshot on any difference),
+   * false is 'never'. Without either, the engine samples ('sample').
    */
   verifyProjection?: boolean;
+  /** Random numbers in [0, 1) for verification sampling (default Math.random). */
+  random?: () => number;
+  /**
+   * The history floor the host persisted (default 0; see TreeEngine.pruneHistory): clients
+   * holding a state older than it get a snapshot, and ops at or below it cannot be undone.
+   * At most `seq`; history records below it are ignored.
+   */
+  historyFloor?: number;
   /**
    * Reject a contributor's op instead of queueing it as a suggestion when it does
    * not apply to the current state (default false: a suggestion may build on the

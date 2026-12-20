@@ -5,7 +5,7 @@
  */
 import type { AttributeGroup, EventType, FieldGroup, NameKind, NamePartType, ObserveBy, ParentLinkKind, Sex, TieKind, UnionStatus } from '@ft/core';
 import type { CalendarId, FixedObservanceId, HinduCalendarId, TithiObservance } from '@ft/dates';
-import type { KinshipConfidence, KinshipGender, KinshipReviewStatus, StepCode } from '@ft/kinship';
+import type { FallbackWordKey, KinshipConfidence, KinshipGender, KinshipReviewStatus, StepCode } from '@ft/kinship';
 import type { NameContext } from '@ft/names';
 
 /**
@@ -69,8 +69,15 @@ export const KINSHIP_CONFIDENCES = allOf<KinshipConfidence>()(['low', 'medium', 
 
 export const KINSHIP_GENDERS = allOf<KinshipGender>()(['m', 'f', 'n']);
 
-/** Keys of a fallback word table: step codes plus age-qualified sibling words. */
-export const FALLBACK_WORD_KEYS = [...STEP_CODE_VALUES, 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb'] as const;
+/**
+ * Keys of a fallback word table (kinship's FallbackWordKey): step codes, age-qualified sibling
+ * words, and the words for a spouse step whose union is an engagement ("H~engaged": fiancé),
+ * or a broken engagement ("H~engaged~former": ex-fiancé).
+ */
+export const FALLBACK_WORD_KEYS = allOf<FallbackWordKey>()([
+  ...STEP_CODE_VALUES, 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb',
+  'H~engaged', 'W~engaged', 'Sp~engaged', 'H~engaged~former', 'W~engaged~former', 'Sp~engaged~former',
+]);
 
 export function isHinduCalendarId(v: unknown): v is HinduCalendarId {
   return v === 'hindu-amanta' || v === 'hindu-purnimanta';

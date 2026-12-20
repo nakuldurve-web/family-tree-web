@@ -8,23 +8,33 @@
  * Accepted beyond the bare grammar: whitespace around tokens, "|", "(", ")"
  * and "~"; an age mark before the "Sib" alias ("eSib" = elder sibling of any sex).
  *
- * Qualifiers ("~step", "~half", "~former") narrow one step by its link kind
- * (parent, child and sibling steps), half-sibling flag or union status. They
- * are checked at compile time against the codes they follow, so "B~former" is
- * an error rather than a rule that silently never matches.
+ * Qualifiers ("~step", "~half", "~former", "~engaged") narrow one step by its
+ * link kind (parent, child and sibling steps), half-sibling flag, union status
+ * or union kind. They are checked at compile time against the codes they
+ * follow, so "B~former" is an error rather than a rule that silently never
+ * matches. A step takes one qualifier, except that a spouse step may combine a
+ * union kind with a union status ("H~engaged~former", a broken engagement).
  */
-import type { UnionStatus } from '@ft/core';
-import { ALIASES, CHILD_CODES, LINK_KINDS, PARENT_CODES, SIBLING_CODES, SPOUSE_CODES, STEP_CODES, ageOf, isSex, isStepCode } from './codes';
+import { ALIASES, CHILD_CODES, FORMER_STATUSES, LINK_KINDS, PARENT_CODES, SIBLING_CODES, SPOUSE_CODES, STEP_CODES, ageOf, isSex, isStepCode } from './codes';
 import { reviewProblems } from './review';
 import type { AgeMark, KinPath, KinStep, KinshipRule, StepCode } from './types';
 
 /** Which steps a qualifier can follow: link kinds on every step that has one (parent, child, sibling). */
 type QualifierScope = 'linked' | 'sibling' | 'spouse';
 
+/**
+ * What a spouse qualifier is about. A spouse step may carry one of each ("H~engaged~former");
+ * every other step takes a single qualifier.
+ */
+type SpouseAspect = 'status' | 'kind';
+
 interface Qualifier {
+  /** As written after "~"; a combined qualifier joins its parts, kind first ("engaged~former"). */
   readonly name: string;
   readonly scope: QualifierScope;
   readonly test: (step: KinStep) => boolean;
+  /** Spouse qualifiers only. */
+  readonly aspect?: SpouseAspect;
 }
 
 interface Alternative {
@@ -57,8 +67,8 @@ const VOCABULARY = `codes ${STEP_CODES.join(' ')}; groups Par Ch Sib Spo; "*" fo
 const NOT_NON_BIRTH: ReadonlySet<string> = new Set(['birth', 'unknown', 'union']);
 /** An adoptive, step, foster or dattak link (a missing link counts as unknown). */
 const isNonBirthLink = (s: KinStep): boolean => s.link !== undefined && !NOT_NON_BIRTH.has(s.link);
-/** Union statuses that "~former" stands for. */
-const FORMER: ReadonlySet<string> = new Set<UnionStatus>(['divorced', 'annulled', 'ended']);
+/** Union kinds that "~married" stands for: a marriage or a partnership (not an engagement, not unknown). */
+const MARRIED: ReadonlySet<string> = new Set(['marriage', 'partnership']);
 
 const QUALIFIERS: ReadonlyMap<string, Qualifier> = new Map<string, Qualifier>([
   // A step without a link counts as unknown, as normalizePath records it. Sibling steps carry
@@ -68,10 +78,24 @@ const QUALIFIERS: ReadonlyMap<string, Qualifier> = new Map<string, Qualifier>([
   ['half', { name: 'half', scope: 'sibling', test: (s) => s.half === true }],
   // A full sibling shares both birth parents: not half, and not reached through a non-birth link.
   ['full', { name: 'full', scope: 'sibling', test: (s) => s.half !== true && !isNonBirthLink(s) }],
-  ['current', { name: 'current', scope: 'spouse', test: (s) => s.unionStatus === 'current' }],
-  ['former', { name: 'former', scope: 'spouse', test: (s) => s.unionStatus !== undefined && FORMER.has(s.unionStatus) }],
-  ['widowed', { name: 'widowed', scope: 'spouse', test: (s) => s.unionStatus === 'widowed' }],
+  ['current', { name: 'current', scope: 'spouse', aspect: 'status', test: (s) => s.unionStatus === 'current' }],
+  ['former', { name: 'former', scope: 'spouse', aspect: 'status', test: (s) => s.unionStatus !== undefined && FORMER_STATUSES.has(s.unionStatus) }],
+  ['widowed', { name: 'widowed', scope: 'spouse', aspect: 'status', test: (s) => s.unionStatus === 'widowed' }],
+  // The union's kind. Unrecorded and unknown kinds match neither, only unqualified spouse tokens.
+  ['engaged', { name: 'engaged', scope: 'spouse', aspect: 'kind', test: (s) => s.unionKind === 'engagement' }],
+  ['married', { name: 'married', scope: 'spouse', aspect: 'kind', test: (s) => s.unionKind !== undefined && MARRIED.has(s.unionKind) }],
 ]);
+
+const aspectNames = (aspect: SpouseAspect): string =>
+  [...QUALIFIERS.values()].filter((q) => q.aspect === aspect).map((q) => `~${q.name}`).join(', ');
+const COMBINE_HINT = `a spouse step may combine one union kind (${aspectNames('kind')}) with one union status (${aspectNames('status')})`;
+
+/** A union kind and a union status on one spouse step, as one qualifier: both must hold. */
+function combine(a: Qualifier, b: Qualifier): Qualifier | null {
+  if (a.aspect === undefined || b.aspect === undefined || a.aspect === b.aspect) return null;
+  const [kind, status] = a.aspect === 'kind' ? [a, b] : [b, a];
+  return { name: `${kind.name}~${status.name}`, scope: 'spouse', test: (s) => kind.test(s) && status.test(s) };
+}
 
 const SCOPES: Readonly<Record<QualifierScope, { codes: ReadonlySet<StepCode>; text: string }>> = {
   linked: { codes: new Set([...PARENT_CODES, ...CHILD_CODES, ...SIBLING_CODES]), text: 'parent, child and sibling steps (F M P S D C B Z Sb, Par, Ch, Sib)' },
@@ -118,10 +142,10 @@ function parse(src: string): CompileResult {
     while (isSpace(src[pos])) pos++;
   };
   /**
-   * Reads an optional "~kind" at `pos` (spaces allowed around "~"). Leaves `pos`
-   * untouched when there is none. `at` is the 1-based position of the "~".
+   * Reads one "~kind" at `pos` (spaces allowed around "~"), or returns null and
+   * leaves `pos` untouched when there is none. `at` is the 1-based position of the "~".
    */
-  const qualifier = (): { qual: Qualifier; at: number } | null | string => {
+  const oneQualifier = (): { qual: Qualifier; at: number } | null | string => {
     const save = pos;
     skipSpace();
     if (src[pos] !== '~') {
@@ -137,11 +161,34 @@ function parse(src: string): CompileResult {
     if (name === '') return `missing qualifier after "~" at position ${at}`;
     const qual = QUALIFIERS.get(name);
     if (qual === undefined) return `unknown qualifier "~${name}" at position ${at} (${QUALIFIER_LIST})`;
+    return { qual, at };
+  };
+  /**
+   * Reads the optional qualifiers of one step: none, one, or a spouse step's union kind
+   * together with its union status ("~engaged~former", either order). `at` is the position
+   * of the first "~", where scope errors are reported.
+   */
+  const qualifier = (): { qual: Qualifier; at: number } | null | string => {
+    const first = oneQualifier();
+    if (first === null || typeof first === 'string') return first;
+    const save = pos;
+    skipSpace();
+    if (src[pos] !== '~') {
+      pos = save;
+      return first;
+    }
+    const tooMany = (at: number): string =>
+      `only one qualifier per step (position ${at})${first.qual.aspect !== undefined ? `; ${COMBINE_HINT}` : ''}`;
+    const secondAt = pos + 1;
+    const second = oneQualifier();
+    if (typeof second === 'string') return second;
+    const both = second === null ? null : combine(first.qual, second.qual);
+    if (both === null) return tooMany(secondAt);
     const after = pos;
     skipSpace();
-    if (src[pos] === '~') return `only one qualifier per step (position ${pos + 1})`;
+    if (src[pos] === '~') return tooMany(pos + 1);
     pos = after;
-    return { qual, at };
+    return { qual: both, at: first.at };
   };
   /** Reads one atom ([age] code or alias, then an optional qualifier) at `pos`; returns an Alternative or an error message. */
   const atom = (inGroup: boolean): Alternative | string => {
@@ -173,7 +220,10 @@ function parse(src: string): CompileResult {
       pos++;
       const q = qualifier();
       if (typeof q === 'string') return fail(q);
-      if (q !== null) return fail(`qualifiers cannot be used on "*" (position ${q.at}); use a group such as "(Par|Ch)~${q.qual.name}"`);
+      if (q !== null) {
+        const instead = q.qual.scope === 'spouse' ? `"Spo~${q.qual.name}"` : `a group such as "(Par|Ch)~${q.qual.name}"`;
+        return fail(`qualifiers cannot be used on "*" (position ${q.at}); use ${instead}`);
+      }
       tokens.push(ANY);
     } else if (src[pos] === '(') {
       pos++;
@@ -345,12 +395,14 @@ export function checkRules(rules: readonly KinshipRule[]): string[] {
       }
     }
     if (r.note !== undefined && typeof r.note !== 'string') out.push(`${at}: note must be a string`);
+    if (r.describe !== undefined && typeof r.describe !== 'boolean') out.push(`${at}: describe must be true or false`);
     if (hasOwn(r, 'review') && r.review !== undefined) for (const p of reviewProblems(r.review)) out.push(`${at}: ${p}`);
     const terms: unknown = r.terms;
     if (typeof terms !== 'object' || terms === null || Array.isArray(terms)) out.push(`${at}: terms must be an object of variant → term`);
     else {
       const entries = Object.entries(terms as Record<string, unknown>);
-      if (entries.length === 0) out.push(`${at}: has no terms`);
+      // A describe rule answers with the description, so it needs no terms; any other rule without terms is dead.
+      if (entries.length === 0 && r.describe !== true) out.push(`${at}: has no terms`);
       for (const [variant, term] of entries) {
         if (typeof term !== 'string' || term.trim() === '') out.push(`${at}: term for "${variant}" must be a non-empty string`);
       }

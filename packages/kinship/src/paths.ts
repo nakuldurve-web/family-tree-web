@@ -1,6 +1,6 @@
 /** Finding and ranking kin paths between two people. */
 import { createGraph, type Id, type TreeGraph, type TreeState } from '@ft/core';
-import { PARENT_CODES, SIBLING_CODES, SPOUSE_CODES, isSpouseStep } from './codes';
+import { PARENT_CODES, SIBLING_CODES, SPOUSE_CODES, isEngagedStep, isSpouseStep } from './codes';
 import { normalizeWithGraph, pathKey } from './normalize';
 import type { KinPath, KinStep } from './types';
 
@@ -34,11 +34,22 @@ const isNonBirth = (s: KinStep): boolean => s.link !== undefined && s.link !== '
  * (divorced, annulled, ended) last. So a couple is labelled "former" only when every union
  * between them is, whatever order core lists the unions in: a couple who divorced and then
  * remarried is married, and stays so after a later separation or death.
+ *
+ * An engagement ranks after every union of the couple that is not an engagement and not
+ * former (in the same status order among engagements), and a broken engagement after a
+ * former marriage: a couple engaged and then married is married, even when the engagement
+ * was never closed; a divorced couple engaged again is engaged.
  */
 const UNION_RANK: Readonly<Record<string, number>> = { current: 0, widowed: 1, separated: 2, unknown: 3, divorced: 4, annulled: 4, ended: 4 };
 const UNRECORDED_RANK = 3;
-const unionRank = (s: KinStep): number =>
+const FORMER_RANK = 4;
+const statusRank = (s: KinStep): number =>
   typeof s.unionStatus === 'string' && Object.prototype.hasOwnProperty.call(UNION_RANK, s.unionStatus) ? (UNION_RANK[s.unionStatus] as number) : UNRECORDED_RANK;
+/** Lexicographic (former?, engagement?, status rank), packed into one number. */
+const unionRank = (s: KinStep): number => {
+  const status = statusRank(s);
+  return (status === FORMER_RANK ? 100 : 0) + (isEngagedStep(s) ? 10 : 0) + status;
+};
 
 /** Spouse steps position by position (same key = same positions); the first difference decides. */
 function compareUnions(a: readonly KinStep[], b: readonly KinStep[]): number {
@@ -83,8 +94,9 @@ export function coParentJumps(steps: readonly KinStep[]): number {
  * half-sister's mother); then fewer non-birth links; then the key, so the
  * order of distinct keys is total and deterministic. Last, among paths with
  * the same key, the preferred union of each couple (current, widowed,
- * separated, unrecorded, former): a couple married twice is labelled by the
- * current marriage, not the divorced one (findKinPaths keeps one path per key).
+ * separated, unrecorded, then engagements, then former): a couple married twice
+ * is labelled by the current marriage, not the divorced one, and an engaged
+ * couple who married by the marriage (findKinPaths keeps one path per key).
  */
 export function compareKinPaths(a: KinPath, b: KinPath): number {
   return (

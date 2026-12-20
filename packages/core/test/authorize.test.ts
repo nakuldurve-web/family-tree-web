@@ -12,7 +12,7 @@ function tree(): TreeState {
   s = apply(
     s,
     { type: 'member.remove', userId: 'u-gone' },
-    { type: 'suggestion.create', suggestion: { id: 's-con', authorUserId: 'u-con', ops: [put('person', person('p-new'))], status: 'pending', createdAt: NOW } },
+    { type: 'suggestion.create', suggestion: { id: 's-con', authorUserId: 'u-con', ops: [put('person', person('p-new', { createdBy: 'u-con' }))], status: 'pending', createdAt: NOW } },
     { type: 'suggestion.create', suggestion: { id: 's-gov', authorUserId: 'u-con', ops: [{ type: 'settings.patch', patch: { name: 'X' } }], status: 'pending', createdAt: NOW } },
     { type: 'claim.request', claim: { id: 'c-pending', personId: 'loose', userId: 'u-admin', status: 'pending', requestedAt: NOW } },
   );
@@ -21,8 +21,9 @@ function tree(): TreeState {
 
 const kind = (s: TreeState, actor: string, body: OpBody): string => authorize(s, actor, body).kind;
 
-const ops = {
-  putPerson: put('person', person('n1')),
+/** The ops table for one actor: new records name their creator (authorship, security review item 1). */
+const opsFor = (actor: string) => ({
+  putPerson: put('person', person('n1', { createdBy: actor })),
   patchOther: { type: 'entity.patch', entity: 'person', id: 'loose', patch: { sex: 'male' } } as OpBody,
   reorder: { type: 'siblings.reorder', parentId: 'dad', childIds: ['me', 'bro'] } as OpBody,
   // Both unprotected: merging a person claimed or guarded by someone else is admin-only for editors (tested below).
@@ -43,11 +44,12 @@ const ops = {
   approveGov: { type: 'suggestion.decide', id: 's-gov', status: 'approved' } as OpBody,
   rejectSug: { type: 'suggestion.decide', id: 's-con', status: 'rejected' } as OpBody,
   withdrawSug: { type: 'suggestion.decide', id: 's-con', status: 'withdrawn' } as OpBody,
-};
+});
+const ops = opsFor(OWNER);
 const claimReq = (userId: string): OpBody => ({ type: 'claim.request', claim: { id: `c-${userId}`, personId: 'loose', userId, status: 'pending', requestedAt: NOW } });
 const sugCreate = (author: string): OpBody => ({
   type: 'suggestion.create',
-  suggestion: { id: `s-${author}-2`, authorUserId: author, ops: [ops.putPerson], status: 'pending', createdAt: NOW },
+  suggestion: { id: `s-${author}-2`, authorUserId: author, ops: [opsFor(author).putPerson], status: 'pending', createdAt: NOW },
 });
 
 describe('authorize: non-members', () => {
@@ -62,7 +64,7 @@ describe('authorize: non-members', () => {
 describe('authorize: owner', () => {
   it('allows everything', () => {
     const s = tree();
-    for (const body of Object.values(ops)) expect(kind(s, OWNER, body)).toBe('allow');
+    for (const body of Object.values(opsFor(OWNER))) expect(kind(s, OWNER, body)).toBe('allow');
   });
 });
 
@@ -70,7 +72,7 @@ describe('authorize: admin', () => {
   it('allows everything except owner changes and blanking the name', () => {
     const s = tree();
     const denied = new Set(['memberPutOwner', 'promoteOwner', 'patchOwner', 'removeOwner', 'blankName', 'govRestoreOwner']);
-    for (const [k, body] of Object.entries(ops)) expect(kind(s, 'u-admin', body), k).toBe(denied.has(k) ? 'deny' : 'allow');
+    for (const [k, body] of Object.entries(opsFor('u-admin'))) expect(kind(s, 'u-admin', body), k).toBe(denied.has(k) ? 'deny' : 'allow');
   });
 });
 
@@ -78,7 +80,7 @@ describe('authorize: editor', () => {
   it('entity and structural ops, own claims/suggestions, deciding suggestions it could apply', () => {
     const s = tree();
     const allowed = new Set(['putPerson', 'patchOther', 'reorder', 'merge', 'unmerge', 'approveEntity', 'rejectSug', 'withdrawSug']);
-    for (const [k, body] of Object.entries(ops)) expect(kind(s, 'u-ed', body), k).toBe(allowed.has(k) ? 'allow' : 'deny');
+    for (const [k, body] of Object.entries(opsFor('u-ed'))) expect(kind(s, 'u-ed', body), k).toBe(allowed.has(k) ? 'allow' : 'deny');
     expect(kind(s, 'u-ed', claimReq('u-ed'))).toBe('allow');
     expect(kind(s, 'u-ed', claimReq('u-other'))).toBe('deny');
     expect(kind(s, 'u-ed', sugCreate('u-ed'))).toBe('allow');
@@ -128,7 +130,7 @@ describe('authorize: contributor', () => {
     ];
     for (const b of selfEdits) expect(kind(s, me, b), JSON.stringify(b)).toBe('allow');
     const suggested: OpBody[] = [
-      ops.putPerson,
+      opsFor(me).putPerson,
       ops.patchOther,
       ops.reorder,
       ops.merge,
@@ -139,22 +141,24 @@ describe('authorize: contributor', () => {
       { type: 'entity.delete', entity: 'person', id: 'me' },
       put('name', name('n-y', 'dad', 'X', { primary: false })),
       { type: 'entity.patch', entity: 'name', id: 'n-me', patch: { personId: 'dad' } },
-      put('note', { id: 'nt2', personId: 'me', body: 'b', authorUserId: 'someone-else', createdAt: NOW }),
       put('media', { id: 'm2', kind: 'photo', storageKey: 'k', mime: 'image/jpeg', bytes: 1, personIds: ['me', 'bro'], uploadedBy: me, createdAt: NOW }),
       put('event', { id: 'e-u', unionId: 'u-p', type: 'marriage' }),
       put('termOverride', { id: 'to2', scope: 'family', path: 'F', variant: 'india/mr', term: 'Baba' }),
       claimReq('u-other'),
     ];
     for (const b of suggested) expect(kind(s, me, b), JSON.stringify(b)).toBe('suggest');
-    for (const b of [ops.unmerge, ops.govRestore, ops.approveEntity, ops.rejectSug, sugCreate('u-ed')]) expect(kind(s, me, b), JSON.stringify(b)).toBe('deny');
+    // A note in someone else's name is forged authorship: denied outright, not suggested.
+    const forged = put('note', { id: 'nt2', personId: 'me', body: 'b', authorUserId: 'someone-else', createdAt: NOW });
+    for (const b of [ops.unmerge, ops.govRestore, ops.approveEntity, ops.rejectSug, sugCreate('u-ed'), forged]) expect(kind(s, me, b), JSON.stringify(b)).toBe('deny');
   });
 
   it('batches: deny wins, then suggest, then allow', () => {
     const s = tree();
     const self = put('name', name('n-x', 'me', 'Ash', { primary: false }));
     expect(kind(s, 'u-con', { type: 'batch', ops: [self, self] })).toBe('allow');
-    expect(kind(s, 'u-con', { type: 'batch', ops: [self, ops.putPerson] })).toBe('suggest');
-    expect(kind(s, 'u-con', { type: 'batch', ops: [self, ops.putPerson, ops.govRestore] })).toBe('deny');
+    const putPerson = opsFor('u-con').putPerson;
+    expect(kind(s, 'u-con', { type: 'batch', ops: [self, putPerson] })).toBe('suggest');
+    expect(kind(s, 'u-con', { type: 'batch', ops: [self, putPerson, ops.govRestore] })).toBe('deny');
     expect(kind(s, 'u-con', { type: 'batch', ops: [] })).toBe('allow');
   });
 });
@@ -165,7 +169,7 @@ describe('authorize: viewer', () => {
     expect(kind(s, 'u-view', { type: 'entity.patch', entity: 'person', id: 'bro', patch: { privacy: { media: 'self' } } })).toBe('allow');
     expect(kind(s, 'u-view', put('attribute', attr('a', 'bro', 'custom.x', 'y')))).toBe('allow');
     expect(kind(s, 'u-view', claimReq('u-view'))).toBe('allow');
-    for (const b of [ops.putPerson, ops.patchOther, ops.settings, sugCreate('u-view'), ops.reorder, put('attribute', attr('a', 'me', 'k', 1))]) {
+    for (const b of [opsFor('u-view').putPerson, ops.patchOther, ops.settings, sugCreate('u-view'), ops.reorder, put('attribute', attr('a', 'me', 'k', 1))]) {
       expect(kind(s, 'u-view', b), JSON.stringify(b)).toBe('deny');
     }
   });

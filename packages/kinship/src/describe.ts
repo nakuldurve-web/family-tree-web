@@ -13,8 +13,13 @@
  * first step, then the phrase built with the oblique template and the oblique
  * word ("वडिलांच्या भावा" in "वडिलांच्या भावाचा मुलगा"). Plain string words and
  * templates have no oblique forms, so they compose exactly as before.
+ *
+ * A spouse step whose union is an engagement is described with the pack's
+ * engagement word ("H~engaged": fiancé), and a broken engagement with
+ * "H~engaged~former" (ex-fiancé) first; a table without them uses its plain
+ * spouse word, so packs written before engagement words keep their descriptions.
  */
-import { genderOf, isSiblingStep, type Gender } from './codes';
+import { FORMER_STATUSES, genderOf, isEngagedStep, isSiblingStep, type Gender } from './codes';
 import type { GenderedTemplates, KinPath, KinStep, KinshipFallback, KinshipPossessive, KinshipWord } from './types';
 import { isText, lookupTable, lookupUsable, lookupVariant } from './variants';
 
@@ -61,11 +66,21 @@ function formsOf(entry: KinshipWord): WordForms {
   return forms;
 }
 
-function wordFor(step: KinStep, tables: readonly WordTable[]): WordForms {
-  // Age-qualified sibling words ("eB" → "elder brother") win over the plain code within each table.
+/** Word keys for a step, most specific first (see KinshipFallback.words). */
+function wordKeys(step: KinStep): string[] {
   const keys: string[] = [];
   if (isSiblingStep(step) && (step.age === 'e' || step.age === 'y')) keys.push(step.age + step.code);
+  if (isEngagedStep(step)) {
+    if (step.unionStatus !== undefined && FORMER_STATUSES.has(step.unionStatus)) keys.push(`${step.code}~engaged~former`);
+    keys.push(`${step.code}~engaged`);
+  }
   keys.push(step.code);
+  return keys;
+}
+
+function wordFor(step: KinStep, tables: readonly WordTable[]): WordForms {
+  // Qualified words ("eB" → "elder brother", "H~engaged" → "fiancé") win over the plain code within each table.
+  const keys = wordKeys(step);
   for (const t of tables) {
     for (const k of keys) {
       const w = (t as Record<string, unknown>)[k];

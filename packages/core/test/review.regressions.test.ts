@@ -248,13 +248,16 @@ describe('editors cannot widen a protected person\'s visibility', () => {
     ];
     for (const b of steal) {
       expect(authorize(s, 'u-ed', b).kind, JSON.stringify(b)).toBe('deny');
-      expect(authorize(s, OWNER, b).kind).toBe('allow');
+      // Authorship is fixed for everyone (security review item 1); owners keep the other powers.
+      const authorship = 'uploadedBy' in (b as { patch: object }).patch || 'authorUserId' in (b as { patch: object }).patch;
+      expect(authorize(s, OWNER, b).kind).toBe(authorship ? 'deny' : 'allow');
     }
-    // Leak check for the first two: the editor would see the record afterwards.
+    // Leak check: re-pointing the note to an unclaimed person would show it to the editor.
     expect(seen(s, 'u-ed')).not.toContain('MyDiary');
-    expect(seen(apply(s, steal[1] as OpBody), 'u-ed')).toContain('MyDiary');
-    // Harmless edits on the same records stay allowed.
-    expect(authorize(s, 'u-ed', { type: 'entity.patch', entity: 'attribute', id: 'a-me-special', patch: { value: 'x' } }).kind).toBe('allow');
+    expect(seen(apply(s, steal[2] as OpBody), 'u-ed')).toContain('MyDiary');
+    // Harmless edits on records the editor can see stay allowed; hidden ones (me's special
+    // attribute) cannot be written blind (security review item 2).
+    expect(authorize(s, 'u-ed', { type: 'entity.patch', entity: 'attribute', id: 'a-me-special', patch: { value: 'x' } }).kind).toBe('deny');
     expect(authorize(s, 'u-ed', { type: 'entity.patch', entity: 'name', id: 'n-me', patch: { primary: false } }).kind).toBe('allow');
   });
 

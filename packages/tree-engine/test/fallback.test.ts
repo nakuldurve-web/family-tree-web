@@ -21,7 +21,8 @@ vi.mock('@ft/core', async (importOriginal) => {
 
 describe('shadow check (simulated closure gap)', () => {
   it('sends a snapshot when the projected op would not reproduce the projection', () => {
-    const { engine } = harness();
+    // Verification on every commit is now opt-in ('always'); the default samples.
+    const { engine } = harness({ limits: { verifyProjection: 'always' } });
     const owner = new FakeClient(engine, OWNER);
     const editor = new FakeClient(engine, EDITOR);
     owner.hello();

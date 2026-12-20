@@ -26,11 +26,12 @@ describe('normalizePath', () => {
     const down = normalizePath(state, { from: 'gf', to: 'bua', steps: [{ kind: 'child', personId: 'bua', linkKind: 'birth' }] });
     expect(down.steps).toEqual([{ code: 'D', link: 'birth', personId: 'bua' }]);
 
-    // Spouse steps carry the union's status (for "~current" / "~former" / "~widowed" qualifiers).
+    // Spouse steps carry the union's status (for "~current" / "~former" / "~widowed" qualifiers)
+    // and its kind (for "~engaged" / "~married").
     const sp = normalizePath(state, { from: 'me', to: 'wife', steps: [{ kind: 'spouse', personId: 'wife', unionId: 'u-me-wife' }] });
-    expect(sp.steps).toEqual([{ code: 'W', link: 'union', unionStatus: 'current', personId: 'wife' }]);
+    expect(sp.steps).toEqual([{ code: 'W', link: 'union', unionStatus: 'current', unionKind: 'marriage', personId: 'wife' }]);
     const ex = normalizePath(state, { from: 'ex', to: 'dad', steps: [{ kind: 'spouse', personId: 'dad', unionId: 'u-dad-ex' }] });
-    expect(ex.steps).toEqual([{ code: 'H', link: 'union', unionStatus: 'divorced', personId: 'dad' }]);
+    expect(ex.steps).toEqual([{ code: 'H', link: 'union', unionStatus: 'divorced', unionKind: 'marriage', personId: 'dad' }]);
   });
 
   it('uses the sex-neutral codes for other/unknown sex', () => {

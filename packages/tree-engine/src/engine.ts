@@ -58,11 +58,14 @@ import {
 import {
   ClientOpBodySchema,
   ClientOpSchema,
+  MAX_CLOCK_SKEW_MS,
   MAX_MESSAGE_BYTES,
   MAX_MESSAGE_TEXT,
   MAX_OPS_PER_MESSAGE,
   MAX_SNAPSHOT_BYTES,
   PROTOCOL_VERSION,
+  SYNC_MAX_OPS_PER_MINUTE,
+  SYNC_MAX_REJECTED_PER_MINUTE,
   UuidSchema,
   encodeSnapshot,
   isPlainObject,
@@ -70,6 +73,7 @@ import {
   type ClientMessage,
   type OpRejectCode,
   type ServerMessage,
+  type SnapshotEncodeResult,
   type WsErrorCode,
 } from '@ft/api-contract';
 import type {
@@ -88,6 +92,7 @@ import type {
   TreeEngineOptions,
   TreeLoaderPort,
   TreeStorePort,
+  VerifyMode,
 } from './types';
 import { applyImages, commitKeys, dayKey, diffStates, parseDayKey, sameDay, type StateDiff } from './internal/changes';
 import { EMPTY_BATCH, bodyOf, chunkOps, contextOf, fitsInOneMessage } from './internal/ops';
@@ -121,6 +126,21 @@ interface Commit extends CommitRecord {
   keys: Set<string>;
 }
 
+/** A token bucket: `tokens` as of `at` (engine clock, ms). */
+interface Bucket {
+  tokens: number;
+  at: number;
+}
+
+/**
+ * What one commit means for every connection of one user on one day (they all hold the same
+ * projection): one projected op and the projection it leads to, or a snapshot.
+ */
+type Step = { kind: 'op'; out: SeqOp; next: TreeState } | { kind: 'snapshot'; reason: SnapshotReason };
+
+/** process / undoRequest: the outcome, and whether it was a newly recorded rejection; or 'over-limit'. */
+type Decided = { outcome: Outcome; recorded: boolean } | 'over-limit';
+
 interface Conn {
   id: string;
   userId: UserId;
@@ -130,10 +150,14 @@ interface Conn {
   sentSeq: number | null;
   /** Projection day of what the client holds. */
   day: Today | undefined;
-  /** projectState(state at sentSeq, userId, day), or null until needed. */
+  /** projectState(state at sentSeq, userId, day), or null until needed. Shared by a user's connections at the same seq and day. */
   shadow: TreeState | null;
   closed: boolean;
   sink: ConnectionSink;
+  /** Ops (and undos) this connection may still send now (limits.maxOpsPerMinute). */
+  opBudget: Bucket;
+  /** New rejections this connection may still cause now (limits.maxRejectedPerMinute). */
+  rejectBudget: Bucket;
 }
 
 type Applied = { ok: true; state: TreeState; inverse: OpBody[] } | { ok: false; code: OpRejectCode; message: string };
@@ -151,15 +175,65 @@ const DEFAULT_LIMITS: EngineLimits = {
   maxMessageBytes: MAX_MESSAGE_BYTES,
   maxSnapshotBytes: MAX_SNAPSHOT_BYTES,
   outcomeCache: 10_000,
+  maxClockSkewMs: MAX_CLOCK_SKEW_MS,
+  maxOpsPerMinute: SYNC_MAX_OPS_PER_MINUTE,
+  maxRejectedPerMinute: SYNC_MAX_REJECTED_PER_MINUTE,
+  maxRejectionsPerActor: 1000,
+  verifyProjection: 'sample',
+  verifySampleRate: 0.05,
 };
+
+/** Limits that are counts: non-negative integers. */
+const COUNT_LIMITS = ['maxCatchUp', 'historyWindow', 'maxMessageBytes', 'maxSnapshotBytes', 'outcomeCache'] as const;
+/** Limits that may also be Infinity (no limit). */
+const OPEN_LIMITS = ['maxClockSkewMs', 'maxOpsPerMinute', 'maxRejectedPerMinute', 'maxRejectionsPerActor'] as const;
+const VERIFY_MODES: readonly VerifyMode[] = ['always', 'sample', 'never'];
+/** Most per-(user, day) projections of the head kept for reuse (they are dropped at every commit anyway). */
+const HEAD_VIEW_CACHE = 256;
 
 const clip = (s: string): string => (s.length > MAX_MESSAGE_TEXT ? s.slice(0, MAX_MESSAGE_TEXT) : s);
 const reject = (code: OpRejectCode, message: string): Outcome => ({ kind: 'rejected', code, message: clip(message) });
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);
+const viewKey = (userId: UserId, day: Today): string => `${userId}\u0000${dayKey(day)}`;
+
+function resolveLimits(opts: TreeEngineOptions): EngineLimits {
+  const given = Object.fromEntries(Object.entries(opts.limits ?? {}).filter(([, v]) => v !== undefined)) as Partial<EngineLimits>;
+  const legacy: Partial<EngineLimits> = opts.verifyProjection === undefined ? {} : { verifyProjection: opts.verifyProjection ? 'always' : 'never' };
+  const limits: EngineLimits = { ...DEFAULT_LIMITS, ...legacy, ...given };
+  for (const k of COUNT_LIMITS) {
+    const v = limits[k];
+    if (!isInt(v) || v < 0) throw new RangeError(`limits.${k} must be a non-negative integer`);
+  }
+  for (const k of OPEN_LIMITS) {
+    const v = limits[k];
+    if (!(isInt(v) && v >= 0) && v !== Number.POSITIVE_INFINITY) throw new RangeError(`limits.${k} must be a non-negative integer or Infinity`);
+  }
+  if (!VERIFY_MODES.includes(limits.verifyProjection)) throw new RangeError(`limits.verifyProjection must be one of ${VERIFY_MODES.join(', ')}`);
+  const rate = limits.verifySampleRate;
+  if (typeof rate !== 'number' || !(rate >= 0 && rate <= 1)) throw new RangeError('limits.verifySampleRate must be a number from 0 to 1');
+  // Clients refuse anything larger, whatever the host configures.
+  limits.maxMessageBytes = Math.min(limits.maxMessageBytes, MAX_MESSAGE_BYTES);
+  limits.maxSnapshotBytes = Math.min(limits.maxSnapshotBytes, MAX_SNAPSHOT_BYTES);
+  return limits;
+}
+
+/** A duration for messages: whole seconds, minutes or hours. */
+function humanMs(ms: number): string {
+  if (ms === Number.POSITIVE_INFINITY) return 'any amount';
+  if (ms < 120_000) return `${Math.round(ms / 1000)} s`;
+  if (ms < 7_200_000) return `${Math.round(ms / 60_000)} min`;
+  return `${Math.round(ms / 3_600_000)} h`;
+}
 
 function utcDay(ms: number): Today {
   const d = new Date(ms);
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+/** The outcome of a decision made without a rejection budget (submit, undo): never 'over-limit'. */
+function outcomeOf(d: Decided): Outcome {
+  if (d === 'over-limit') throw new Error('unreachable: no rejection budget applies here');
+  return d.outcome;
 }
 
 function emptyStats(): EngineStats {
@@ -189,9 +263,18 @@ export class TreeEngine {
   private readonly todayFn: () => Today;
   private readonly newId: () => string;
   private readonly limits: EngineLimits;
-  private readonly verify: boolean;
+  private readonly random: () => number;
   private readonly dryRunSuggestions: boolean;
   private readonly nodeId: string;
+  /** Clients holding a state older than this get a snapshot; ops at or below it cannot be undone. */
+  private floor: number;
+  /** Rejections recorded per actor, oldest first (only while limits.maxRejectionsPerActor is finite). */
+  private readonly rejections = new Map<UserId, string[]>();
+  /** projectState(head, user, day) by viewKey, for the head at `headViewsSeq`; only exact projections. */
+  private readonly headViews = new Map<string, TreeState>();
+  private headViewsSeq = -1;
+  /** Snapshot encodings shared by a user's connections during one broadcast (null outside one). */
+  private snapshotEncodings: Map<string, SnapshotEncodeResult> | null = null;
 
   readonly stats: EngineStats = emptyStats();
   /** Unexpected exceptions caught while processing (bugs, or failing hooks); tests assert it stays empty. */
@@ -213,22 +296,26 @@ export class TreeEngine {
       return { year: d.year, month: d.month, day: d.day };
     };
     this.newId = opts.newId ?? (() => globalThis.crypto.randomUUID());
-    this.limits = { ...DEFAULT_LIMITS, ...opts.limits };
-    for (const [k, v] of Object.entries(this.limits)) {
-      if (!isInt(v) || v < 0) throw new RangeError(`limits.${k} must be a non-negative integer`);
-    }
-    // Clients refuse anything larger, whatever the host configures.
-    this.limits.maxMessageBytes = Math.min(this.limits.maxMessageBytes, MAX_MESSAGE_BYTES);
-    this.limits.maxSnapshotBytes = Math.min(this.limits.maxSnapshotBytes, MAX_SNAPSHOT_BYTES);
-    this.verify = opts.verifyProjection ?? true;
+    this.limits = resolveLimits(opts);
+    this.random = opts.random ?? Math.random;
     this.dryRunSuggestions = opts.rejectInapplicableSuggestions ?? false;
     this.nodeId = opts.nodeId ?? 'server';
-    for (const [opId, record] of opts.outcomes ?? []) this.outcomes.set(opId, record);
+    const floor = opts.historyFloor ?? 0;
+    if (!isInt(floor) || floor < 0 || floor > opts.seq) throw new RangeError('historyFloor must be an integer from 0 to seq');
+    this.floor = floor;
+    for (const [opId, record] of opts.outcomes ?? []) {
+      this.outcomes.set(opId, record);
+      if (record.outcome.kind === 'rejected' && record.actor !== null) this.trackRejection(record.actor, opId);
+    }
     const history = opts.history ?? [];
     for (const [i, c] of history.entries()) {
       if (c.entry.seq !== opts.seq - (history.length - 1 - i)) throw new RangeError('history must be contiguous and end at seq');
     }
-    this.recent = history.slice(-this.kept()).map((c) => ({ ...c, keys: commitKeys(c) }));
+    // The record at the floor is kept: its day and HLC are still read.
+    this.recent = history
+      .filter((c) => c.entry.seq >= floor)
+      .slice(-this.kept())
+      .map((c) => ({ ...c, keys: commitKeys(c) }));
     const last = history[history.length - 1];
     // Unknown unless given: a rebuilt engine at seq 0 cannot tell the day the tree was created.
     this.headDay = opts.headDay ?? (last && last.entry.seq === opts.seq ? last.day : undefined);
@@ -260,6 +347,15 @@ export class TreeEngine {
     return this.conns.size;
   }
 
+  /**
+   * The history floor: a client holding the state at a seq below it is sent a snapshot instead
+   * of a catch-up, and ops at or below it cannot be undone ('not-found'). Starts at
+   * TreeEngineOptions.historyFloor (default 0) and only moves up, through `pruneHistory`.
+   */
+  get historyFloor(): number {
+    return this.floor;
+  }
+
   // ───────────── connections ─────────────
 
   /** A new connection authenticated as `userId`; it must send hello first. */
@@ -273,6 +369,7 @@ export class TreeEngine {
       shadow: null,
       closed: false,
       sink,
+      ...this.freshBudgets(),
     };
     this.attach(conn);
     return this.handle(conn);
@@ -296,6 +393,7 @@ export class TreeEngine {
       shadow: null,
       closed: false,
       sink,
+      ...this.freshBudgets(),
     };
     this.attach(conn);
     const handle = this.handle(conn);
@@ -305,6 +403,45 @@ export class TreeEngine {
       else if (conn.sentSeq !== this._seq) this.catchUp(conn, conn.sentSeq, { day: conn.day, exact: true }, this.todayFn());
     }
     return handle;
+  }
+
+  /** Full buckets: a minute's worth of ops and of rejections (a restored connection starts afresh too). */
+  private freshBudgets(): Pick<Conn, 'opBudget' | 'rejectBudget'> {
+    const at = this.now();
+    return { opBudget: { tokens: this.limits.maxOpsPerMinute, at }, rejectBudget: { tokens: this.limits.maxRejectedPerMinute, at } };
+  }
+
+  /** Refills a bucket holding at most `perMinute` tokens by the time passed since it was last read. */
+  private refill(bucket: Bucket, perMinute: number): void {
+    const now = this.now();
+    if (perMinute === Number.POSITIVE_INFINITY) bucket.tokens = perMinute;
+    else if (now > bucket.at) bucket.tokens = Math.min(perMinute, bucket.tokens + ((now - bucket.at) * perMinute) / 60_000);
+    bucket.at = Math.max(bucket.at, now);
+  }
+
+  /**
+   * Takes one op token for a request arriving on `conn`; without one the connection gets
+   * `error` 'rate-limited' and is closed, and the request is not processed.
+   */
+  private admit(conn: Conn): boolean {
+    const limit = this.limits.maxOpsPerMinute;
+    this.refill(conn.opBudget, limit);
+    if (conn.opBudget.tokens >= 1) {
+      conn.opBudget.tokens -= 1;
+      return true;
+    }
+    this.error(conn, 'rate-limited', `too many ops: at most ${limit} ops per minute on one connection; reconnect later`, true);
+    return false;
+  }
+
+  /** Whether `conn` may cause one more recorded rejection now. */
+  private mayReject(conn: Conn): boolean {
+    this.refill(conn.rejectBudget, this.limits.maxRejectedPerMinute);
+    return conn.rejectBudget.tokens >= 1;
+  }
+
+  private rejectedTooOften(conn: Conn): void {
+    this.error(conn, 'rate-limited', `too many rejected ops: at most ${this.limits.maxRejectedPerMinute} per minute on one connection; reconnect later`, true);
   }
 
   private attach(conn: Conn): void {
@@ -378,7 +515,7 @@ export class TreeEngine {
       ) {
         const messages = new Map(r.error.rejectedOps.map((x) => [x.index, x.message]));
         for (const [i, item] of value.ops.entries()) {
-          if (conn.closed) return;
+          if (conn.closed || !this.admit(conn)) return;
           const p = ClientOpSchema.safeParse(item);
           if (p.success) this.handleOp(conn, p.data);
           else {
@@ -407,7 +544,7 @@ export class TreeEngine {
           return;
         }
         for (const op of msg.ops) {
-          if (conn.closed) return;
+          if (conn.closed || !this.admit(conn)) return;
           this.handleOp(conn, op);
         }
         return;
@@ -416,7 +553,7 @@ export class TreeEngine {
           this.error(conn, 'hello-required', 'send hello first', true);
           return;
         }
-        this.handleUndo(conn, msg.opId, msg.undoOpId);
+        if (this.admit(conn)) this.handleUndo(conn, msg.opId, msg.undoOpId);
         return;
       case 'ping':
         this.send(conn, { t: 'pong' });
@@ -449,37 +586,45 @@ export class TreeEngine {
     // The client got the state at lastSeq on some day from the day it became the head until today.
     // Looked up only for a lastSeq catch-up can serve: one ahead of the log or too far behind gets a
     // snapshot anyway, and must not make the engine read history it will not use.
-    const catchable = lastSeq !== null && lastSeq <= this._seq && this._seq - lastSeq <= this.limits.maxCatchUp;
+    const catchable = lastSeq !== null && lastSeq >= this.floor && lastSeq <= this._seq && this._seq - lastSeq <= this.limits.maxCatchUp;
     const held = catchable ? this.dayOf(lastSeq) : undefined;
     this.catchUp(conn, lastSeq, { day: held, exact: false }, today);
   }
 
   private handleOp(conn: Conn, op: Op): void {
-    let outcome: Outcome;
+    let decided: Decided;
     try {
-      outcome = this.process(op, conn.userId);
+      decided = this.process(op, conn.userId, this.mayReject(conn));
     } catch (err) {
       if (!(err instanceof StoreFailure)) throw err;
       this.internalError(err.original);
       this.error(conn, 'internal', 'the server could not save the op; reconnect and send it again', true);
       return;
     }
-    if (conn.closed) return;
-    this.reply(conn, op.opId, outcome);
+    this.answer(conn, op.opId, decided);
   }
 
   private handleUndo(conn: Conn, opId: string, undoOpId: string): void {
-    let outcome: Outcome;
+    let decided: Decided;
     try {
-      outcome = this.undoRequest(opId, undoOpId, conn.userId);
+      decided = this.undoRequest(opId, undoOpId, conn.userId, this.mayReject(conn));
     } catch (err) {
       if (!(err instanceof StoreFailure)) throw err;
       this.internalError(err.original);
       this.error(conn, 'internal', 'the server could not save the undo; reconnect and send it again', true);
       return;
     }
+    this.answer(conn, undoOpId, decided);
+  }
+
+  private answer(conn: Conn, opId: string, decided: Decided): void {
     if (conn.closed) return;
-    this.reply(conn, undoOpId, outcome);
+    if (decided === 'over-limit') {
+      this.rejectedTooOften(conn);
+      return;
+    }
+    if (decided.recorded) conn.rejectBudget.tokens -= 1;
+    this.reply(conn, opId, decided.outcome);
   }
 
   private reply(conn: Conn, opId: string, outcome: Outcome): void {
@@ -504,7 +649,7 @@ export class TreeEngine {
    * Throws when the store fails (nothing is then committed or recorded).
    */
   submit(op: Op): Outcome {
-    return this.unwrapStore(() => this.process(op, undefined));
+    return this.unwrapStore(() => outcomeOf(this.process(op, undefined, true)));
   }
 
   /**
@@ -547,7 +692,7 @@ export class TreeEngine {
 
   /** Server-side undo without a connection; the same rules as the `undo` message. */
   undo(req: UndoRequest): Outcome {
-    return this.unwrapStore(() => this.undoRequest(req.opId, req.undoOpId, req.requester));
+    return this.unwrapStore(() => outcomeOf(this.undoRequest(req.opId, req.undoOpId, req.requester, true)));
   }
 
   /**
@@ -572,6 +717,52 @@ export class TreeEngine {
     return sent;
   }
 
+  /**
+   * Moves the history floor up (it never moves down), for a host that keeps a bounded history
+   * (e.g. 30 days of undo on the free plan): `{ seq }` puts it at that seq (at most the head);
+   * `{ beforeDay }` puts it at the last commit made on a projection day before `beforeDay`
+   * (found by binary search over the commit days, which follow the server clock; a commit record
+   * that cannot be read counts as recent, so the floor never passes it). Then:
+   * - ops at or below the floor can no longer be undone ('not-found'); their outcomes stay, so
+   *   resends still get their answer and their opIds stay taken;
+   * - a client holding a state older than the floor is sent a snapshot instead of a catch-up;
+   * - the engine drops the commit records below the floor from memory, and calls
+   *   TreeStorePort.pruneHistory(floor) so the host can delete them and persist the floor (pass it
+   *   back as TreeEngineOptions.historyFloor). If that throws, the floor does not move and the
+   *   error is rethrown.
+   * Returns the floor in effect.
+   */
+  pruneHistory(to: { seq: number } | { beforeDay: Today }): number {
+    let target: number;
+    if ('seq' in to) {
+      if (!isInt(to.seq) || to.seq < 0) throw new RangeError('seq must be a non-negative integer');
+      target = Math.min(to.seq, this._seq);
+    } else {
+      const d = to.beforeDay;
+      if (!isPlainObject(d) || !isInt(d.year) || !isInt(d.month) || !isInt(d.day)) throw new RangeError('beforeDay must be a day { year, month, day }');
+      target = this.lastSeqBefore(dayKey(d));
+    }
+    if (target <= this.floor) return this.floor;
+    this.store?.pruneHistory?.(target);
+    this.floor = target;
+    const keepFrom = this.recent.findIndex((c) => c.entry.seq >= target);
+    this.recent = keepFrom < 0 ? [] : this.recent.slice(keepFrom);
+    return target;
+  }
+
+  /** The last seq (from the floor up to the head) whose commit was made on a day before `before` (YYYY-MM-DD). */
+  private lastSeqBefore(before: string): number {
+    let lo = this.floor;
+    let hi = this._seq;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const day = this.dayOf(mid);
+      if (day !== undefined && dayKey(day) < before) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
   private snapshotCount(): number {
     return Object.values(this.stats.snapshots).reduce((a, b) => a + b, 0);
   }
@@ -587,15 +778,20 @@ export class TreeEngine {
 
   // ───────────── op pipeline ─────────────
 
-  private process(op: Op, connectedUser: UserId | undefined): Outcome {
+  /**
+   * Decides an op. A new rejection is recorded only when `mayRecordRejection`; otherwise nothing
+   * is recorded and the answer is 'over-limit' (the connection's rejection budget is spent).
+   */
+  private process(op: Op, connectedUser: UserId | undefined, mayRecordRejection: boolean): Decided {
     // Checked before the idempotency lookup and never recorded: it is about the sender, not
     // the op. Recording it under the opId would let anyone who learns an opId block its author.
     if (connectedUser !== undefined && op.actor !== connectedUser) {
-      return reject('forbidden', 'actor does not match the connected user');
+      return { outcome: reject('forbidden', 'actor does not match the connected user'), recorded: false };
     }
     const prior = this.outcomeRecord(op.opId);
     if (prior) {
-      return prior.actor === op.actor && prior.undoOf === undefined ? prior.outcome : reject('conflict', 'opId already used by another op');
+      const outcome = prior.actor === op.actor && prior.undoOf === undefined ? prior.outcome : reject('conflict', 'opId already used by another op');
+      return { outcome, recorded: false };
     }
     const head = this._seq;
     let outcome: Outcome;
@@ -607,8 +803,10 @@ export class TreeEngine {
       this.internalError(err);
       outcome = reject('invalid', 'internal error while processing the op');
     }
-    if (outcome.kind === 'rejected') this.saveOutcome(op.opId, { actor: op.actor, outcome });
-    return outcome;
+    if (outcome.kind !== 'rejected') return { outcome, recorded: false };
+    if (!mayRecordRejection) return 'over-limit';
+    this.saveOutcome(op.opId, { actor: op.actor, outcome });
+    return { outcome, recorded: true };
   }
 
   private decide(op: Op): Outcome {
@@ -617,6 +815,14 @@ export class TreeEngine {
       now = parseHlc(op.hlc).time;
     } catch {
       return reject('invalid', 'malformed hlc');
+    }
+    // Every replica's HLC follows the ops it applies: one far ahead would drag them all along.
+    const ahead = now - this.now();
+    if (ahead > this.limits.maxClockSkewMs) {
+      return reject(
+        'clock-skew',
+        `the op's clock is ${humanMs(ahead)} ahead of the server's (at most ${humanMs(this.limits.maxClockSkewMs)} is allowed); check the device's date and time`,
+      );
     }
     const state = this._state;
     const body = bodyOf(op);
@@ -655,11 +861,12 @@ export class TreeEngine {
     return this.commit('op', op, op.actor, res, (seq) => [{ opId: op.opId, record: { actor: op.actor, outcome: { kind: 'applied', seq } } }]);
   }
 
-  private undoRequest(opId: string, undoOpId: string, requester: UserId): Outcome {
-    if (opId === undoOpId) return reject('invalid', 'undoOpId must be a new id, not the opId being undone');
+  private undoRequest(opId: string, undoOpId: string, requester: UserId, mayRecordRejection: boolean): Decided {
+    if (opId === undoOpId) return { outcome: reject('invalid', 'undoOpId must be a new id, not the opId being undone'), recorded: false };
     const prior = this.outcomeRecord(undoOpId);
     if (prior) {
-      return prior.actor === requester && prior.undoOf === opId ? prior.outcome : reject('conflict', 'undoOpId already used by another request');
+      const outcome = prior.actor === requester && prior.undoOf === opId ? prior.outcome : reject('conflict', 'undoOpId already used by another request');
+      return { outcome, recorded: false };
     }
     const head = this._seq;
     let outcome: Outcome;
@@ -670,8 +877,10 @@ export class TreeEngine {
       this.internalError(err);
       outcome = reject('invalid', 'internal error while processing the undo');
     }
-    if (outcome.kind === 'rejected') this.saveOutcome(undoOpId, { actor: requester, outcome, undoOf: opId });
-    return outcome;
+    if (outcome.kind !== 'rejected') return { outcome, recorded: false };
+    if (!mayRecordRejection) return 'over-limit';
+    this.saveOutcome(undoOpId, { actor: requester, outcome, undoOf: opId });
+    return { outcome, recorded: true };
   }
 
   private decideUndo(opId: string, undoOpId: string, requester: UserId): Outcome {
@@ -715,7 +924,7 @@ export class TreeEngine {
     const rec = this.outcomeRecord(opId);
     let seq: number | undefined = rec && rec.outcome.kind !== 'rejected' ? rec.outcome.seq : undefined;
     if (seq === undefined) seq = this.recent.find((c) => c.entry.opId === opId)?.entry.seq;
-    if (seq === undefined || seq > this._seq || this._seq - seq >= this.limits.historyWindow) return undefined;
+    if (seq === undefined || seq <= this.floor || seq > this._seq || this._seq - seq >= this.limits.historyWindow) return undefined;
     const commits = this.commitsAfter(seq - 1);
     return commits && commits[0]?.entry.seq === seq ? commits : undefined;
   }
@@ -797,18 +1006,26 @@ export class TreeEngine {
   // ───────────── projection per connection ─────────────
 
   private broadcast(commit: Commit, before: TreeState, today: Today): void {
-    for (const conn of [...this.conns.values()]) {
-      if (conn.closed || conn.sentSeq === null) continue;
-      if (!activeMember(this._state, conn.userId)) {
-        this.error(conn, 'forbidden', 'no longer a member of this tree', true);
-        continue;
+    // Every connection of one user at the previous head on today's day holds the same projection,
+    // so the projected op (and its check) is worked out once per user, and so are snapshots.
+    const steps = new Map<string, Step>();
+    this.snapshotEncodings = new Map();
+    try {
+      for (const conn of [...this.conns.values()]) {
+        if (conn.closed || conn.sentSeq === null) continue;
+        if (!activeMember(this._state, conn.userId)) {
+          this.error(conn, 'forbidden', 'no longer a member of this tree', true);
+          continue;
+        }
+        this.advance(conn, commit, before, today, steps);
       }
-      this.advance(conn, commit, before, today);
+    } finally {
+      this.snapshotEncodings = null;
     }
   }
 
   /** Brings a connection at seq − 1 to the new head with one projected op, or a snapshot. */
-  private advance(conn: Conn, commit: Commit, before: TreeState, today: Today): void {
+  private advance(conn: Conn, commit: Commit, before: TreeState, today: Today, steps: Map<string, Step>): void {
     const entry = commit.entry;
     if (conn.sentSeq !== entry.seq - 1) {
       // Only a restored connection whose metadata lagged can be elsewhere.
@@ -819,38 +1036,78 @@ export class TreeEngine {
       this.snapshot(conn, 'day', today, entry);
       return;
     }
-    const body = bodyOf(entry);
-    if (opAffectsVisibility(body)) {
-      this.snapshot(conn, 'visibility', today, entry);
+    const key = viewKey(conn.userId, today);
+    let step = steps.get(key);
+    if (!step) {
+      step = this.project(conn, commit, before, today);
+      steps.set(key, step);
+    }
+    if (step.kind === 'snapshot') {
+      this.snapshot(conn, step.reason, today, entry);
       return;
     }
+    this.send(conn, { t: 'ops', ops: [step.out] });
+    this.stats.ops++;
+    conn.shadow = step.next;
+    conn.sentSeq = entry.seq;
+    this.emitMeta(conn);
+  }
+
+  /** The step for `conn`'s user and today's day: the projected op and the projection it leads to, or a snapshot. */
+  private project(conn: Conn, commit: Commit, before: TreeState, today: Today): Step {
+    const entry = commit.entry;
+    const body = bodyOf(entry);
+    if (opAffectsVisibility(body)) return { kind: 'snapshot', reason: 'visibility' };
     const shadow = conn.shadow ?? projectState(before, conn.userId, today);
     const projected = projectOp(body, this._state, conn.userId, today, before) ?? EMPTY_BATCH;
     let next: TreeState;
     try {
       next = applyOp(shadow, projected, contextOf(entry)).state;
     } catch {
-      this.snapshot(conn, 'apply-failed', today, entry);
-      return;
+      return { kind: 'snapshot', reason: 'apply-failed' };
     }
-    if (this.verify) {
-      const expected = projectState(this._state, conn.userId, today);
-      if (!jsonEqual(next, expected)) {
-        this.snapshot(conn, 'mismatch', today, entry);
-        return;
-      }
+    if (this.shouldVerify()) {
+      const expected = this.headView(conn.userId, today);
+      if (!jsonEqual(next, expected)) return { kind: 'snapshot', reason: 'mismatch' };
       next = expected;
     }
     const out = { ...projected, opId: entry.opId, actor: entry.actor, hlc: entry.hlc, seq: entry.seq } as SeqOp;
-    if (!fitsInOneMessage(out, this.limits.maxMessageBytes)) {
-      this.snapshot(conn, 'oversized', today, entry);
-      return;
+    if (!fitsInOneMessage(out, this.limits.maxMessageBytes)) return { kind: 'snapshot', reason: 'oversized' };
+    return { kind: 'op', out, next };
+  }
+
+  /** Whether to compare this projected result with projectState (limits.verifyProjection). */
+  private shouldVerify(): boolean {
+    switch (this.limits.verifyProjection) {
+      case 'always':
+        return true;
+      case 'never':
+        return false;
+      case 'sample':
+        return this.random() < this.limits.verifySampleRate;
     }
-    this.send(conn, { t: 'ops', ops: [out] });
-    this.stats.ops++;
-    conn.shadow = next;
-    conn.sentSeq = entry.seq;
-    this.emitMeta(conn);
+  }
+
+  /**
+   * projectState(head state, user, day), computed once per head for each user and day and
+   * shared by snapshots, checks and the shadows of that user's connections. Only exact
+   * projections are kept here (never a shadow reached by applying projected ops).
+   */
+  private headView(userId: UserId, day: Today): TreeState {
+    if (this.headViewsSeq !== this._seq) {
+      this.headViews.clear();
+      this.headViewsSeq = this._seq;
+    }
+    const key = viewKey(userId, day);
+    const cached = this.headViews.get(key);
+    if (cached) return cached;
+    const view = projectState(this._state, userId, day);
+    if (this.headViews.size >= HEAD_VIEW_CACHE) {
+      const oldest = this.headViews.keys().next().value;
+      if (oldest !== undefined) this.headViews.delete(oldest);
+    }
+    this.headViews.set(key, view);
+    return view;
   }
 
   /**
@@ -861,7 +1118,7 @@ export class TreeEngine {
   private alignDay(conn: Conn, state: TreeState, today: Today): boolean {
     if (!conn.day) return false;
     const held = conn.shadow ?? projectState(state, conn.userId, conn.day);
-    const fresh = projectState(state, conn.userId, today);
+    const fresh = state === this._state ? this.headView(conn.userId, today) : projectState(state, conn.userId, today);
     if (!jsonEqual(held, fresh)) return false;
     conn.day = today;
     conn.shadow = fresh;
@@ -878,7 +1135,7 @@ export class TreeEngine {
   private catchUp(conn: Conn, lastSeq: number | null, held: { day: Today | undefined; exact: boolean }, today: Today, trigger?: SeqOp): void {
     const head = this._seq;
     if (lastSeq === null) return this.snapshot(conn, 'hello', today, trigger);
-    if (lastSeq > head || head - lastSeq > this.limits.maxCatchUp || !held.day) return this.snapshot(conn, 'catch-up', today, trigger);
+    if (lastSeq > head || lastSeq < this.floor || head - lastSeq > this.limits.maxCatchUp || !held.day) return this.snapshot(conn, 'catch-up', today, trigger);
     const commits = lastSeq === head ? [] : this.commitsAfter(lastSeq);
     if (!commits) return this.snapshot(conn, 'catch-up', today, trigger);
     // states[i] is the state at lastSeq + i, rewound from the head with the records each commit stored.
@@ -886,7 +1143,7 @@ export class TreeEngine {
     states[commits.length] = this._state;
     for (let i = commits.length - 1; i >= 0; i--) states[i] = applyImages(states[i + 1] as TreeState, commits[i] as Commit, 'previous');
     const start = states[0] as TreeState;
-    let shadow = projectState(start, conn.userId, today);
+    let shadow = start === this._state ? this.headView(conn.userId, today) : projectState(start, conn.userId, today);
     if (!sameDay(held.day, today)) {
       // Minors only ever come of age, so a projection that is the same on both days was the
       // same on every day in between: whichever of them the client got it on, it holds this one.
@@ -906,8 +1163,8 @@ export class TreeEngine {
       if (!fitsInOneMessage(o, this.limits.maxMessageBytes)) return this.snapshot(conn, 'oversized', today, c.entry);
       out.push(o);
     }
-    if (this.verify && out.length > 0) {
-      const expected = projectState(this._state, conn.userId, today);
+    if (out.length > 0 && this.shouldVerify()) {
+      const expected = this.headView(conn.userId, today);
       if (!jsonEqual(shadow, expected)) return this.snapshot(conn, 'mismatch', today, commits[commits.length - 1]?.entry);
       shadow = expected;
     }
@@ -925,8 +1182,14 @@ export class TreeEngine {
 
   private snapshot(conn: Conn, reason: SnapshotReason, today: Today, entry?: SeqOp): void {
     const head = this._seq;
-    const state = projectState(this._state, conn.userId, today);
-    const enc = encodeSnapshot(head, state);
+    const state = this.headView(conn.userId, today);
+    // During a broadcast a user's connections share one encoding (the messages are never changed).
+    const key = `${head}\u0000${viewKey(conn.userId, today)}`;
+    let enc = this.snapshotEncodings?.get(key);
+    if (!enc) {
+      enc = encodeSnapshot(head, state);
+      this.snapshotEncodings?.set(key, enc);
+    }
     if (!enc.ok || enc.stateBytes > this.limits.maxSnapshotBytes) {
       this.error(conn, 'snapshot-too-large', `your view of this tree is ${enc.stateBytes} bytes; at most ${this.limits.maxSnapshotBytes} can be sent`, true);
       return;
@@ -1000,6 +1263,7 @@ export class TreeEngine {
   /** The commits after `afterSeq` up to the head, from memory or the loader; undefined when not all are available. */
   private commitsAfter(afterSeq: number): Commit[] | undefined {
     if (afterSeq >= this._seq) return [];
+    if (afterSeq < this.floor) return undefined;
     const first = this.recent[0]?.entry.seq ?? this._seq + 1;
     if (afterSeq + 1 >= first) return this.recent.slice(afterSeq + 1 - first);
     const older = this.loader?.commits?.(afterSeq, first - 1);
@@ -1010,7 +1274,7 @@ export class TreeEngine {
 
   /** The commit record of log entry `seq` (1..head), from memory or one loader read; undefined when not available. */
   private commitAt(seq: number): CommitRecord | undefined {
-    if (!isInt(seq) || seq < 1 || seq > this._seq) return undefined;
+    if (!isInt(seq) || seq < 1 || seq < this.floor || seq > this._seq) return undefined;
     const first = this.recent[0]?.entry.seq ?? this._seq + 1;
     if (seq >= first) return this.recent[seq - first];
     const one = this.loader?.commits?.(seq - 1, seq);
@@ -1053,6 +1317,36 @@ export class TreeEngine {
       }
     }
     this.cacheOutcome(opId, record);
+    if (record.outcome.kind !== 'rejected' || record.actor === null || !this.trackRejection(record.actor, opId)) return;
+    if (!this.store?.pruneRejections) return;
+    try {
+      this.store.pruneRejections(record.actor, this.limits.maxRejectionsPerActor);
+    } catch (err) {
+      // Housekeeping: the rejection itself is recorded, and the next one prunes again.
+      this.internalError(err);
+    }
+  }
+
+  /**
+   * Notes a rejection of `actor` and drops their oldest ones beyond limits.maxRejectionsPerActor
+   * from the outcomes held in memory. Returns false when rejections are not capped.
+   */
+  private trackRejection(actor: UserId, opId: string): boolean {
+    const keep = this.limits.maxRejectionsPerActor;
+    if (keep === Number.POSITIVE_INFINITY) return false;
+    let ids = this.rejections.get(actor);
+    if (!ids) {
+      ids = [];
+      this.rejections.set(actor, ids);
+    }
+    ids.push(opId);
+    while (ids.length > keep) {
+      const old = ids.shift() as string;
+      const r = this.outcomes.get(old);
+      if (r && r.actor === actor && r.outcome.kind === 'rejected') this.outcomes.delete(old);
+    }
+    if (ids.length === 0) this.rejections.delete(actor);
+    return true;
   }
 
   /**

@@ -36,6 +36,7 @@ import {
   type ParentLinkKind,
   type Sex,
   type TreeState,
+  type UnionKind,
   type UnionStatus,
 } from '@ft/core';
 
@@ -87,11 +88,14 @@ export class FamilyBuilder {
     return this;
   }
 
-  /** `order`: the union's place among each partner's unions (1 = first), keyed by person id. */
-  marry(a: string, b: string, opts: { status?: UnionStatus; on?: Ymd; order?: Record<string, number> } = {}): this {
-    const id = `u-${a}-${b}`;
+  /**
+   * `order`: the union's place among each partner's unions (1 = first), keyed by person id.
+   * `kind` (default marriage) and `id` (default "u-<a>-<b>") let a couple have an engagement and a marriage.
+   */
+  marry(a: string, b: string, opts: { status?: UnionStatus; on?: Ymd; order?: Record<string, number>; kind?: UnionKind; id?: string } = {}): this {
+    const id = opts.id ?? `u-${a}-${b}`;
     this.bodies.push(
-      put('union', { id, partners: [a, b], kind: 'marriage', status: opts.status ?? 'current', ...(opts.order ? { order: opts.order } : {}) }),
+      put('union', { id, partners: [a, b], kind: opts.kind ?? 'marriage', status: opts.status ?? 'current', ...(opts.order ? { order: opts.order } : {}) }),
     );
     if (opts.on) this.bodies.push(put('event', { id: `marriage-${a}-${b}`, unionId: id, type: 'marriage', date: gregorian(opts.on) }));
     return this;

@@ -31,6 +31,10 @@ const CLOSURE_TABLE: string[] = [
   ...Array<string>(3).fill('createAhead'),
   ...Array<string>(2).fill('batch'),
   ...Array<string>(2).fill('settings'),
+  // Claims that start and end (revoked, member removed): later edits run with formerly claimed people.
+  ...Array<string>(2).fill('claimCycle'),
+  'claimDecide',
+  'memberRemove',
 ];
 
 /** Members of every role, two of them with claimed people, so 'self' and role audiences all occur. */

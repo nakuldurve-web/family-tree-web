@@ -229,13 +229,19 @@ describe('op pipeline', () => {
     a.take();
     // A put stores no time of its own, so it applied; then the server's undo (which ticks after the
     // head entry) and every client that observed the entry stamped deletes with an unstorable time.
+    // The clock-skew bound refuses it first (a far smaller window than the storable range).
     const far = { ...op(putPerson('p9')), hlc: formatHlc({ time: 9_000_000_000_000_000, counter: 0, node: 'evil' }) } as Op;
     a.ops(far);
-    expect(a.take()).toEqual([{ t: 'reject', opId: far.opId, code: 'invalid', message: expect.stringMatching(/time/) }]);
+    expect(a.take()).toEqual([{ t: 'reject', opId: far.opId, code: 'clock-skew', message: expect.stringMatching(/ahead/) }]);
     expect(engine.seq).toBe(0);
     const ok = op(putPerson('p9'));
     a.ops(ok);
     expect(engine.undo({ opId: ok.opId, undoOpId: '0000000e-0000-4000-8000-000000000001', requester: OWNER })).toEqual({ kind: 'applied', seq: 2 });
+    // With the skew bound disabled, core still refuses a time beyond what a Date can hold.
+    const lax = harness({ limits: { maxClockSkewMs: Number.POSITIVE_INFINITY } });
+    const far2 = { ...op(putPerson('p9')), hlc: formatHlc({ time: 9_000_000_000_000_000, counter: 0, node: 'evil' }) } as Op;
+    expect(lax.engine.submit(far2)).toEqual({ kind: 'rejected', code: 'invalid', message: expect.stringMatching(/time/) });
+    expect(lax.engine.seq).toBe(0);
   });
 
   it('rejects projection-only bodies from clients by opId, at any depth, and still processes the rest', () => {
@@ -258,7 +264,8 @@ describe('op pipeline', () => {
     const c = new FakeClient(engine, CONTRIB);
     c.hello();
     c.take();
-    const o = op(putPerson('p9'), CONTRIB, NOW + 5000);
+    // Core requires a new person's createdBy to be the op's actor.
+    const o = op(putPerson('p9', { createdBy: CONTRIB }), CONTRIB, NOW + 5000);
     c.ops(o);
     const entry = store.log()[0] as SeqOp & { suggestion: { id: string } };
     expect(entry).toMatchObject({
@@ -266,7 +273,7 @@ describe('op pipeline', () => {
       actor: CONTRIB,
       hlc: o.hlc,
       seq: 1,
-      suggestion: { authorUserId: CONTRIB, ops: [putPerson('p9')], status: 'pending', createdAt: NOW + 5000 },
+      suggestion: { authorUserId: CONTRIB, ops: [putPerson('p9', { createdBy: CONTRIB })], status: 'pending', createdAt: NOW + 5000 },
     });
     expect(entry.opId).not.toBe(o.opId);
     expect(c.take()).toEqual([
@@ -276,7 +283,7 @@ describe('op pipeline', () => {
     c.ops(o);
     expect(c.take()).toEqual([{ t: 'suggested', opId: o.opId, suggestionId: entry.suggestion.id }]);
     // Nobody may reuse the wrapper's opId, not even its actor.
-    c.ops({ ...op(putPerson('p10'), CONTRIB), opId: entry.opId } as Op);
+    c.ops({ ...op(putPerson('p10', { createdBy: CONTRIB }), CONTRIB), opId: entry.opId } as Op);
     expect(c.take()).toEqual([{ t: 'reject', opId: entry.opId, code: 'conflict', message: expect.any(String) }]);
     expect(engine.outcome(entry.opId)).toBeUndefined();
   });

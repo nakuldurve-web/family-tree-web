@@ -22,6 +22,28 @@
  */
 export const PROTOCOL_VERSION = 2;
 
+/**
+ * Default allowed clock skew: a server refuses an op whose HLC wall time is more than this many
+ * milliseconds ahead of its own clock (reject code 'clock-skew'), so one device with a fast clock
+ * cannot drag every replica's HLC into the future. Clocks that are behind are always accepted.
+ */
+export const MAX_CLOCK_SKEW_MS = 10 * 60_000;
+
+/**
+ * Default per-connection budget of a sync socket: ops (each op in an `ops` message, and each
+ * `undo`) per minute, as a token bucket holding one minute's worth, so a fresh connection may
+ * send this many at once. Over it the server sends `error` 'rate-limited' and closes the socket
+ * (the client reconnects with backoff). A client draining a long offline queue can pace itself by it.
+ */
+export const SYNC_MAX_OPS_PER_MINUTE = 600;
+
+/**
+ * Default per-connection budget of newly rejected ops (and undos) per minute, as a token bucket
+ * holding one minute's worth; resends answered from a stored outcome do not count. Over it the
+ * server sends `error` 'rate-limited' and closes the socket without answering the op that went over.
+ */
+export const SYNC_MAX_REJECTED_PER_MINUTE = 60;
+
 /** Most ops in one `ops` WebSocket message (either direction; servers chunk catch-up). */
 export const MAX_OPS_PER_MESSAGE = 200;
 

@@ -2,6 +2,8 @@
  * Property: for random trees, random privacy settings and every viewer, no value that the
  * viewer must not see appears anywhere in JSON.stringify(projectState(...)) or in projected
  * ops; and every value they may see does appear (the projection does not over-hide).
+ * Trees include ended (revoked), pending and rejected claims: only a revoked claim makes a
+ * person formerly claimed, and then neither their 'self' nor their wards' falls back to admins.
  *
  * Visibility is computed by an oracle written independently of src/privacy.ts.
  */
@@ -41,6 +43,8 @@ interface PersonSpec {
   parent: number | null;
   /** Pack field group of an extra attribute (Attribute.group only narrows visibility). */
   attrGroup: AttributeGroup;
+  /** An extra claim on the person by another user, in this state (a revoked one = an ended claim). */
+  pastClaim: 'none' | 'pending' | 'rejected' | 'revoked';
 }
 type AudSpec = { k: 'members' | 'editors' | 'admins' | 'self' } | { k: 'only'; p: number };
 
@@ -63,6 +67,7 @@ const personSpec: fc.Arbitrary<PersonSpec> = fc.record({
   uploader: fc.nat(5),
   parent: fc.option(fc.nat(5), { nil: null }),
   attrGroup: fc.constantFrom(...ATTRIBUTE_GROUPS),
+  pastClaim: fc.constantFrom('none', 'pending', 'rejected', 'revoked', 'revoked'),
 });
 
 const scenario: fc.Arbitrary<Scenario> = fc.record({
@@ -119,6 +124,10 @@ function build(sc: Scenario): TreeState {
       if (m) s.members[u] = { ...m, personId: id };
       s.claims[`c${i}`] = { id: `c${i}`, personId: id, userId: u, status: 'approved', requestedAt: NOW };
     }
+    if (p.pastClaim !== 'none') {
+      const decided = p.pastClaim === 'pending' ? {} : { decidedBy: 'u0', decidedAt: NOW };
+      s.claims[`past${i}`] = { id: `past${i}`, personId: id, userId: 'u-left', status: p.pastClaim, requestedAt: NOW, ...decided };
+    }
     s.persons[id] = rec;
     s.names[`n${i}`] = { id: `n${i}`, personId: id, kind: 'birth', script: 'Latn', parts: [{ type: 'given', value: S('name', i) }], primary: true };
     s.places[S('placeid', i)] = { id: S('placeid', i), name: S('place', i) };
@@ -165,6 +174,9 @@ function oracle(s: TreeState, viewer: string) {
     return out;
   };
   const inSelf = (p: string): boolean => member && selfSet(p).has(viewer);
+  // An ended claim on an unclaimed person: neither they nor their wards fall back to admins.
+  const ended = (p: string): boolean => !s.persons[p]?.claimedBy && Object.values(s.claims).some((c) => c.personId === p && c.status === 'revoked');
+  const released = (p: string): boolean => ended(p) || (s.persons[p]?.managedBy ?? []).some(ended);
   const ok = (aud: Audience, ctxPersons: string[]): boolean => {
     if (!member) return false;
     if (aud === 'members') return true;
@@ -172,7 +184,7 @@ function oracle(s: TreeState, viewer: string) {
     if (aud === 'admins') return rank >= 3;
     if (typeof aud === 'object' && aud.only.some((x) => s.persons[x]?.claimedBy === viewer)) return true;
     const claimants = new Set(ctxPersons.flatMap((p) => [...selfSet(p)]));
-    return claimants.size ? claimants.has(viewer) : rank >= 3;
+    return claimants.size ? claimants.has(viewer) : rank >= 3 && !ctxPersons.some(released);
   };
   const category = (p: string): keyof PrivacyDefaults => {
     const rec = s.persons[p] as Person;

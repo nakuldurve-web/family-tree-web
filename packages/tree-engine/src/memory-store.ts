@@ -1,4 +1,4 @@
-import type { SeqOp, TreeState } from '@ft/core';
+import type { SeqOp, TreeState, UserId } from '@ft/core';
 import type { CommitInput, CommitRecord, OutcomeRecord, Today, TreeEngineOptions, TreeLoaderPort, TreeStorePort } from './types';
 import { COLLECTIONS, KIND_COLLECTION, type CollKey } from './internal/changes';
 
@@ -8,9 +8,10 @@ const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
  * An in-memory TreeStorePort and TreeLoaderPort that keeps what a real host
  * would persist, as JSON copies (never the engine's own objects): every record
  * by collection and id (updated from each commit's changes), the settings, every
- * commit record and every outcome. It is what the reference server runs on, and
- * a model for a Durable Object's SQLite schema: `engineOptions()` shows what a
- * host loads to rebuild an engine after eviction.
+ * commit record from the history floor on, the floor, and every outcome (rejections
+ * capped per actor through pruneRejections). It is what the reference server runs
+ * on, and a model for a Durable Object's SQLite schema: `engineOptions()` shows what
+ * a host loads to rebuild an engine after eviction.
  */
 export class MemoryTreeStore implements TreeStorePort, TreeLoaderPort {
   private readonly records = new Map<CollKey, Map<string, unknown>>();
@@ -20,6 +21,9 @@ export class MemoryTreeStore implements TreeStorePort, TreeLoaderPort {
   readonly outcomes = new Map<string, OutcomeRecord>();
   private head: number;
   private headDayValue: Today | undefined;
+  private floor = 0;
+  /** opIds of each actor's stored rejections, oldest first. */
+  private readonly rejectionOrder = new Map<UserId, string[]>();
 
   /** `initial` is the state at `seq` (0 for a new tree); commits must continue from there. */
   constructor(initial: TreeState, seq = 0, headDay?: Today) {
@@ -49,7 +53,42 @@ export class MemoryTreeStore implements TreeStorePort, TreeLoaderPort {
   }
 
   recordOutcome(opId: string, record: OutcomeRecord): void {
+    const prev = this.outcomes.get(opId);
+    if (prev && prev.actor !== null && prev.outcome.kind === 'rejected') this.unlist(prev.actor, opId);
+    this.outcomes.delete(opId);
     this.outcomes.set(opId, copy(record));
+    if (record.actor !== null && record.outcome.kind === 'rejected') {
+      const ids = this.rejectionOrder.get(record.actor) ?? [];
+      ids.push(opId);
+      this.rejectionOrder.set(record.actor, ids);
+    }
+  }
+
+  /** Deletes `actor`'s stored rejections except the `keep` most recently recorded. */
+  pruneRejections(actor: UserId, keep: number): void {
+    const ids = this.rejectionOrder.get(actor);
+    if (!ids) return;
+    while (ids.length > keep) {
+      const old = ids.shift() as string;
+      const r = this.outcomes.get(old);
+      if (r && r.actor === actor && r.outcome.kind === 'rejected') this.outcomes.delete(old);
+    }
+    if (ids.length === 0) this.rejectionOrder.delete(actor);
+  }
+
+  /** Drops the commit records below `floor` (keeping the one at it) and remembers the floor. */
+  pruneHistory(floor: number): void {
+    if (!Number.isSafeInteger(floor) || floor < 0 || floor > this.head) throw new RangeError(`history floor ${floor} is outside 0..${this.head}`);
+    if (floor <= this.floor) return;
+    const drop = this.commitLog.findIndex((c) => c.entry.seq >= floor);
+    this.commitLog.splice(0, drop < 0 ? this.commitLog.length : drop);
+    this.floor = floor;
+  }
+
+  private unlist(actor: UserId, opId: string): void {
+    const ids = this.rejectionOrder.get(actor);
+    const i = ids ? ids.indexOf(opId) : -1;
+    if (ids && i >= 0) ids.splice(i, 1);
   }
 
   // ───────────── TreeLoaderPort ─────────────
@@ -71,6 +110,11 @@ export class MemoryTreeStore implements TreeStorePort, TreeLoaderPort {
     return this.head;
   }
 
+  /** The history floor last passed to pruneHistory (0 before). */
+  get historyFloor(): number {
+    return this.floor;
+  }
+
   /** The stored state, rebuilt from the records alone (a fresh copy). */
   state(): TreeState {
     const out: Record<string, unknown> = { settings: copy(this.settings) };
@@ -78,23 +122,24 @@ export class MemoryTreeStore implements TreeStorePort, TreeLoaderPort {
     return out as unknown as TreeState;
   }
 
-  /** Every log entry stored, in seq order (copies). */
+  /** Every log entry stored (from the history floor on), in seq order (copies). */
   log(): SeqOp[] {
     return this.commitLog.map((c) => copy(c.entry));
   }
 
   /**
    * What a host passes to `new TreeEngine` after eviction: the state, the head,
-   * every outcome and the last `window` commit records (add `loader: store` for
-   * lazy access to older commits and outcomes).
+   * every outcome (in the order recorded), the last `window` commit records and
+   * the history floor (add `loader: store` for lazy access to older commits and outcomes).
    */
-  engineOptions(window = 1000): Pick<TreeEngineOptions, 'state' | 'seq' | 'outcomes' | 'history' | 'headDay'> {
+  engineOptions(window = 1000): Pick<TreeEngineOptions, 'state' | 'seq' | 'outcomes' | 'history' | 'headDay' | 'historyFloor'> {
     return {
       state: this.state(),
       seq: this.head,
       outcomes: [...this.outcomes].map(([id, r]) => [id, copy(r)] as const),
       history: window > 0 ? this.commitLog.slice(-window).map(copy) : [],
       ...(this.headDayValue ? { headDay: { ...this.headDayValue } } : {}),
+      ...(this.floor > 0 ? { historyFloor: this.floor } : {}),
     };
   }
 }

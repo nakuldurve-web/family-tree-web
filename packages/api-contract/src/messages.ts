@@ -48,6 +48,13 @@ export const OP_REJECT_CODES = [
   'rate-limited',
   /** `undo` only: an op logged after the one to undo changed a record its inverse touches. */
   'undo-conflict',
+  /**
+   * The op's HLC wall time is more than the server's allowed skew (MAX_CLOCK_SKEW_MS by default)
+   * ahead of the server clock; clocks that are behind are always accepted. The client's clock is
+   * wrong: the op is dropped like any rejected op. Added after protocol 2 shipped (an addition:
+   * every reject that parsed before still parses; a client built before it cannot parse this code).
+   */
+  'clock-skew',
 ] as const;
 export const OpRejectCodeSchema = z.enum(OP_REJECT_CODES);
 export type OpRejectCode = z.infer<typeof OpRejectCodeSchema>;

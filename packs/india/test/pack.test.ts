@@ -22,7 +22,8 @@ import { INDIA_PACK_ID, INDIA_VARIANTS, REVIEW_NOTE_PREFIX, indiaPack, registerI
 
 /** Devanagari letters and marks, plus the separators terms use ("ताऊ/चाचा", "चचेरा भाई", "श्री."). */
 const DEVANAGARI_TEXT = /^[\u0900-\u097F]+(?:[ /-][\u0900-\u097F]+)*$/;
-const ENGLISH_TEXT = /^[A-Za-z][A-Za-z '()-]*[A-Za-z)]$/;
+/** English letters, plus é and the separators terms use ("fiancé(e)", "ex-fiancée", "uncle (father's brother)"). */
+const ENGLISH_TEXT = /^[A-Za-z][A-Za-zé '()-]*[A-Za-zé)]$/;
 
 describe('loading', () => {
   it('passes schema validation and the semantic checks', () => {
@@ -116,12 +117,16 @@ describe('kinship terms', () => {
 
   it('fallback words cover every step for every variant, in the variant\'s script (plain and oblique forms)', () => {
     const { words, self } = indiaPack.kinship.fallback;
-    const keys = ['F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp', 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb'];
+    const keys = [
+      'F', 'M', 'P', 'S', 'D', 'C', 'B', 'Z', 'Sb', 'H', 'W', 'Sp', 'eB', 'yB', 'eZ', 'yZ', 'eSb', 'ySb',
+      // Engagements: a fiancé(e), and the ex-fiancé(e) of a broken engagement.
+      'H~engaged', 'W~engaged', 'Sp~engaged', 'H~engaged~former', 'W~engaged~former', 'Sp~engaged~former',
+    ];
     const forms = (w: KinshipWord): string[] => (typeof w === 'string' ? [w] : [w.word, ...(w.oblique !== undefined ? [w.oblique] : [])]);
     for (const variant of INDIA_VARIANTS) {
       const table = words[variant] as Record<string, KinshipWord>;
       expect(Object.keys(table).sort()).toEqual([...keys].sort());
-      for (const w of Object.values(table)) for (const f of forms(w)) expect(f).toMatch(variant === 'en-IN' ? /^[a-z ]+$/ : DEVANAGARI_TEXT);
+      for (const w of Object.values(table)) for (const f of forms(w)) expect(f).toMatch(variant === 'en-IN' ? /^[a-zé ()-]+$/ : DEVANAGARI_TEXT);
       expect(self[variant]).toBeTruthy();
     }
     // Indian English words have no oblique forms.
@@ -185,10 +190,12 @@ describe('kinship terms', () => {
 describe('review metadata', () => {
   const rules = indiaPack.kinship.rules;
 
-  it('every rule is a draft with a confidence for each variant it names', () => {
+  it('every rule is a draft with a confidence for each variant it names (a describe rule: for every variant)', () => {
     for (const rule of rules) {
       expect(rule.review?.status, rule.pattern).toBe('draft');
-      expect(Object.keys(rule.review?.confidence ?? {}).sort(), rule.pattern).toEqual(Object.keys(rule.terms).sort());
+      // A describe rule answers every variant with the description; its confidence is in that choice.
+      const named = rule.describe === true ? [...INDIA_VARIANTS, ...Object.keys(rule.terms)] : Object.keys(rule.terms);
+      expect(Object.keys(rule.review?.confidence ?? {}).sort(), rule.pattern).toEqual([...new Set(named)].sort());
     }
   });
 

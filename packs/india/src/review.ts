@@ -13,7 +13,7 @@
  * the level is not high/medium/low); the others, and every rule without such
  * a note, are "high". A review note without the list marks every variant "low".
  */
-import type { ParentLinkKind, Sex, UnionStatus } from '@ft/core';
+import type { ParentLinkKind, Sex, UnionKind, UnionStatus } from '@ft/core';
 import {
   STEP_CODES,
   checkPattern,
@@ -92,43 +92,53 @@ const isStepCode = (s: string): s is StepCode => (STEP_CODES as readonly string[
 const LINK_KINDS: ReadonlySet<string> = new Set<ParentLinkKind>(['birth', 'adoptive', 'step', 'foster', 'dattak', 'unknown']);
 /** A union status each spouse qualifier stands for ("~former" is divorced, annulled or ended). */
 const STATUS_OF: Readonly<Record<string, UnionStatus>> = { current: 'current', former: 'divorced', widowed: 'widowed' };
+/** A union kind each kind qualifier stands for ("~married" is a marriage or a partnership). */
+const KIND_OF: Readonly<Record<string, UnionKind>> = { engaged: 'engagement', married: 'marriage' };
 
-/** Splits "eB~half" into the word and its qualifier (spaces around "~" allowed, as in patterns). */
-function splitQualifier(text: string): { word: string; qual?: string } {
-  const m = /^(.*?)\s*~\s*([A-Za-z]+)$/.exec(text.trim());
-  return m ? { word: (m[1] ?? '').trim(), qual: m[2] as string } : { word: text.trim() };
+/**
+ * Splits "eB~half" into the word and its qualifiers, "H~engaged~former" into "H" and
+ * ["engaged", "former"] (spaces around "~" allowed, as in patterns).
+ */
+function splitQualifiers(text: string): { word: string; quals: string[] } {
+  const [word = '', ...quals] = text.split('~').map((part) => part.trim());
+  return { word, quals };
 }
 
 /**
- * The word and qualifier that represent one (already validated) pattern token:
+ * The word and qualifiers that represent one (already validated) pattern token:
  * a group "(F~step|M)~x" by its first alternative, with that alternative's own
- * qualifier or else the group's.
+ * qualifiers or else the group's.
  */
-function tokenParts(token: string): { word: string; qual?: string } {
+function tokenParts(token: string): { word: string; quals: string[] } {
   const text = token.trim();
-  if (!text.startsWith('(')) return splitQualifier(text);
+  if (!text.startsWith('(')) return splitQualifiers(text);
   const close = text.lastIndexOf(')');
-  const first = splitQualifier(text.slice(1, close).split('|')[0] ?? '');
-  const groupQual = splitQualifier(`x${text.slice(close + 1)}`).qual;
-  const qual = first.qual ?? groupQual;
-  return qual === undefined ? { word: first.word } : { word: first.word, qual };
+  const first = splitQualifiers(text.slice(1, close).split('|')[0] ?? '');
+  const groupQuals = splitQualifiers(`x${text.slice(close + 1)}`).quals;
+  return { word: first.word, quals: first.quals.length > 0 ? first.quals : groupQuals };
 }
 
-/** The step a qualifier asks for: its link kind, half flag or union status. */
-function qualified(step: KinStep, qual: string | undefined): KinStep {
-  if (qual === undefined) return step;
-  if (qual === 'half' || qual === 'full') return { ...step, half: qual === 'half' };
-  const status = STATUS_OF[qual];
-  if (status !== undefined) return { ...step, unionStatus: status };
-  // "~nonbirth" is any kind except birth and unknown: the first such kind stands for it.
-  if (qual === 'nonbirth') return { ...step, link: 'adoptive' };
-  if (LINK_KINDS.has(qual)) return { ...step, link: qual as ParentLinkKind };
-  return step;
+/**
+ * The step its qualifiers ask for: link kind, half flag, union status or union kind.
+ * A broken engagement ("~engaged~former") is recorded as ended, the status an engagement
+ * that was broken off has; "~former" alone stays a divorce.
+ */
+function qualified(step: KinStep, quals: readonly string[]): KinStep {
+  let out = step;
+  for (const qual of quals) {
+    if (qual === 'half' || qual === 'full') out = { ...out, half: qual === 'half' };
+    else if (STATUS_OF[qual] !== undefined) out = { ...out, unionStatus: qual === 'former' && quals.includes('engaged') ? 'ended' : (STATUS_OF[qual] as UnionStatus) };
+    else if (KIND_OF[qual] !== undefined) out = { ...out, unionKind: KIND_OF[qual] as UnionKind };
+    // "~nonbirth" is any kind except birth and unknown: the first such kind stands for it.
+    else if (qual === 'nonbirth') out = { ...out, link: 'adoptive' };
+    else if (LINK_KINDS.has(qual)) out = { ...out, link: qual as ParentLinkKind };
+  }
+  return out;
 }
 
 function exampleStep(token: string, index: number): KinStep {
   // A group is represented by its first alternative (tokenParts); "*" (any one step) by a neutral parent.
-  const { word: written, qual } = tokenParts(token);
+  const { word: written, quals } = tokenParts(token);
   let word = written === '*' ? 'P' : written;
   let age: AgeMark | undefined;
   const aged = /^([eyu])(B|Z|Sb|Sib)$/.exec(word);
@@ -139,9 +149,9 @@ function exampleStep(token: string, index: number): KinStep {
   const code = NEUTRAL[word] ?? word;
   if (!isStepCode(code)) throw new Error(`@ft/pack-india: cannot build an example for step "${token}"`);
   const personId = `p${index + 1}`;
-  if (SIBLINGS.has(code)) return qualified({ code, age: age ?? 'u', link: 'birth', personId }, qual);
-  if (PARENTS.has(code) || CHILDREN.has(code)) return qualified({ code, link: 'birth', personId }, qual);
-  return qualified({ code, link: 'union', personId }, qual);
+  if (SIBLINGS.has(code)) return qualified({ code, age: age ?? 'u', link: 'birth', personId }, quals);
+  if (PARENTS.has(code) || CHILDREN.has(code)) return qualified({ code, link: 'birth', personId }, quals);
+  return qualified({ code, link: 'union', personId }, quals);
 }
 
 const sexOf = (code: StepCode | undefined): Sex =>
@@ -151,10 +161,12 @@ const sexOf = (code: StepCode | undefined): Sex =>
  * The most generic concrete path a rule's pattern matches: aliases become the
  * sex-neutral code, unmarked siblings have unknown age, and the viewer's sex
  * is the rule's condition or "unknown". Unqualified steps are birth links,
- * full siblings and spouses without a recorded union status; a qualified step
- * gets what its qualifier asks for ("F~step" a step link, "Sib~half" a half
- * flag, "H~former" a divorce). Earlier, more specific rules therefore do not
- * catch it unless they really shadow the rule. Throws on an invalid pattern.
+ * full siblings and spouses without a recorded union status or kind; a
+ * qualified step gets what its qualifiers ask for ("F~step" a step link,
+ * "Sib~half" a half flag, "H~former" a divorce, "H~engaged" an engagement,
+ * "H~engaged~former" an engagement that ended). Earlier, more specific rules
+ * therefore do not catch it unless they really shadow the rule. Throws on an
+ * invalid pattern.
  */
 export function examplePath(rule: KinshipRule): KinPath {
   const err = checkPattern(rule.pattern);
@@ -180,11 +192,14 @@ function termIn(rule: KinshipRule, variant: string): string | undefined {
 }
 
 export interface ReviewCell {
-  /** Term the engine gives this variant for the row's path, or null when it falls back to a description. */
+  /** Term the engine gives this variant for the row's path, or null when it shows the description. */
   term: string | null;
-  /** Index of the rule that produced the term (it may be a later, more general rule). */
+  /**
+   * Index of the rule that produced the term (it may be a later, more general rule), or of the
+   * describe rule that chose the description; null when no rule applies.
+   */
   ruleIndex: number | null;
-  /** Confidence of the producing rule for this variant; null when there is no term. */
+  /** Confidence of that rule for this variant; null when no rule applies. */
   confidence: Confidence | null;
   /** The composed description of the path in this variant. */
   description: string;
@@ -215,24 +230,41 @@ const QUALIFIER_GLOSS: Readonly<Record<string, string>> = {
   nonbirth: 'adoptive, step, foster or dattak link',
   half: 'half',
   full: 'full',
-  current: 'current marriage',
-  former: 'former marriage',
-  widowed: 'marriage ended by death',
 };
 
+/** The union a spouse step's qualifiers describe: "current marriage", "engagement", "broken engagement". */
+function unionGloss(quals: readonly string[]): string | undefined {
+  const kind = quals.find((q) => KIND_OF[q] !== undefined);
+  const status = quals.find((q) => STATUS_OF[q] !== undefined);
+  if (kind === undefined && status === undefined) return undefined;
+  const noun = kind === 'engaged' ? 'engagement' : kind === 'married' ? 'marriage or partnership' : 'marriage';
+  if (status === 'current') return `current ${noun}`;
+  if (status === 'former') return kind === 'engaged' ? 'broken engagement' : `former ${noun}`;
+  if (status === 'widowed') return `${noun} ended by death`;
+  return noun;
+}
+
 /**
- * English gloss of a rule's example path, with its qualifiers in brackets:
- * "father [step link]", "husband's son [husband: former marriage]".
+ * English gloss of a rule's example path, with its qualifiers and wildcards in brackets:
+ * "father [step link]", "husband's son [husband: former marriage]",
+ * "fiancé(e)'s parent [fiancé(e): engagement; parent: any one step]".
  */
 function meaningOf(rule: KinshipRule, path: KinPath, fallback: CulturePack['kinship']['fallback'], english: string): string {
   const words = stepWords(path, fallback, english);
   const notes: string[] = [];
+  // "*" is shown as a parent (examplePath); one note after the qualifiers says what it stands for.
+  let wildcard: string | undefined;
   rule.pattern.split('.').forEach((token, i) => {
-    const { qual } = tokenParts(token);
-    if (qual === undefined) return;
-    const gloss = QUALIFIER_GLOSS[qual] ?? qual;
+    const { word, quals } = tokenParts(token);
+    if (word === '*') {
+      wildcard = words.length === 1 ? 'any one step' : `${words[i] ?? ''}: any one step`;
+      return;
+    }
+    if (quals.length === 0) return;
+    const gloss = unionGloss(quals) ?? quals.map((q) => QUALIFIER_GLOSS[q] ?? q).join(', ');
     notes.push(words.length === 1 ? gloss : `${words[i] ?? ''}: ${gloss}`);
   });
+  if (wildcard !== undefined) notes.push(wildcard);
   const description = describePath(path, fallback, english);
   return notes.length === 0 ? description : `${description} [${notes.join('; ')}]`;
 }
@@ -252,12 +284,14 @@ export function reviewRows(pack: CulturePack): ReviewRow[] {
     const path = examplePath(rule);
     const cells: Record<string, ReviewCell> = {};
     for (const v of pack.variants) {
-      let hit: { term: string; ruleIndex: number } | undefined;
+      // As the engine decides: the first matching rule with a term, or a describe rule, which ends the search.
+      let hit: { term: string | null; ruleIndex: number } | undefined;
       for (let j = 0; j < rules.length && hit === undefined; j++) {
         const candidate = rules[j] as KinshipRule;
         if (!ruleMatches(candidate, path)) continue;
         const term = termIn(candidate, v.id);
         if (term !== undefined) hit = { term, ruleIndex: j };
+        else if (candidate.describe === true) hit = { term: null, ruleIndex: j };
       }
       cells[v.id] = {
         term: hit?.term ?? null,
@@ -293,9 +327,9 @@ export function reviewTableMarkdown(pack: CulturePack): string {
     const path = `\`${row.pattern}\`${row.condition ? ` (${row.condition})` : ''}`;
     const terms = variants.map((v) => {
       const c = row.cells[v.id] as ReviewCell;
-      if (c.term === null) return `— *${c.description}*`;
-      if (c.ruleIndex !== null && c.ruleIndex !== row.index) return `${c.term} (via #${c.ruleIndex + 1} \`${rules[c.ruleIndex]?.pattern ?? ''}\`)`;
-      return c.term;
+      const via = c.ruleIndex !== null && c.ruleIndex !== row.index ? ` (via #${c.ruleIndex + 1} \`${rules[c.ruleIndex]?.pattern ?? ''}\`)` : '';
+      if (c.term === null) return `— *${c.description}*${via}`;
+      return `${c.term}${via}`;
     });
     // A rule's own review status, when a reviewer has moved it on from "draft".
     const status = rules[row.index]?.review?.status;

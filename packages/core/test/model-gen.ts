@@ -354,6 +354,25 @@ export const GENS: Record<string, (g: G) => OpBody | null> = {
     if (!u || !p) return null;
     return { type: 'claim.request', claim: { id: `c${g.step}`, personId: p, userId: u, status: 'pending', requestedAt: g.now } };
   },
+  /**
+   * A member without a node claims an unclaimed person and is approved in one batch, so that
+   * approved claims are common and later end (claimDecide revokes, memberRemove releases),
+   * leaving formerly claimed people whose 'self' no longer falls back to admins.
+   */
+  claimCycle: (g) => {
+    const claimed = new Set(Object.values(g.s.claims).filter((c) => c.status === 'approved').map((c) => c.userId));
+    const u = choose(g, memberIds(g).filter((x) => g.s.members[x]?.personId === undefined && !claimed.has(x)));
+    const p = choose(g, recs(g, 'persons').filter((x) => x.claimedBy === undefined && !x.placeholder).map((x) => x.id));
+    if (!u || !p) return null;
+    const id = `c${g.step}`;
+    return {
+      type: 'batch',
+      ops: [
+        { type: 'claim.request', claim: { id, personId: p, userId: u, status: 'pending', requestedAt: g.now } },
+        { type: 'claim.decide', id, status: 'approved' },
+      ],
+    };
+  },
   claimDecide: (g) => {
     const c = choose(g, Object.values(g.s.claims).filter((x) => x.status === 'pending' || x.status === 'approved'));
     if (!c) return null;
@@ -452,6 +471,7 @@ export const TABLE: string[] = [
   'memberRemove',
   ...Array<string>(2).fill('claimRequest'),
   ...Array<string>(2).fill('claimDecide'),
+  'claimCycle',
   'suggestionCreate',
   'suggestionDecide',
   'settings',

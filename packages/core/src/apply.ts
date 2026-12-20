@@ -22,7 +22,7 @@ import type {
   TreeState,
   UserId,
 } from './model';
-import { OpError, RECORD_LIMITS } from './model';
+import { AUTHORSHIP_FIELDS, CLAIM_UNAVAILABLE, OpError, RECORD_LIMITS } from './model';
 import {
   COLLECTION_ENTITY,
   ENTITY_COLLECTION,
@@ -294,9 +294,12 @@ function patchEntity(d: Draft, b: BodyOf<'entity.patch'>): OpBody[] {
   if (!isObj(patch)) throw invalid('entity.patch needs a patch object');
   if (!isStrArray(unset)) throw invalid('entity.patch unset must be an array of keys');
   const old = existingActive(d, coll, kind, b.id);
-  const locked = kind === 'person' ? ['id', 'deletedAt', 'claimedBy'] : ['id', 'deletedAt'];
+  const authorship = AUTHORSHIP_FIELDS[kind] ?? [];
+  const locked = [...(kind === 'person' ? ['id', 'deletedAt', 'claimedBy'] : ['id', 'deletedAt']), ...authorship];
   for (const k of [...Object.keys(patch), ...unset]) {
-    if (locked.includes(k)) throw invalid(`"${k}" cannot be patched${k === 'deletedAt' ? ' (use delete/restore)' : k === 'claimedBy' ? ' (use claims)' : ''}`);
+    if (!locked.includes(k)) continue;
+    const why = k === 'deletedAt' ? ' (use delete/restore)' : k === 'claimedBy' ? ' (use claims)' : authorship.includes(k) ? ' (authorship is fixed when the record is created)' : '';
+    throw invalid(`"${k}" cannot be patched${why}`);
   }
   const { next, invPatch, invUnset } = mergePatch(old, patch, unset);
   d.setRaw(coll, b.id, next);
@@ -826,14 +829,36 @@ function patchMember(d: Draft, b: BodyOf<'member.patch'>): OpBody[] {
   return [restoreMembers([prev])];
 }
 
+/**
+ * Removes a member and releases their approved claims (revoked by the actor, now), clearing
+ * Person.claimedBy and Member.personId so the node can be claimed again. The node is then
+ * formerly claimed (its 'self' audience no longer falls back to admins, see model.ts Audience).
+ */
 function removeMember(d: Draft, b: BodyOf<'member.remove'>, ctx: ApplyContext): OpBody[] {
   if (!isId(b.userId)) throw invalid('member.remove needs a userId');
   const prev = d.get('members', b.userId);
   if (!prev) throw fail('not-found', `member ${b.userId} does not exist`);
   if (prev.removedAt !== undefined) throw fail('deleted', `member ${b.userId} was already removed`);
   if (prev.role === 'owner') throw fail('forbidden', 'the owner cannot be removed');
-  d.set('members', b.userId, { ...prev, removedAt: ctx.now });
-  return [restoreMembers([prev])];
+  const claims: Claim[] = [];
+  const persons: Person[] = [];
+  let next: Member = { ...prev, removedAt: ctx.now };
+  for (const c of d.records('claimU', 'claims', b.userId).sort((x, y) => cmpStr(x.id, y.id))) {
+    if (c.status !== 'approved') continue;
+    claims.push(c);
+    d.set('claims', c.id, { ...c, status: 'revoked', decidedBy: ctx.actor, decidedAt: ctx.now });
+    const p = d.get('persons', c.personId);
+    if (p && p.claimedBy === b.userId) {
+      persons.push(p);
+      d.set('persons', p.id, omitKeys(p, ['claimedBy']));
+    }
+    if (next.personId === c.personId) next = omitKeys(next, ['personId']);
+  }
+  d.set('members', b.userId, next);
+  const inv: { type: 'governance.restore'; members: Member[]; claims?: Claim[]; persons?: Person[] } = { type: 'governance.restore', members: [prev] };
+  if (claims.length) inv.claims = claims;
+  if (persons.length) inv.persons = persons;
+  return [inv];
 }
 
 function userHasApprovedClaim(d: Draft, userId: UserId, exceptClaim?: Id): boolean {
@@ -853,9 +878,14 @@ function requestClaim(d: Draft, b: BodyOf<'claim.request'>): OpBody[] {
     throw invalid('a new claim must be pending and undecided');
   }
   if (d.get('claims', claim.id)) throw fail('already-exists', `claim ${claim.id} already exists`);
-  const p = existingActive(d, 'persons', 'person', claim.personId) as unknown as Person;
+  // The requester may not be able to see whether the person exists, is deleted or is claimed:
+  // one message for all three (CLAIM_UNAVAILABLE). Placeholders are visible to every member.
+  const raw = d.getRaw('persons', claim.personId);
+  if (!raw) throw fail('not-found', CLAIM_UNAVAILABLE);
+  if (raw.deletedAt !== undefined) throw fail('deleted', CLAIM_UNAVAILABLE);
+  const p = raw as unknown as Person;
   if (p.placeholder) throw invalid(`person ${p.id} is a placeholder and cannot be claimed`);
-  if (p.claimedBy !== undefined) throw fail('conflict', `person ${p.id} is already claimed`);
+  if (p.claimedBy !== undefined) throw fail('conflict', CLAIM_UNAVAILABLE);
   if (userHasApprovedClaim(d, claim.userId)) throw fail('conflict', `user ${claim.userId} has already claimed a person in this tree`);
   if (d.records('claimP', 'claims', claim.personId).some((x) => x.userId === claim.userId && x.status === 'pending')) {
     throw fail('conflict', `user ${claim.userId} already has a pending claim on ${claim.personId}`);

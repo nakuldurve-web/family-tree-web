@@ -1,4 +1,4 @@
-import type { Id, ParentLinkKind, Sex, UnionStatus } from '@ft/core';
+import type { Id, ParentLinkKind, Sex, UnionKind, UnionStatus } from '@ft/core';
 
 /**
  * Step codes from the viewer ("ego") outward.
@@ -25,6 +25,12 @@ export interface KinStep {
   link?: ParentLinkKind | 'union';
   /** Only for spouse steps: the status of the Union crossed, when the union is recorded. */
   unionStatus?: UnionStatus;
+  /**
+   * Only for spouse steps: the kind of the Union crossed (marriage, partnership, engagement or
+   * unknown), when the union is recorded. An engagement is not a marriage: rules see it with
+   * "~engaged", and descriptions use the pack's engagement words (KinshipFallback.words).
+   */
+  unionKind?: UnionKind;
   /** The person reached. */
   personId: Id;
 }
@@ -73,18 +79,35 @@ export interface KinshipReview {
  *     spouse steps (H W Sp, Spo): the status of the union (KinStep.unionStatus)
  *       ~current   ~former (divorced, annulled or ended)   ~widowed
  *       (separated, unknown and unrecorded unions match only unqualified spouse tokens)
+ *     and the kind of the union (KinStep.unionKind)
+ *       ~engaged (an engagement)   ~married (a marriage or a partnership)
+ *       (a union of unknown kind, or one not recorded, matches only unqualified spouse tokens)
+ *     A spouse step may combine one kind with one status, in either order: "H~engaged~former"
+ *     is a broken engagement, "W~married~current" a current marriage or partnership.
  *   A qualifier after a group applies to every alternative; an alternative may instead carry
  *   its own ("(F~step|M~adoptive)"), but not both. A qualifier on a code it does not apply to
- *   ("B~former"), an unknown qualifier, or a second qualifier is an error (checkPattern, checkRules).
+ *   ("B~former"), an unknown qualifier, or a second qualifier (other than a spouse step's kind
+ *   with its status) is an error (checkPattern, checkRules).
+ *   Unqualified spouse tokens match every union, engagements included (as before union kinds
+ *   were visible), and "~former" matches a broken engagement too: a pack that names fiancés
+ *   puts its "~engaged" rules before its other spouse rules.
  * Examples: "F.eB" (father's elder brother), "(F|M).Z" (any parent's sister),
  *           "M.Sib.Ch" (mother's sibling's child), "Spo.F" (spouse's father),
  *           "F~step" (stepfather), "Par~nonbirth" (an adoptive, step, foster or dattak parent),
  *           "F.eB~half" (father's elder half-brother), "eB~step" (elder stepbrother through a
- *           step link), "H~former" (ex-husband).
+ *           step link), "H~former" (ex-husband), "H~engaged" (fiancé),
+ *           "Spo~engaged~former" (a broken engagement), "Spo~engaged.M" (fiancé(e)'s mother).
  *
  * Rules are first-match-wins, so a qualified rule must come before the unqualified rule for
  * the same path ("F~step" before "F"). Path keys (pathKey) never carry qualifiers, so a
- * family or user override for "F" applies to a father whatever the link kind.
+ * family or user override for "F" applies to a father whatever the link kind, and one for
+ * "H.M" to a fiancé's mother as well as a husband's.
+ *
+ * `describe: true` makes a rule final for the paths it matches: a variant it has no term for
+ * gets the composed description instead of a later rule's term, and its terms may be empty.
+ * It stops general rules from naming paths they do not fit: "Spo~engaged.*" with no terms
+ * before "Spo.M" describes a fiancé's mother ("fiancé's mother") rather than calling her
+ * mother-in-law.
  */
 export interface KinshipRule {
   pattern: string;
@@ -92,8 +115,18 @@ export interface KinshipRule {
     viewerSex?: Sex;
     targetSex?: Sex;
   };
-  /** Term per pack variant id, e.g. { mr: "kaka", hi: "chacha", "en-IN": "uncle" }. */
+  /**
+   * Term per pack variant id, e.g. { mr: "kaka", hi: "chacha", "en-IN": "uncle" }. May be empty
+   * only when `describe` is true.
+   */
   terms: Record<string, string>;
+  /**
+   * When true, the rule is final for the paths it matches: a variant without a term here gets
+   * the composed description (KinshipResult source "fallback") and later rules are not tried.
+   * Absent or false: a matching rule without a term for the variant is skipped, as before.
+   * Overrides still come first.
+   */
+  describe?: boolean;
   /** Optional note shown to the user (e.g. regional variation). */
   note?: string;
   /** Optional review metadata. Never affects matching; copied onto the KinshipResult this rule answers. */
@@ -138,10 +171,28 @@ export interface GenderedTemplates {
  */
 export type KinshipPossessive = string | (GenderedTemplates & { oblique?: string | GenderedTemplates });
 
+/**
+ * Fallback word keys for a spouse step whose union is an engagement, written like the pattern
+ * token for that step: "H~engaged" (fiancé), "W~engaged" (fiancée), "Sp~engaged"; and for a
+ * broken engagement (status divorced, annulled or ended, as "~former"), "H~engaged~former" etc.
+ */
+export type EngagedWordKey = 'H~engaged' | 'W~engaged' | 'Sp~engaged' | 'H~engaged~former' | 'W~engaged~former' | 'Sp~engaged~former';
+
+/** Keys of a fallback word table: step codes, age-qualified sibling words and engagement words. */
+export type FallbackWordKey = StepCode | 'eB' | 'yB' | 'eZ' | 'yZ' | 'eSb' | 'ySb' | EngagedWordKey;
+
 /** How to describe a path that no rule covers, per variant (e.g. "father's elder brother's son"). */
 export interface KinshipFallback {
-  /** Word for each step code per variant; sibling words may be qualified by age. Each is a string or { word, oblique }. */
-  words: Record<string, Partial<Record<StepCode | 'eB' | 'yB' | 'eZ' | 'yZ' | 'eSb' | 'ySb', KinshipWord>>>;
+  /**
+   * Word for each step code per variant. Each is a string or { word, oblique, gender }.
+   * More specific keys win within each table (the variant's table, then shorter language tags,
+   * then English), and a table without them falls back to the next key in the same table:
+   *   a sibling of known age: "eB" (elder brother), then "B";
+   *   a spouse step whose union is an engagement: "H~engaged" (fiancé), then "H";
+   *   a broken engagement: "H~engaged~former" (ex-fiancé), then "H~engaged", then "H".
+   * So a pack without engagement words keeps describing an engagement with its spouse word.
+   */
+  words: Record<string, Partial<Record<FallbackWordKey, KinshipWord>>>;
   /**
    * Possessive template per variant with {owner} and {thing} placeholders,
    * e.g. en: "{owner}'s {thing}", hi: "{owner} ke {thing}", or gendered

@@ -52,6 +52,17 @@
   "defaultVariant": "mr",
   "kinship": {
     "rules": [
+      { "pattern": "Spo~engaged~former", "describe": true, "terms": {}, "note": "A broken engagement (recorded as ended or annulled) is not a former marriage: the app shows the description, माजी होणारा नवरा / पूर्व मंगेतर / ex-fiancé, never माजी पती or ex-husband.", "review": { "status": "draft", "confidence": { "mr": "low", "hi": "medium", "en-IN": "high" } } },
+      { "pattern": "H~engaged", "terms": { "mr": "होणारा नवरा", "hi": "मंगेतर", "en-IN": "fiancé" }, "note": "The man the viewer is engaged to (साखरपुडा, सगाई), not yet a husband. Marathi: the everyday होणारा नवरा; the formal वाग्दत्त वर is the written word, and होणारा पती would match the pack's पती.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "high", "en-IN": "high" } } },
+      { "pattern": "W~engaged", "terms": { "mr": "होणारी बायको", "hi": "मंगेतर", "en-IN": "fiancée" }, "note": "The woman the viewer is engaged to, not yet a wife. Marathi: the everyday होणारी बायको; the formal वाग्दत्त वधू is the written word, and होणारी पत्नी would match the pack's पत्नी.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "high", "en-IN": "high" } } },
+      { "pattern": "Sp~engaged", "terms": { "mr": "होणारा जोडीदार", "hi": "मंगेतर", "en-IN": "fiancé(e)" }, "note": "A fiancé or fiancée whose sex is not recorded. Hindi मंगेतर serves for both; Marathi and English have no neutral word.", "review": { "status": "draft", "confidence": { "mr": "low", "hi": "high", "en-IN": "medium" } } },
+      { "pattern": "Spo~engaged.*", "describe": true, "terms": {}, "note": "No in-law or step terms through an engagement: a fiancé(e)'s parents, siblings and children are described (होणाऱ्या नवऱ्याची आई, मंगेतर की माँ, fiancé's mother), not called सासू, दीर or mother-in-law. Many families start using in-law words at the engagement.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "medium", "en-IN": "high" } } },
+      { "pattern": "*.Spo~engaged", "describe": true, "terms": {}, "note": "A relative's fiancé(e) is described (भावाची होणारी बायको, बेटी का मंगेतर, son's fiancée), not called वहिनी, जावई, son-in-law or stepmother. Families often say होणारी वहिनी or भाभी after the engagement.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "medium", "en-IN": "high" } } },
+      { "pattern": "Spo~engaged.*.*", "describe": true, "terms": {}, "note": "As for a fiancé(e)'s parents and siblings: their spouses and children are described (होणाऱ्या नवऱ्याच्या भावाची पत्नी), not called जाऊ or co-sister.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "medium", "en-IN": "high" } } },
+      { "pattern": "*.Spo~engaged.*", "describe": true, "terms": {}, "note": "A relative's fiancé(e)'s parents and children are described (मुलीच्या होणाऱ्या नवऱ्याचे वडील), not called व्याही, समधी or stepbrother.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "medium", "en-IN": "high" } } },
+      { "pattern": "*.*.Spo~engaged", "describe": true, "terms": {}, "note": "An uncle's, aunt's or cousin's fiancé(e) is described (वडिलांच्या भावाची होणारी बायको, father's brother's fiancée), not called काकू or मामी.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "medium", "en-IN": "high" } } },
+      { "pattern": "*.*.*.Spo~engaged", "describe": true, "terms": {}, "note": "A grand-uncle's or cousin's fiancé(e) is described, not called आजी or वहिनी (the pack's longest rules have four steps).", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "medium", "en-IN": "high" } } },
+
       { "pattern": "F~step", "terms": { "mr": "सावत्र वडील", "hi": "सौतेले पिता", "en-IN": "stepfather" }, "note": "A father by a step link. A mother's husband who is not linked as a parent is reached as M.H and has the same words.", "review": { "status": "draft", "confidence": { "mr": "high", "hi": "high", "en-IN": "high" } } },
       { "pattern": "M~step", "terms": { "mr": "सावत्र आई", "hi": "सौतेली माँ", "en-IN": "stepmother" }, "note": "A mother by a step link. A father's wife who is not linked as a parent is reached as F.W and has the same words.", "review": { "status": "draft", "confidence": { "mr": "high", "hi": "high", "en-IN": "high" } } },
       { "pattern": "P~step", "terms": { "mr": "सावत्र पालक", "hi": "सौतेले माता/पिता", "en-IN": "step-parent" }, "note": "A step-parent whose sex is not recorded; Hindi has no single neutral word.", "review": { "status": "draft", "confidence": { "mr": "medium", "hi": "low", "en-IN": "high" } } },
@@ -249,7 +260,11 @@
           "H": "पती", "W": "पत्नी", "Sp": { "word": "जोडीदार", "oblique": "जोडीदारा", "gender": "m" },
           "eB": { "word": "मोठा भाऊ", "oblique": "मोठ्या भावा" }, "yB": { "word": "धाकटा भाऊ", "oblique": "धाकट्या भावा" },
           "eZ": { "word": "मोठी बहीण", "oblique": "मोठ्या बहिणी" }, "yZ": { "word": "धाकटी बहीण", "oblique": "धाकट्या बहिणी" },
-          "eSb": { "word": "मोठे भावंड", "oblique": "मोठ्या भावंडा" }, "ySb": { "word": "धाकटे भावंड", "oblique": "धाकट्या भावंडा" }
+          "eSb": { "word": "मोठे भावंड", "oblique": "मोठ्या भावंडा" }, "ySb": { "word": "धाकटे भावंड", "oblique": "धाकट्या भावंडा" },
+          "H~engaged": { "word": "होणारा नवरा", "oblique": "होणाऱ्या नवऱ्या" }, "W~engaged": { "word": "होणारी बायको", "oblique": "होणाऱ्या बायको" },
+          "Sp~engaged": { "word": "होणारा जोडीदार", "oblique": "होणाऱ्या जोडीदारा", "gender": "m" },
+          "H~engaged~former": { "word": "माजी होणारा नवरा", "oblique": "माजी होणाऱ्या नवऱ्या" }, "W~engaged~former": { "word": "माजी होणारी बायको", "oblique": "माजी होणाऱ्या बायको" },
+          "Sp~engaged~former": { "word": "माजी होणारा जोडीदार", "oblique": "माजी होणाऱ्या जोडीदारा", "gender": "m" }
         },
         "hi": {
           "F": "पिता", "M": "माँ", "P": "माता/पिता",
@@ -257,7 +272,9 @@
           "B": "भाई", "Z": "बहन", "Sb": "भाई/बहन",
           "H": "पति", "W": "पत्नी", "Sp": { "word": "जीवनसाथी", "gender": "m" },
           "eB": { "word": "बड़ा भाई", "oblique": "बड़े भाई" }, "yB": { "word": "छोटा भाई", "oblique": "छोटे भाई" }, "eZ": "बड़ी बहन", "yZ": "छोटी बहन",
-          "eSb": "बड़े भाई/बहन", "ySb": "छोटे भाई/बहन"
+          "eSb": "बड़े भाई/बहन", "ySb": "छोटे भाई/बहन",
+          "H~engaged": "मंगेतर", "W~engaged": "मंगेतर", "Sp~engaged": { "word": "मंगेतर", "gender": "m" },
+          "H~engaged~former": "पूर्व मंगेतर", "W~engaged~former": "पूर्व मंगेतर", "Sp~engaged~former": { "word": "पूर्व मंगेतर", "gender": "m" }
         },
         "en-IN": {
           "F": "father", "M": "mother", "P": "parent",
@@ -265,7 +282,9 @@
           "B": "brother", "Z": "sister", "Sb": "sibling",
           "H": "husband", "W": "wife", "Sp": "spouse",
           "eB": "elder brother", "yB": "younger brother", "eZ": "elder sister", "yZ": "younger sister",
-          "eSb": "elder sibling", "ySb": "younger sibling"
+          "eSb": "elder sibling", "ySb": "younger sibling",
+          "H~engaged": "fiancé", "W~engaged": "fiancée", "Sp~engaged": "fiancé(e)",
+          "H~engaged~former": "ex-fiancé", "W~engaged~former": "ex-fiancée", "Sp~engaged~former": "ex-fiancé(e)"
         }
       },
       "possessive": {

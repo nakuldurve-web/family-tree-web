@@ -65,6 +65,7 @@ export interface Person {
   managedBy?: Id[];
   /** Per-field-group visibility overrides; falls back to tree defaults. */
   privacy?: Partial<Record<FieldGroup, Audience>>;
+  /** Authorship: the user who created the node (see `AUTHORSHIP_FIELDS`). */
   createdBy: UserId;
   createdAt: Millis;
   deletedAt?: Millis;
@@ -240,6 +241,7 @@ export interface Attribute {
    * field value, and are rejected.
    */
   group?: AttributeGroup;
+  /** Who consented to storing a special-category value; only ever recorded in the writer's own name (see `AUTHORSHIP_FIELDS`). */
   consent?: { grantedBy: UserId; at: Millis };
   deletedAt?: Millis;
 }
@@ -266,6 +268,7 @@ export interface MediaItem {
   caption?: string;
   /** Overrides the people's 'media' audience when set. */
   audience?: Audience;
+  /** Authorship (see `AUTHORSHIP_FIELDS`); the uploader always sees the item. */
   uploadedBy: UserId;
   createdAt: Millis;
   deletedAt?: Millis;
@@ -275,6 +278,7 @@ export interface Note {
   id: Id;
   personId?: Id;
   body: string;
+  /** Authorship (see `AUTHORSHIP_FIELDS`); the author always sees the note. */
   authorUserId: UserId;
   audience?: Audience;
   createdAt: Millis;
@@ -295,7 +299,22 @@ export interface Member {
   removedAt?: Millis;
 }
 
+/**
+ * 'revoked' marks an approved claim that ended: revoked by an admin, ended by `member.remove`
+ * (which releases the member's approved claims) or by the account's deletion. A person with a
+ * revoked claim and no current claimant is *formerly claimed*: their 'self' audience no longer
+ * falls back to the admins (see `Audience`). Pending and rejected claims never count.
+ */
 export type ClaimStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
+
+/**
+ * The generic message of a claim.request refused because the person does not exist, is
+ * deleted or is already claimed (the error code still differs). Requesters may not be able to
+ * see which applies (claimants are shown to admins only; tombstones to editors only), so the
+ * message never tells them apart. Hosts that refuse claims for reasons of their own (a minor's
+ * node, say) should use it too.
+ */
+export const CLAIM_UNAVAILABLE = 'this person cannot be claimed; ask a tree admin for an invite to your own node';
 
 export interface Claim {
   id: Id;
@@ -313,6 +332,10 @@ export type SuggestionStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn'
 /** Ops proposed by a contributor, applied atomically when approved. */
 export interface Suggestion {
   id: Id;
+  /**
+   * Authorship: always the user who created the suggestion (`authorize`). Its ops are authored
+   * by this user, so their own authorship fields must name them, also when approved by another.
+   */
   authorUserId: UserId;
   /** Never empty in a full tree; a projected copy may hold none when all were redacted (see `hiddenOps`). */
   ops: OpBody[];
@@ -378,10 +401,21 @@ export const ATTRIBUTE_GROUPS: readonly AttributeGroup[] = ['names', 'dates', 'p
 /**
  * Who may see something. Widest to narrowest: members ⊃ editors ⊃ admins.
  * 'self' = the member who claimed the node plus the claimants of its guardians (managedBy).
- *          If nobody has claimed the node or its guardians, 'self' falls back to admins (stewards),
- *          so data about unclaimed relatives is never orphaned.
+ *          If nobody has claimed the node or its guardians:
+ *          - a node that was never claimed falls back to admins (stewards), so data about
+ *            unclaimed relatives is never orphaned;
+ *          - a *formerly claimed* node (its approved claim ended: revoked, the member removed or
+ *            the account deleted; see `ClaimStatus`) admits nobody, admins included, so what the
+ *            claimant kept to themselves stays private until a new claim on the node is approved
+ *            (the new claimant is then 'self'). While the node has guardians with claimants,
+ *            those claimants are its 'self', as for any node. The same holds for a ward whose
+ *            guardian is formerly claimed (the guardian's claimant was the ward's 'self' too), so
+ *            removing a member never hands their children's 'self' data to the admins.
+ *          An audience judged for several people (a media item's people) falls back to admins
+ *          only when none of them has a claimant (or claimed guardian) and none is formerly claimed.
  * `{ only }` = the claimants of the listed person nodes, plus everyone 'self' covers.
- * Owners and admins always see structure (that a person and their links exist) but not 'self' fields of claimed people.
+ * Owners and admins always see structure (that a person and their links exist) but not 'self' fields of claimed
+ * (or formerly claimed) people.
  */
 export type Audience = 'members' | 'editors' | 'admins' | 'self' | { only: Id[] };
 
@@ -467,7 +501,10 @@ export type OpBody =
         type: 'entity.patch';
         entity: K;
         id: Id;
-        /** Shallow merge. Cannot change `id`, `deletedAt` (use delete/restore) or `Person.claimedBy` (use claims). */
+        /**
+         * Shallow merge. Cannot change `id`, `deletedAt` (use delete/restore), `Person.claimedBy`
+         * (use claims) or authorship (`AUTHORSHIP_FIELDS`, fixed when the record is created).
+         */
         patch: Partial<Omit<EntityMap[K], 'id'>>;
         /** Optional keys to remove. */
         unset?: Array<Exclude<keyof EntityMap[K], 'id'> & string>;
@@ -527,6 +564,12 @@ export type OpBody =
       /** Optional keys to remove. */
       unset?: Array<'personId' | 'displayName' | 'removedAt'>;
     }
+  /**
+   * Removes a member and releases their approved claims in the same step: each becomes
+   * 'revoked' (decided by the actor, now) and `Person.claimedBy` / `Member.personId` are
+   * cleared, so the node can be invited or claimed again while its 'self' data stays private
+   * (formerly claimed, see `Audience`). The inverse restores the member, claims and persons exactly.
+   */
   | { type: 'member.remove'; userId: UserId }
   | { type: 'claim.request'; claim: Claim }
   | { type: 'claim.decide'; id: Id; status: 'approved' | 'rejected' | 'revoked' }
@@ -538,6 +581,20 @@ export type OpBody =
   | { type: 'batch'; ops: OpBody[] };
 
 export type OpType = OpBody['type'];
+
+/**
+ * Authorship fields: who created a record. `authorize` requires a new record (entity.put) to
+ * name its author, which is the actor or, for the ops of a suggestion being approved, the
+ * suggestion's author; applyOp refuses to change them with entity.patch, whoever asks. Ops
+ * applied by the server and stored inverses (verbatim restores) keep the recorded authors.
+ * `Attribute.consent.grantedBy` follows the same rule whenever a consent is written (put or
+ * patch): consent is only ever recorded in the writer's own name; removing it is allowed.
+ */
+export const AUTHORSHIP_FIELDS: Readonly<Partial<Record<EntityKind, readonly string[]>>> = {
+  person: ['createdBy'],
+  media: ['uploadedBy'],
+  note: ['authorUserId'],
+};
 
 /** A change as authored: body plus identity and causality metadata. */
 export type Op = OpBody & {
