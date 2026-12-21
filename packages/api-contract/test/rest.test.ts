@@ -326,6 +326,7 @@ describe('route table', () => {
     expect(table).toEqual(
       [
         'POST /auth/email/start',
+        'GET /auth/methods',
         'POST /auth/email/verify',
         'POST /auth/logout',
         'GET /me',
@@ -377,7 +378,7 @@ describe('route table', () => {
   });
 
   it('public routes are exactly sign-in, invite preview and removal requests', () => {
-    expect(names.filter((n) => ROUTES[n].auth === 'public').sort()).toEqual(['authEmailStart', 'authEmailVerify', 'previewInvite', 'removalRequest']);
+    expect(names.filter((n) => ROUTES[n].auth === 'public').sort()).toEqual(['authEmailStart', 'authEmailVerify', 'authMethods', 'previewInvite', 'removalRequest']);
   });
 
   it('no two routes with the same method can match the same path', () => {
@@ -442,6 +443,7 @@ describe('route table', () => {
 type Example = { request?: Record<string, unknown>; response?: unknown };
 const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   authEmailStart: { request: { email: 'asha@example.com' }, response: { ok: true } },
+  authMethods: { response: { email: false, testCodes: true, google: true } },
   authEmailVerify: { request: { email: 'asha@example.com', code: '123456' }, response: { user } },
   authLogout: { response: { ok: true } },
   authLogoutAll: { response: { ok: true } },

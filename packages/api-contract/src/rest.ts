@@ -134,7 +134,50 @@ const RequiredNameSchema = z.string().trim().min(1, 'name is required').max(MAX_
 
 // ───────────── auth ─────────────
 
-export const EmailStartRequestSchema = z.object({ email: EmailSchema }).strict();
+export const EmailStartRequestSchema = z
+  .object({
+    email: EmailSchema,
+    /**
+     * Only for test sign-in (AuthMethods.testCodes): the testers' shared key. With the right
+     * key and an allowlisted address the code comes back in the response instead of by email.
+     */
+    testKey: z.string().min(1).max(256).optional(),
+  })
+  .strict();
+
+/** A 6-digit sign-in code. */
+export const SignInCodeSchema = z.string().regex(/^[0-9]{6}$/, 'code must be 6 digits');
+
+/**
+ * authEmailStart's answer. `testCode` is present only in test sign-in mode (see AuthMethods),
+ * for an allowlisted address sent with the right testKey: the page shows it instead of
+ * emailing it. Never present when a real email provider is configured.
+ */
+export const EmailStartResponseSchema = z.object({ ok: z.literal(true), testCode: SignInCodeSchema.optional() }).strict();
+export type EmailStartResponse = z.infer<typeof EmailStartResponseSchema>;
+
+/**
+ * authMethods: which sign-in methods this deployment offers, so the sign-in page shows only
+ * those that work.
+ * - email: codes are delivered by email (a provider is configured, or local 'log' mode);
+ * - testCodes: test sign-in: codes are shown on the page for allowlisted addresses that also
+ *   give the testers' key (EmailStartRequest.testKey);
+ * - google: "Sign in with Google" (GOOGLE_START_PATH) is configured.
+ */
+export const AuthMethodsResponseSchema = z.object({ email: z.boolean(), testCodes: z.boolean(), google: z.boolean() }).strict();
+export type AuthMethodsResponse = z.infer<typeof AuthMethodsResponseSchema>;
+
+/**
+ * Google sign-in (OpenID Connect, authorization-code flow with PKCE), not a JSON route: the
+ * browser navigates to GOOGLE_START_PATH (optionally `?next=<app path>`, a same-origin path
+ * starting with "/" but not "//"), is sent to Google, comes back to GOOGLE_CALLBACK_PATH,
+ * and is redirected to `next` (default "/") signed in with the session cookie. On failure it
+ * is redirected to "/?signin-error=<code>" (codes: GOOGLE_SIGNIN_ERRORS).
+ */
+export const GOOGLE_START_PATH = '/auth/google/start';
+export const GOOGLE_CALLBACK_PATH = '/auth/google/callback';
+export const GOOGLE_SIGNIN_ERRORS = ['cancelled', 'state', 'unverified-email', 'failed', 'unavailable'] as const;
+export type GoogleSignInError = (typeof GOOGLE_SIGNIN_ERRORS)[number];
 
 /**
  * A display name a user gives themselves (updateMe, a first sign-in): trimmed, 1–MAX_NAME
@@ -492,7 +535,18 @@ export const ROUTES = {
     params: null,
     query: null,
     request: EmailStartRequestSchema,
-    response: OkResponseSchema,
+    response: EmailStartResponseSchema,
+    responseType: 'json',
+  },
+  /** Which sign-in methods this deployment offers (AuthMethodsResponseSchema). */
+  authMethods: {
+    method: 'GET',
+    path: '/auth/methods',
+    auth: 'public',
+    params: null,
+    query: null,
+    request: null,
+    response: AuthMethodsResponseSchema,
     responseType: 'json',
   },
   authEmailVerify: {
