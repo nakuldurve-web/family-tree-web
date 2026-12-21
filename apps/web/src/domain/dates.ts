@@ -62,11 +62,32 @@ export function formatDate(d: FamilyDate | undefined): string {
   return i.about ? `about ${s}` : s;
 }
 
+/**
+ * Active events by person, built once per events collection (core's applyOp replaces a
+ * collection it changes, so a cached index is never stale), so looking up many people's
+ * dates stays fast in big trees.
+ */
+const eventIndex = new WeakMap<TreeState['events'], Map<Id, LifeEvent[]>>();
+function eventsByPerson(state: TreeState): Map<Id, LifeEvent[]> {
+  let idx = eventIndex.get(state.events);
+  if (!idx) {
+    idx = new Map();
+    for (const e of Object.values(state.events)) {
+      if (e.deletedAt !== undefined || e.personId === undefined) continue;
+      const list = idx.get(e.personId);
+      if (list) list.push(e);
+      else idx.set(e.personId, [e]);
+    }
+    eventIndex.set(state.events, idx);
+  }
+  return idx;
+}
+
 /** The first active event of a type for a person (lowest id wins, so every client agrees). */
 export function eventOf(state: TreeState, personId: Id, type: LifeEvent['type']): LifeEvent | undefined {
   let best: LifeEvent | undefined;
-  for (const e of Object.values(state.events)) {
-    if (e.deletedAt !== undefined || e.personId !== personId || e.type !== type) continue;
+  for (const e of eventsByPerson(state).get(personId) ?? []) {
+    if (e.type !== type) continue;
     if (!best || e.id < best.id) best = e;
   }
   return best;

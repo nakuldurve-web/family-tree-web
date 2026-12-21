@@ -20,6 +20,8 @@ export interface LayoutOptions {
   includeNonBirth?: boolean;
   /** Side of the square 'union' nodes (default 10). */
   unionSize?: number;
+  /** Horizontal gap between the trees of a forest (layoutForest only; default 3 × hGap). */
+  treeGap?: number;
 }
 
 export interface LayoutNode {

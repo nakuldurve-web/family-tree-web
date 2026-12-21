@@ -55,6 +55,8 @@ interface Props {
   onClose(): void;
   onSelect(id: Id): void;
   onInvite?(personId: Id): void;
+  /** "Start the tree from …": the current tree view starts from this person. */
+  onRootHere?(personId: Id): void;
   /** Shown right after "start with yourself". */
   onboarding?: boolean;
 }
@@ -225,6 +227,11 @@ export function PersonPanel(props: Props) {
         {!props.onboarding && addSection}
 
         <div className="panel-actions">
+          {props.onRootHere && !p.placeholder && (
+            <button type="button" className="button button-secondary" onClick={() => props.onRootHere?.(personId)}>
+              {t('tree.rootHere', { name: namer(personId) || name })}
+            </button>
+          )}
           {editable && (
             <button type="button" className="button button-secondary" onClick={() => setForm({ kind: 'edit' })}>
               {p.placeholder ? t('person.fillIn') : t('person.edit')}

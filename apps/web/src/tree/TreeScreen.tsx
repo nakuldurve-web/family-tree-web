@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@ft/core';
 import { api } from '../api/client';
-import { createKinship, createNamer, supportedVariant, VARIANTS } from '../domain/culture';
+import { createKinship, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp } from '../domain/ops';
 import { canPropose, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
@@ -16,7 +16,7 @@ import { PeopleList } from './PeopleList';
 import { PersonForm, emptyPerson } from './PersonForm';
 import { PersonPanel } from './PersonPanel';
 import { ReviewPanel, pendingCounts } from './ReviewPanel';
-import { TreeView, type TreeMode } from './TreeView';
+import { forgetExplorerPrefs, TreeExplorer } from './TreeExplorer';
 import { useTreeSync } from './useTreeSync';
 import { importBlocker, type ImportBlocker } from '../import/eligibility';
 
@@ -53,8 +53,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const { state, status, pending, role, fatal, submit, undo } = sync;
 
   const [tab, setTab] = useState<Tab>('tree');
-  const [mode, setMode] = useState<TreeMode>('family');
-  const [focusId, setFocusId] = useState<Id | null>(personId ?? null);
+  const [rootRequest, setRootRequest] = useState<{ personId: Id; seq: number } | null>(null);
+  const [importSeq, setImportSeq] = useState(0);
   const [onboarded, setOnboarded] = useState<Id | null>(null);
   const [invitePerson, setInvitePerson] = useState<Id | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -80,19 +80,9 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const people = useMemo(() => (state ? realPersons(state) : []), [state]);
 
   const selectedId = personId && state?.persons[personId] && state.persons[personId].deletedAt === undefined ? personId : null;
-  const rootId: Id | null = (() => {
-    if (!state) return null;
-    for (const c of [focusId, selectedId, viewerPersonId]) if (c && state.persons[c] && state.persons[c].deletedAt === undefined) return c;
-    return people.slice().sort((a, b) => (state.persons[a]?.createdAt ?? 0) - (state.persons[b]?.createdAt ?? 0))[0] ?? null;
-  })();
-
-  useEffect(() => {
-    if (personId) setFocusId(personId);
-  }, [personId]);
 
   const select = useCallback(
     (id: Id) => {
-      setFocusId(id);
       setTab('tree');
       navigate(routePath({ name: 'tree', treeId, personId: id }), { replace: !!personId });
     },
@@ -177,34 +167,22 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             <>
               {!viewerPersonId && !claim && <p className="banner banner-inline">{t('tree.claimHint')}</p>}
               {claim && <p className="banner banner-inline">{t('person.claimSent')}</p>}
-              <div className="tree-toolbar">
-                <div className="segmented small" role="radiogroup" aria-label={t('tree.tabs.tree')}>
-                  {(['family', 'ancestors', 'descendants'] as TreeMode[]).map((m) => (
-                    <label key={m} className={mode === m ? 'seg seg-on' : 'seg'}>
-                      <input type="radio" name="tree-mode" checked={mode === m} onChange={() => setMode(m)} />
-                      {t(`tree.view.${m}` as MessageKey)}
-                    </label>
-                  ))}
-                </div>
-                <select aria-label={t('person.callIn')} className="small-select" value={variant} onChange={(e) => setVariant(e.target.value)}>
-                  {VARIANTS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.short}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {rootId ? (
-                <TreeView
+              {people.length > 0 || viewerPersonId ? (
+                <TreeExplorer
+                  key={treeId}
                   state={state}
-                  rootId={rootId}
-                  mode={mode}
+                  treeId={treeId}
+                  userId={userId}
+                  viewerPersonId={viewerPersonId}
+                  selectedId={selectedId}
                   namer={namer}
                   kinship={kinship}
-                  selectedId={selectedId}
-                  viewerPersonId={viewerPersonId}
+                  variant={variant}
+                  onVariant={setVariant}
                   onSelect={select}
                   panelOpen={!!selectedId}
+                  rootRequest={rootRequest}
+                  importSeq={importSeq}
                 />
               ) : (
                 <p className="content muted">{t('tree.empty')}</p>
@@ -239,6 +217,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           onClose={() => setImportOpen(false)}
           onFinished={(view) => {
             setImportOpen(false);
+            forgetExplorerPrefs(userId, treeId);
+            setImportSeq((n) => n + 1);
             setTab(view === 'people' ? 'people' : 'tree');
           }}
         />
@@ -266,6 +246,10 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setTab('invite');
           }}
           onboarding={onboarded === selectedId}
+          onRootHere={(pid) => {
+            setRootRequest((r) => ({ personId: pid, seq: (r?.seq ?? 0) + 1 }));
+            closePanel();
+          }}
         />
       )}
     </div>

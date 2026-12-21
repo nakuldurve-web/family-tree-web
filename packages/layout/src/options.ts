@@ -19,6 +19,8 @@ export interface Resolved {
   nh: number;
   hGap: number;
   pg: number;
+  /** Gap between the trees of a forest. */
+  treeGap: number;
   /**
    * Effective vertical gap. The band between two rows holds, top to bottom:
    * union nodes (upper 45%), then the children's bus lines (between 45% and 85%).
@@ -58,12 +60,14 @@ export function resolveOptions(opts: LayoutOptions | undefined): Resolved {
     if (h === undefined) cache.set(id, (h = userHidden(id) === true));
     return h;
   };
+  const hGap = size(o.hGap, DEFAULTS.hGap, 0);
   return {
     maxUp: depth(o.maxUp),
     maxDown: depth(o.maxDown),
     nw,
     nh,
-    hGap: size(o.hGap, DEFAULTS.hGap, 0),
+    hGap,
+    treeGap: size(o.treeGap, 3 * hGap, 0),
     pg: size(o.partnerGap, DEFAULTS.partnerGap, 0),
     vGap,
     u,

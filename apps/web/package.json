@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
     "e2e": "node e2e/smoke.mjs",
-    "e2e:import": "node e2e/import.mjs"
+    "e2e:import": "node e2e/import.mjs",
+    "e2e:explorer": "node e2e/tree-explorer.mjs"
   },
   "dependencies": {
     "@ft/api-contract": "workspace:*",

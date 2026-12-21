@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Id } from '@ft/core';
-import { layoutDescendants, layoutHourglass, layoutNeighborhood, visibleIn } from '../src/index';
+import { layoutDescendants, layoutForest, layoutHourglass, layoutNeighborhood, visibleIn } from '../src/index';
 import { TreeBuilder } from './builder';
 import { overlappingPairs } from './helpers';
 
@@ -65,6 +65,14 @@ describe('performance', () => {
     const v = visibleIn(l, { x: 0, y: 0, width: 1920, height: 1080 });
     expect(performance.now() - s2).toBeLessThan(50);
     expect(v.nodes.length).toBeLessThan(l.nodes.length / 10);
+  });
+
+  it('lays out a forest over the 5,000-person tree in under a second', () => {
+    const start = performance.now();
+    const l = layoutForest(t.state, ['p0', 'p1', 'p40', 'p400']);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(l.nodes.filter((n) => n.kind === 'person' && !n.duplicateOf).length).toBeGreaterThanOrEqual(4900);
+    expect(overlappingPairs(l)).toEqual([]);
   });
 
   it('handles a 5,000-generation chain without recursion limits', () => {

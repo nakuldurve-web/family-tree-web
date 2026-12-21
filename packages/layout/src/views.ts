@@ -207,3 +207,42 @@ export function layoutNeighborhood(state: TreeState, rootId: Id, steps: number, 
   for (const t of inLaws) level += emitUp(t, scene, o, level);
   return scene.finalize(rootBox);
 }
+
+/**
+ * Several descendant trees side by side (a "whole family" view): one tree per
+ * root, in the given order, each as in layoutDescendants, separated by
+ * `treeGap`. All roots stand in generation 0.
+ *
+ * The trees share one drawing context, so a person is expanded only once: a
+ * root already drawn as a descendant of an earlier root is skipped, a union
+ * already drawn in an earlier tree is not drawn again (its children stay
+ * there), and a person standing in two trees (for example a married-in spouse
+ * in one and a child in their own parents' tree) gets a primary box in the
+ * earlier tree and a duplicate with a same-person edge in the later one.
+ * Duplicate root ids are ignored; the first root's box is `rootNodeId`.
+ */
+export function layoutForest(state: TreeState, rootIds: readonly Id[], opts?: LayoutOptions): LayoutResult {
+  const ids = Array.isArray(rootIds) ? [...new Set(rootIds)] : [];
+  if (ids.length === 0) throw new Error('@ft/layout: layoutForest needs at least one root');
+  const s = setup(state, ids[0] as Id, opts);
+  const { o, fam, scene } = s;
+  for (const id of ids) if (typeof id !== 'string' || !fam.isPerson(id)) throw new Error(`@ft/layout: root person "${String(id)}" not found`);
+  const ctx = downCtx(s, everyone);
+  const units: DUnit[] = [];
+  ids.forEach((id, i) => {
+    if (i > 0 && ctx.expanded.has(id)) return;
+    // Boxes are created tree by tree, so a person's primary box is in the earliest tree that draws them.
+    const unit = newDUnit(i === 0 ? s.rootBox : scene.box(id, 0), true);
+    const tree = buildDown(ctx, [unit]);
+    pruneDown(tree);
+    measureDown(tree, o);
+    units.push(unit);
+  });
+  let x = 0;
+  for (const unit of units) {
+    placeDown(unit, x, o);
+    x += unit.width + o.treeGap;
+  }
+  for (const unit of units) emitDown(unit, scene, o);
+  return scene.finalize(s.rootBox);
+}
