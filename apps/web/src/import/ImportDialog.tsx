@@ -73,9 +73,11 @@ export interface ImportDialogProps {
   onFinished(view: 'people' | 'tree'): void;
   /** After a successful import whose file links photos on the old site: copy them now. */
   onCopyPhotos?(photos: ExternalPhoto[]): void;
+  /** After a successful import: fill in what the file could not say ("Tidy up"). */
+  onTidy?(): void;
 }
 
-export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, onCopyPhotos }: ImportDialogProps) {
+export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, onCopyPhotos, onTidy }: ImportDialogProps) {
   const [step, setStep] = useState<Step>({ name: 'choose' });
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -163,6 +165,14 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, o
               <p>{t('copy.offerHelp', { n: step.photos.length })}</p>
               <button type="button" className="button" onClick={() => onCopyPhotos(step.photos)}>
                 {t('copy.offer', { n: step.photos.length })}
+              </button>
+            </div>
+          )}
+          {onTidy && (
+            <div className="card stack tidy-offer">
+              <p>{t('tidy.offer')}</p>
+              <button type="button" className="button button-secondary" onClick={onTidy}>
+                {t('tidy.offerButton')}
               </button>
             </div>
           )}

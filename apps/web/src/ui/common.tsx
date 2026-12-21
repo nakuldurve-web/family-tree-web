@@ -23,7 +23,7 @@ export function Link({ to, className, children, replace }: { to: string; classNa
  * A modal dialog on the native <dialog> element (focus trapping, Escape and the backdrop
  * come from the browser). Shown as a bottom sheet on phones.
  */
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, tall }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; tall?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -36,7 +36,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <dialog
       ref={ref}
-      className={`modal${wide ? ' modal-wide' : ''}`}
+      className={`modal${wide ? ' modal-wide' : ''}${tall ? ' modal-tall' : ''}`}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

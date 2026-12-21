@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { Fragment, useId, useMemo, useState } from 'react';
 import type { Id, Op, OpBody, Role, Sex, TreeState, UserId } from '@ft/core';
 import { createKinship, VARIANTS, type Namer } from '../domain/culture';
 import { eventOf, formatDate, lifeYears } from '../domain/dates';
@@ -90,6 +90,18 @@ export function PersonPanel(props: Props) {
   const fullParents = parents.filter((x) => x && !x.placeholder).length >= 2;
   const profile = profilePhotoOf(state, personId);
   const notes = notesOf(state.notes, personId);
+  // Birth, married and other names besides the one shown (and its other-script copy).
+  const otherNames = Object.values(state.names)
+    .filter((n) => n.deletedAt === undefined && n.personId === personId && n.id !== primary?.id && n.id !== variantName?.id && n.variantOf === undefined)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const livesIn = [
+    ...new Set(
+      Object.values(state.events)
+        .filter((e) => e.deletedAt === undefined && e.personId === personId && e.type === 'residence' && e.placeId !== undefined)
+        .map((e) => state.places[e.placeId as string]?.name)
+        .filter((x): x is string => !!x),
+    ),
+  ];
 
   const ctx = (): OpCtx => ({ state, userId, now: Date.now() });
 
@@ -217,6 +229,18 @@ export function PersonPanel(props: Props) {
               <>
                 <dt>{t('person.alsoWritten')}</dt>
                 <dd>{variantName.parts.map((x) => x.value).join(' ')}</dd>
+              </>
+            )}
+            {otherNames.map((n) => (
+              <Fragment key={n.id}>
+                <dt>{t(`name.kind.${n.kind}` as MessageKey)}</dt>
+                <dd>{n.parts.map((x) => x.value).join(' ')}</dd>
+              </Fragment>
+            ))}
+            {livesIn.length > 0 && (
+              <>
+                <dt>{t('person.livesIn')}</dt>
+                <dd>{livesIn.join(', ')}</dd>
               </>
             )}
           </dl>

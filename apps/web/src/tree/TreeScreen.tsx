@@ -3,7 +3,7 @@ import type { Id } from '@ft/core';
 import { api } from '../api/client';
 import { createKinship, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp } from '../domain/ops';
-import { canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
+import { canEditOthers, canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
 import { navigate, routePath } from '../router';
 import { useSession, type Me } from '../session';
@@ -29,6 +29,8 @@ const ImportDialog = lazy(() => import('../import/ImportDialog').then((m) => ({ 
 /** Loaded when first opened, like the import. */
 const CopyPhotos = lazy(() => import('../media/CopyPhotos').then((m) => ({ default: m.CopyPhotos })));
 const TreeNotes = lazy(() => import('./TreeNotes').then((m) => ({ default: m.TreeNotes })));
+/** Loaded when first opened; its to-do count is computed by the same lazily loaded module. */
+const TidyScreen = lazy(() => import('./TidyScreen').then((m) => ({ default: m.TidyScreen })));
 
 const variantKey = (treeId: string, userId: string) => `ft.variant.${userId}.${treeId}`;
 
@@ -66,6 +68,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [menuOpen, setMenuOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [tidyOpen, setTidyOpen] = useState(false);
+  const [tidyCount, setTidyCount] = useState<number | null>(null);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
 
   const variant = supportedVariant(variantChoice ?? state?.settings.defaultVariant);
@@ -110,6 +114,23 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const reviewCount = state ? pendingCounts(state, userId, role) : 0;
   const claim = state ? pendingClaimOf(state, userId) : null;
   const blocker: ImportBlocker | null = state ? importBlocker(state, role) : 'not-owner';
+
+  const canTidy = canEditOthers(role);
+  // "Tidy up (N)" in the Tree menu: counted when the menu opens, by the Tidy up chunk.
+  useEffect(() => {
+    if (!menuOpen || !state || !canTidy) return;
+    let live = true;
+    void import('../domain/tidy')
+      .then((m) => {
+        if (!live) return;
+        const list = m.findTidyItems(state, { userId, today: m.todayUtc() });
+        setTidyCount(m.tidyCount(list, m.readMarks(safeLocalStorage(), userId, treeId)));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [menuOpen, state, canTidy, userId, treeId]);
 
   useEffect(() => {
     document.title = treeName ? `${treeName} · ${t('app.name')}` : t('app.name');
@@ -216,6 +237,15 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         <TreeMenu
           blocker={blocker}
           canCopyPhotos={isAdmin(role)}
+          tidyCount={tidyCount}
+          onTidy={
+            canTidy
+              ? () => {
+                  setMenuOpen(false);
+                  setTidyOpen(true);
+                }
+              : undefined
+          }
           onClose={() => setMenuOpen(false)}
           onImport={() => {
             setMenuOpen(false);
@@ -251,6 +281,13 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setTab('tree');
             setCopyOpen({ photos: list });
           }}
+          onTidy={() => {
+            setImportOpen(false);
+            forgetExplorerPrefs(userId, treeId);
+            setImportSeq((n) => n + 1);
+            setTab('tree');
+            setTidyOpen(true);
+          }}
         />
         </Suspense>
       )}
@@ -266,6 +303,11 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             onClose={() => setCopyOpen(null)}
             {...(copyOpen.photos ? { initial: copyOpen.photos } : {})}
           />
+        </Suspense>
+      )}
+      {tidyOpen && state && (
+        <Suspense fallback={null}>
+          <TidyScreen treeId={treeId} state={state} userId={userId} role={role} namer={namer} submit={submit} undo={undo} onClose={() => setTidyOpen(false)} />
         </Suspense>
       )}
       {notesOpen && state && (
@@ -331,6 +373,8 @@ function Onboarding({ canAdd, onSubmit, onImport }: { canAdd: boolean; onSubmit(
 function TreeMenu({
   blocker,
   canCopyPhotos,
+  tidyCount,
+  onTidy,
   onClose,
   onImport,
   onCopyPhotos,
@@ -338,6 +382,9 @@ function TreeMenu({
 }: {
   blocker: ImportBlocker | null;
   canCopyPhotos: boolean;
+  /** Items left to tidy up (null while counting); with onTidy only for those who may tidy up. */
+  tidyCount?: number | null;
+  onTidy?(): void;
   onClose(): void;
   onImport(): void;
   onCopyPhotos(): void;
@@ -346,6 +393,11 @@ function TreeMenu({
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
       <div className="stack">
+        {onTidy && (
+          <button type="button" className="button button-secondary" onClick={onTidy}>
+            {typeof tidyCount === 'number' && tidyCount > 0 ? t('treeMenu.tidyCount', { n: tidyCount }) : t('treeMenu.tidy')}
+          </button>
+        )}
         <button type="button" className="button button-secondary" onClick={onNotes}>
           {t('treeMenu.notes')}
         </button>
