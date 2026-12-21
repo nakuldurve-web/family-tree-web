@@ -30,6 +30,7 @@ import { NoteList, notesOf } from '../ui/NoteList';
 import { useToast } from '../ui/toast';
 import { PhotoStrip } from './PhotoStrip';
 import { emptyPerson, PersonForm } from './PersonForm';
+import { Icon } from '../ui/Icon';
 
 export type Relation = 'father' | 'mother' | 'spouse' | 'son' | 'daughter' | 'brother' | 'sister';
 
@@ -161,13 +162,13 @@ export function PersonPanel(props: Props) {
   return (
     <aside className="panel" aria-label={name}>
       <header className="panel-header">
-        {!p.placeholder && profile && <Avatar treeId={props.treeId} mediaId={profile.thumb ? profile.id : null} name={name} size={56} className="panel-avatar" />}
+        {!p.placeholder && <Avatar treeId={props.treeId} mediaId={profile?.thumb ? profile.id : null} name={name} size={56} sex={p.sex} className="panel-avatar" />}
         <div className="panel-title">
           <h2 className={p.placeholder ? 'muted' : ''}>{name}</h2>
           <p className="muted small">{lifeYears(state, personId)}</p>
         </div>
         <button type="button" className="icon-button" aria-label={t('person.close')} onClick={onClose}>
-          ×
+          <Icon name="close" />
         </button>
       </header>
       <div className="panel-body">

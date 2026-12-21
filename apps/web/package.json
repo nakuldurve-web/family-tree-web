@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
+    "theme": "tsx scripts/gen-theme.ts",
     "e2e": "node e2e/smoke.mjs",
     "e2e:import": "node e2e/import.mjs",
     "e2e:explorer": "node e2e/tree-explorer.mjs",
@@ -16,6 +17,7 @@
     "e2e:tidy": "node e2e/tidy.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/baloo-2": "^5.3.1",
     "@ft/api-contract": "workspace:*",
     "@ft/core": "workspace:*",
     "@ft/dates": "workspace:*",
@@ -30,6 +32,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@material/material-color-utilities": "^0.4.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",

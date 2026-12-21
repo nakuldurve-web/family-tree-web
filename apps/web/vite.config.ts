@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 /**
@@ -9,8 +9,23 @@ import react from '@vitejs/plugin-react';
 const API = process.env.FT_API ?? 'http://localhost:8787';
 const proxied = ['/auth', '/me', '/trees', '/invites', '/invite', '/media', '/public', '/health'];
 
+/**
+ * Preloads the Latin Baloo 2 file (every screen shows Latin text first). The Devanagari file
+ * is left to unicode-range, so screens without Devanagari never download it.
+ */
+function preloadFonts(): Plugin {
+  return {
+    name: 'ft-preload-fonts',
+    apply: 'build',
+    transformIndexHtml(_html, ctx) {
+      const files = Object.keys(ctx.bundle ?? {}).filter((f) => /baloo-2-latin-wght-normal-[\w-]+\.woff2$/.test(f));
+      return files.map((f) => ({ tag: 'link', attrs: { rel: 'preload', href: `/${f}`, as: 'font', type: 'font/woff2', crossorigin: '' }, injectTo: 'head' as const }));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), preloadFonts()],
   server: {
     port: 5173,
     strictPort: true,

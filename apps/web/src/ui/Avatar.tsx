@@ -39,6 +39,7 @@ export function Avatar({
   name,
   size = 40,
   className,
+  sex,
   lazy = false,
 }: {
   treeId: string;
@@ -46,13 +47,15 @@ export function Avatar({
   name: string;
   size?: number;
   className?: string;
+  /** Tints the circle and adds a ring in the sex colour. */
+  sex?: string;
   lazy?: boolean;
 }) {
   const [ref, seen] = useSeen(lazy && mediaId !== null);
   const { src } = useThumb(treeId, seen ? mediaId : null);
   const style = { width: size, height: size, fontSize: Math.round(size * 0.42) };
   return (
-    <span ref={ref} className={`avatar${className ? ` ${className}` : ''}`} style={style} aria-hidden="true">
+    <span ref={ref} className={`avatar${sex ? ` sex-${sex}` : ''}${className ? ` ${className}` : ''}`} style={style} aria-hidden="true">
       {src ? <img src={src} alt="" width={size} height={size} draggable={false} /> : <span className="avatar-initial">{initialOf(name)}</span>}
     </span>
   );

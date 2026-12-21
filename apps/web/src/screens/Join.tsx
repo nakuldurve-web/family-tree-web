@@ -6,6 +6,7 @@ import { navigate, routePath } from '../router';
 import { useSession, type Me } from '../session';
 import { AccountMenu } from '../ui/AccountMenu';
 import { errorText } from '../ui/errors';
+import { BrandMark, WelcomeArt } from '../ui/Brand';
 
 type Preview = RouteResponse<'previewInvite'>;
 
@@ -57,10 +58,14 @@ export function JoinScreen({ code, me }: { code: string; me: Me | null }) {
   return (
     <div className="page">
       <header className="topbar">
-        <span className="brand">{t('app.name')}</span>
+        <span className="brand">
+          <BrandMark size={32} />
+          {t('app.name')}
+        </span>
         {me && <AccountMenu me={me} />}
       </header>
       <main className="content narrow">
+        <WelcomeArt className="join-art" />
         <div className="card stack">
           <h1>{t('join.title')}</h1>
           {!preview && !error && <p aria-busy="true">{t('common.loading')}</p>}

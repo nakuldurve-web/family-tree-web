@@ -37,7 +37,8 @@ import {
   type Side,
   type ViewKind,
 } from './explorer';
-import { Icon, TreeView, type TreeViewHandle, type ViewRequest } from './TreeView';
+import { TreeView, type TreeViewHandle, type ViewRequest } from './TreeView';
+import { Icon } from '../ui/Icon';
 import type { View } from './viewport';
 
 const prefsKey = (userId: string, treeId: string) => `ft.explorer.${userId}.${treeId}`;
@@ -180,6 +181,13 @@ export function TreeExplorer(props: Props) {
 
   return (
     <div className="explorer" data-view={kind} data-drawn={view.drawn.size}>
+      <div className="tree-toolbar tree-toolbar-2">
+        <FindInTree state={state} variant={variant} namer={namer} kinship={kinship} viewerPersonId={viewerPersonId} onPick={reveal} />
+        <button type="button" className="button button-secondary button-small" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog">
+          <Icon name="tune" />
+          {t('tree.options')}
+        </button>
+      </div>
       <div className="tree-toolbar">
         <div className="segmented small view-picker" role="radiogroup" aria-label={t('tree.views')}>
           {VIEW_KINDS.map((v) => (
@@ -189,13 +197,6 @@ export function TreeExplorer(props: Props) {
             </label>
           ))}
         </div>
-      </div>
-      <div className="tree-toolbar tree-toolbar-2">
-        <FindInTree state={state} variant={variant} namer={namer} kinship={kinship} viewerPersonId={viewerPersonId} onPick={reveal} />
-        <button type="button" className="button button-secondary button-small" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog">
-          <Icon name="options" />
-          {t('tree.options')}
-        </button>
       </div>
       <ViewBar
         prefs={prefs}
@@ -319,7 +320,7 @@ function ViewBar({
     <span className="root-chip">
       {t('tree.rootedAt', { name: namer(prefs.roots[rooted] ?? '') || t('tree.noName') })}
       <button type="button" className="root-chip-x" aria-label={t('tree.resetRoot')} title={t('tree.resetRoot')} onClick={() => setPrefs((p) => resetRoot(p, rooted))}>
-        ×
+        <Icon name="close" size={18} />
       </button>
     </span>
   ) : null;
@@ -403,7 +404,7 @@ function FindInTree({
         {t('tree.find')}
       </label>
       <span className="find-icon">
-        <Icon name="search" />
+        <Icon name="search" size={22} />
       </span>
       <input
         id={`${id}-q`}
@@ -455,13 +456,13 @@ function Stepper({ label, value, onStep }: { label: string; value: number; onSte
         {label}
       </span>
       <button type="button" className="icon-button raised" aria-label={`${label}: ${t('tree.fewer')}`} disabled={value === 0} onClick={() => onStep(-1)}>
-        <Icon name="minus" />
+        <Icon name="remove" />
       </button>
       <output className="stepper-value" aria-live="polite">
         {value === Infinity ? t('tree.genAll') : value}
       </output>
       <button type="button" className="icon-button raised" aria-label={`${label}: ${t('tree.more')}`} disabled={value === Infinity} onClick={() => onStep(1)}>
-        <Icon name="plus" />
+        <Icon name="add" />
       </button>
     </div>
   );
@@ -517,7 +518,7 @@ function OptionsSheet({
         {showDown && <Stepper label={t('tree.genDown')} value={d.down} onStep={(delta) => setPrefs((p) => stepDepth(p, kind, 'down', delta, maxDown))} />}
         {kind === 'family' && (
           <label className="check">
-            <input type="checkbox" checked={prefs.lineOnly} onChange={(e) => setPrefs((p) => ({ ...p, lineOnly: e.target.checked }))} />
+            <input type="checkbox" className="switch" checked={prefs.lineOnly} onChange={(e) => setPrefs((p) => ({ ...p, lineOnly: e.target.checked }))} />
             <span>
               {t('tree.lineOnly')}
               <span className="help">{t('tree.lineOnlyHelp')}</span>

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
+import { Icon } from './Icon';
 
 export interface ToastAction {
   label: string;
@@ -56,7 +57,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               </button>
             )}
             <button type="button" className="icon-button" aria-label={t('common.close')} onClick={() => dismiss(x.id)}>
-              ×
+              <Icon name="close" />
             </button>
           </div>
         ))}

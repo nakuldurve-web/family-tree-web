@@ -249,7 +249,7 @@ async function pickView(page, label) {
 }
 
 async function find(page, text, given) {
-  const box = page.getByPlaceholder('Find someone in the tree');
+  const box = page.getByPlaceholder('Find someone');
   await box.fill(text);
   const option = page.locator('.find-list .person-row', { has: page.locator('.person-row-name', { hasText: new RegExp(`^${given}\\b`) }) }).first();
   await option.waitFor({ timeout: 5_000 });
@@ -411,9 +411,9 @@ async function main() {
     await page.locator('.view-bar').getByText('Father’s side').click();
     await settle(page);
     const fatherSide = await drawn(page);
-    await page.getByPlaceholder('Find someone in the tree').fill('sunil');
+    await page.getByPlaceholder('Find someone').fill('sunil');
     await page.locator('.find-list').waitFor();
-    await page.getByPlaceholder('Find someone in the tree').fill('');
+    await page.getByPlaceholder('Find someone').fill('');
     step(`Father’s side: ${fatherSide} drawn`);
     await shot(page, '07-fathers-side');
     await page.locator('.view-bar').getByText('Mother’s side').click();

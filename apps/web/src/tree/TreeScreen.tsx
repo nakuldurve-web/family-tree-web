@@ -10,6 +10,7 @@ import { useSession, type Me } from '../session';
 import { safeLocalStorage } from '../sync/storage';
 import { AccountMenu } from '../ui/AccountMenu';
 import { Link, Modal } from '../ui/common';
+import { Icon, type IconName } from '../ui/Icon';
 import { useToast } from '../ui/toast';
 import { InvitePanel } from './InvitePanel';
 import { PeopleList } from './PeopleList';
@@ -23,6 +24,12 @@ import type { ExternalPhoto } from '@ft/import-export/portable';
 import { profilePhotoMap } from '../domain/photos';
 
 type Tab = 'tree' | 'people' | 'invite' | 'review';
+const TAB_ICONS: Record<Tab, [IconName, IconName]> = {
+  tree: ['tree', 'treeFill'],
+  people: ['people', 'peopleFill'],
+  invite: ['invite', 'inviteFill'],
+  review: ['review', 'reviewFill'],
+};
 
 /** Loaded when first opened: the import flow is rare and stays out of the main bundle. */
 const ImportDialog = lazy(() => import('../import/ImportDialog').then((m) => ({ default: m.ImportDialog })));
@@ -152,8 +159,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   return (
     <div className="tree-page">
       <header className="topbar">
-        <Link to="/" className="icon-button back" >
-          <span aria-hidden="true">‹</span>
+        <Link to="/" className="icon-button back">
+          <Icon name="back" />
           <span className="sr-only">{t('common.back')}</span>
         </Link>
         <h1 className="topbar-title">{treeName}</h1>
@@ -164,7 +171,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         </span>
         {state && (
           <button type="button" className="icon-button tree-menu-button" aria-label={t('treeMenu.open')} onClick={() => setMenuOpen(true)}>
-            <span aria-hidden="true">⋯</span>
+            <Icon name="more" />
           </button>
         )}
         <AccountMenu me={me} />
@@ -172,8 +179,11 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
       <nav className="tabs" aria-label={treeName}>
         {tabs.map((x) => (
           <button key={x} type="button" className={tab === x ? 'tab tab-on' : 'tab'} aria-current={tab === x ? 'page' : undefined} onClick={() => setTab(x)}>
+            <span className="tab-indicator">
+              <Icon name={TAB_ICONS[x][tab === x ? 1 : 0]} />
+              {x === 'review' && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
+            </span>
             {t(`tree.tabs.${x}` as MessageKey)}
-            {x === 'review' && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
           </button>
         ))}
       </nav>
@@ -392,16 +402,19 @@ function TreeMenu({
 }) {
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
-      <div className="stack">
+      <div className="menu-list">
         {onTidy && (
-          <button type="button" className="button button-secondary" onClick={onTidy}>
+          <button type="button" className="menu-item" onClick={onTidy}>
+            <Icon name="tidy" />
             {typeof tidyCount === 'number' && tidyCount > 0 ? t('treeMenu.tidyCount', { n: tidyCount }) : t('treeMenu.tidy')}
           </button>
         )}
-        <button type="button" className="button button-secondary" onClick={onNotes}>
+        <button type="button" className="menu-item" onClick={onNotes}>
+          <Icon name="notes" />
           {t('treeMenu.notes')}
         </button>
-        <button type="button" className="button button-secondary" disabled={!canCopyPhotos} onClick={onCopyPhotos} aria-describedby={canCopyPhotos ? undefined : 'tree-menu-copy-why'}>
+        <button type="button" className="menu-item" disabled={!canCopyPhotos} onClick={onCopyPhotos} aria-describedby={canCopyPhotos ? undefined : 'tree-menu-copy-why'}>
+          <Icon name="photos" />
           {t('treeMenu.copyPhotos')}
         </button>
         {!canCopyPhotos && (
@@ -409,7 +422,8 @@ function TreeMenu({
             {t('treeMenu.copyPhotosNotAdmin')}
           </p>
         )}
-        <button type="button" className="button button-secondary" disabled={blocker !== null} onClick={onImport} aria-describedby={blocker ? 'tree-menu-import-why' : undefined}>
+        <button type="button" className="menu-item" disabled={blocker !== null} onClick={onImport} aria-describedby={blocker ? 'tree-menu-import-why' : undefined}>
+          <Icon name="upload" />
           {t('treeMenu.import')}
         </button>
         {blocker && (

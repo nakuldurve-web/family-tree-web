@@ -26,7 +26,7 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | `@ft/pack-india` | `packs/india` | 827 |
 | `@ft/import-export` | `packages/import-export` | 190 |
 | `@ft/server` | `apps/server` | 348 |
-| `@ft/web` | `apps/web` | 177 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos` and `e2e:tidy`) |
+| `@ft/web` | `apps/web` | 203 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos` and `e2e:tidy`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and

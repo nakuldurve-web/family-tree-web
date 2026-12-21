@@ -28,6 +28,8 @@ import { lifeYears } from '../domain/dates';
 import { useThumb } from '../media/cache';
 import { t } from '../i18n';
 import type { Chip, ChipAction, Chips } from './explorer';
+import { Icon } from '../ui/Icon';
+import { initialOf } from '../ui/Avatar';
 import {
   clamp,
   cullRect,
@@ -574,15 +576,15 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
           </defs>
           <g ref={gRef} transform={transformOf(viewRef.current)}>
             {visible.edges.map((e) => (
-              <polyline
+              <path
                 key={`${e.from}>${e.to}>${e.kind}`}
                 className={`edge edge-${e.kind}${e.linkKind && e.linkKind !== 'birth' ? ' edge-nonbirth' : ''}${lineMarks.edges.has(e) ? ' edge-line' : ''}`}
-                points={e.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                d={roundedPath(e.points, EDGE_RADIUS)}
               />
             ))}
             {visible.nodes.map((n) =>
               n.kind === 'union' ? (
-                <rect key={n.id} className={`union-node${lineMarks.unions.has(n.id) ? ' union-line' : ''}`} x={n.x} y={n.y} width={n.width} height={n.height} rx={n.width / 2} />
+                <circle key={n.id} className={`union-node${lineMarks.unions.has(n.id) ? ' union-line' : ''}`} cx={n.x + n.width / 2} cy={n.y + n.height / 2} r={Math.min(n.width, n.height) / 2 + 0.5} />
               ) : (
                 <Card
                   key={n.id}
@@ -615,13 +617,13 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
       {props.children}
       <div className={`zoom-controls${sheet ? ' zoom-controls-top' : ''}`}>
         <button type="button" className="icon-button raised" aria-label={t('tree.zoomIn')} title={t('tree.zoomIn')} onClick={() => zoomBy(1.4)}>
-          <Icon name="plus" />
+          <Icon name="add" />
         </button>
         <span className="zoom-level" aria-hidden="true" ref={zoomLabel}>
           {Math.round(viewRef.current.k * 100)}%
         </span>
         <button type="button" className="icon-button raised" aria-label={t('tree.zoomOut')} title={t('tree.zoomOut')} onClick={() => zoomBy(1 / 1.4)}>
-          <Icon name="minus" />
+          <Icon name="remove" />
         </button>
         <button type="button" className="icon-button raised" aria-label={t('tree.fit')} title={t('tree.fit')} onClick={fit} disabled={!layout}>
           <Icon name="fit" />
@@ -637,7 +639,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
               if (viewerPersonId && !centreOn(viewerPersonId, true)) props.onMissing(viewerPersonId);
             }}
           >
-            <Icon name="me" />
+            <Icon name="person" />
           </button>
         )}
         {selectedId && (
@@ -686,6 +688,58 @@ function lineMarksOf(layout: LayoutResult | null, line: ReadonlySet<Id>): { edge
   return { edges, unions };
 }
 
+/** Corner radius of the elbow connectors. */
+const EDGE_RADIUS = 12;
+
+/** A polyline as a path whose corners are rounded (radius r, shrunk on short segments). */
+export function roundedPath(points: ReadonlyArray<{ x: number; y: number }>, r: number): string {
+  const first = points[0];
+  if (!first) return '';
+  let d = `M${first.x},${first.y}`;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]!;
+    const next = points[i + 1];
+    if (!next) {
+      d += `L${p.x},${p.y}`;
+      break;
+    }
+    const prev = points[i - 1]!;
+    const inLen = Math.hypot(p.x - prev.x, p.y - prev.y);
+    const outLen = Math.hypot(next.x - p.x, next.y - p.y);
+    const k = Math.min(r, inLen / 2, outLen / 2);
+    if (k < 0.5 || inLen === 0 || outLen === 0) {
+      d += `L${p.x},${p.y}`;
+      continue;
+    }
+    const ax = p.x - ((p.x - prev.x) / inLen) * k;
+    const ay = p.y - ((p.y - prev.y) / inLen) * k;
+    const bx = p.x + ((next.x - p.x) / outLen) * k;
+    const by = p.y + ((next.y - p.y) / outLen) * k;
+    d += `L${round1(ax)},${round1(ay)}Q${p.x},${p.y} ${round1(bx)},${round1(by)}`;
+  }
+  return d;
+}
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+
+/**
+ * About how wide `text` is in the card chip font (Baloo 2, 12.5px, semibold; scale by size/12.5 for other sizes), for sizing
+ * the chip behind it: Devanagari vowel signs and viramas add no width of their own.
+ */
+export function chipTextWidth(text: string): number {
+  let w = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    if ((c >= 0x0900 && c <= 0x0903) || (c >= 0x093a && c <= 0x094f && c !== 0x093d) || (c >= 0x0951 && c <= 0x0957) || c === 0x0962 || c === 0x0963) w += c === 0x093f || c === 0x0940 ? 2.5 : 0;
+    else if (c >= 0x0900 && c <= 0x097f) w += 8.6;
+    else if (ch === ' ') w += 3.2;
+    else if (/[A-Z]/.test(ch)) w += 7.4;
+    else if (/[mw]/.test(ch)) w += 9.2;
+    else if (/[ijlt'().,]/.test(ch)) w += 3.6;
+    else w += 6.4;
+  }
+  return w;
+}
+
 const CHIP_KEY: Record<ChipAction, Parameters<typeof t>[0]> = {
   open: 'tree.chip.open',
   close: 'tree.chip.close',
@@ -703,8 +757,11 @@ function chipLabel(chip: Chip, dir: 'up' | 'down', name: string): string {
 }
 
 /** Avatar on a full-detail card: a circle of AVATAR_R around (AVATAR_CX, middle of the card). */
-const AVATAR_R = 21;
-const AVATAR_CX = 35;
+const AVATAR_R = 16;
+const AVATAR_CX = 24;
+/** Where the text starts when there is an avatar, and the room it has. */
+const TEXT_X = AVATAR_CX + AVATAR_R + 8;
+const CHIP_H = 19;
 
 const Card = memo(function Card({
   node,
@@ -771,25 +828,30 @@ const Card = memo(function Card({
   const a11y = [label, lifeYears(state, node.personId ?? ''), isViewer ? t('tree.you') : term].filter(Boolean).join(', ');
 
   const { src: photoSrc } = useThumb(treeId, photoId);
-  const withPhoto = detail === 'full' && photoId !== null;
+  // Every real person gets an avatar at full detail: their photo, or their initial.
+  const withAvatar = detail === 'full' && !hidden && !placeholder;
+  const textX = withAvatar ? TEXT_X : detail === 'full' ? 14 : 18;
+  const room = node.width - textX - 8;
   const lines: Array<{ text: string; cls: string; y: number }> = [];
+  let chip: { text: string; y: number; you: boolean } | null = null;
   let top = 0;
   if (detail === 'full') {
-    // Name (one or two lines), years, term: stacked and centred vertically.
+    // Name (one or two lines), years, term chip: stacked and centred vertically.
     let y = 0;
-    for (const part of wrapName(label, withPhoto ? 12 : 19)) {
-      y += 17;
+    for (const part of wrapName(label, withAvatar ? 13 : 19)) {
+      y += 18;
       lines.push({ text: part, cls: 'card-name', y });
     }
     if (years) {
-      y += 17;
+      y += 16;
       lines.push({ text: years, cls: 'card-years', y });
     }
     if (isViewer || term) {
-      y += 18;
-      lines.push({ text: isViewer ? t('tree.you') : clip(term, withPhoto ? 13 : 20), cls: isViewer ? 'card-you' : 'card-term', y });
+      y += 5;
+      chip = { text: isViewer ? t('tree.you') : clip(term, withAvatar ? 15 : 22), y, you: isViewer };
+      y += CHIP_H;
     }
-    top = (node.height - y) / 2 - 3;
+    top = (node.height - y) / 2 - 2;
   } else if (detail === 'name') {
     const parts = wrapName(label, 10);
     let y = 0;
@@ -799,6 +861,7 @@ const Card = memo(function Card({
     }
     top = (node.height - y) / 2 - 4;
   }
+  const chipW = chip ? Math.min(room, Math.round(chipTextWidth(chip.text) * 1.04 + 14)) : 0;
 
   return (
     <g
@@ -806,13 +869,13 @@ const Card = memo(function Card({
       transform={`translate(${node.x},${node.y})`}
       {...(interactive ? { 'data-pid': node.personId, role: 'button', tabIndex: detail === 'box' ? -1 : 0, 'aria-label': a11y, onKeyDown: onKey } : { 'aria-hidden': true })}
     >
-      {flash && <rect className="card-flash-ring" x={-8} y={-8} width={node.width + 16} height={node.height + 16} rx={16} />}
-      <rect className="card-bg" width={node.width} height={node.height} rx={10} />
-      {!hidden && !placeholder && <rect className="card-accent" width={detail === 'box' ? node.width : 6} height={detail === 'box' ? 10 : node.height} rx={3} />}
-      {withPhoto && (
+      {flash && <rect className="card-flash-ring" x={-8} y={-8} width={node.width + 16} height={node.height + 16} rx={22} />}
+      <rect className="card-bg" width={node.width} height={node.height} rx={16} />
+      {detail === 'name' && !hidden && !placeholder && <rect className="card-accent" x={7} y={12} width={5} height={node.height - 24} rx={2.5} />}
+      {withAvatar && (
         <g className="card-avatar">
           <circle cx={AVATAR_CX} cy={node.height / 2} r={AVATAR_R} />
-          {photoSrc && (
+          {photoSrc ? (
             <image
               href={photoSrc}
               x={AVATAR_CX - AVATAR_R}
@@ -822,14 +885,27 @@ const Card = memo(function Card({
               preserveAspectRatio="xMidYMid slice"
               clipPath="url(#ft-avatar-clip)"
             />
+          ) : (
+            <text x={AVATAR_CX} y={node.height / 2 + 5.5} textAnchor="middle">
+              {initialOf(label)}
+            </text>
           )}
+          {photoSrc && <circle className="card-avatar-ring" cx={AVATAR_CX} cy={node.height / 2} r={AVATAR_R} />}
         </g>
       )}
       {lines.map((l, i) => (
-        <text key={i} className={l.cls} x={withPhoto ? AVATAR_CX + AVATAR_R + 8 : detail === 'full' ? 14 : 12} y={top + l.y}>
+        <text key={i} className={l.cls} x={textX} y={top + l.y}>
           {l.text}
         </text>
       ))}
+      {chip && (
+        <g transform={`translate(${textX},${top + chip.y})`}>
+          <rect className={chip.you ? 'card-you-bg' : 'card-term-bg'} width={chipW} height={CHIP_H} rx={6} />
+          <text className={chip.you ? 'card-you' : 'card-term'} x={7} y={13.5}>
+            {chip.text}
+          </text>
+        </g>
+      )}
       {detail === 'box' && node.collapsedBranch && <circle className="card-more" cx={node.width / 2} cy={node.height} r={9} />}
     </g>
   );
@@ -870,7 +946,8 @@ function ChipButton({ node, dir, chip, scale, label, onChip }: { node: LayoutNod
   const h = 26;
   const w = expand ? Math.max(34, 14 + Array.from(text).length * 9) : 26;
   const cx = node.width / 2;
-  const cy = dir === 'down' ? node.height : 0;
+  // Nudged just outside the card edge, so the chip does not cover the name.
+  const cy = dir === 'down' ? node.height + 5 : -5;
   return (
     <g
       className={`chip-btn ${expand ? 'chip-expand' : 'chip-collapse'} chip-${dir}`}
@@ -897,58 +974,4 @@ function ChipButton({ node, dir, chip, scale, label, onChip }: { node: LayoutNod
       </text>
     </g>
   );
-}
-
-export function Icon({ name }: { name: 'plus' | 'minus' | 'fit' | 'me' | 'target' | 'search' | 'options' }) {
-  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
-  switch (name) {
-    case 'plus':
-      return (
-        <svg {...common}>
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      );
-    case 'minus':
-      return (
-        <svg {...common}>
-          <path d="M5 12h14" />
-        </svg>
-      );
-    case 'fit':
-      return (
-        <svg {...common}>
-          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-        </svg>
-      );
-    case 'me':
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="8" r="3.5" />
-          <path d="M5 20c1-4 4-6 7-6s6 2 7 6" />
-        </svg>
-      );
-    case 'target':
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="12" r="6" />
-          <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-        </svg>
-      );
-    case 'search':
-      return (
-        <svg {...common} width={18} height={18}>
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="M16 16l4.5 4.5" />
-        </svg>
-      );
-    case 'options':
-      return (
-        <svg {...common} width={18} height={18}>
-          <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-          <circle cx="16" cy="7" r="2" />
-          <circle cx="10" cy="17" r="2" />
-        </svg>
-      );
-  }
 }

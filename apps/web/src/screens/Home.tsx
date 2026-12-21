@@ -6,7 +6,9 @@ import { t, type MessageKey } from '../i18n';
 import { navigate } from '../router';
 import { useSession, type Me } from '../session';
 import { AccountMenu } from '../ui/AccountMenu';
+import { BrandMark, WelcomeArt } from '../ui/Brand';
 import { Field, Link } from '../ui/common';
+import { Icon } from '../ui/Icon';
 import { errorText } from '../ui/errors';
 
 export function HomeScreen({ me, signinError }: { me: Me; signinError?: GoogleSignInError | 'unknown' }) {
@@ -47,28 +49,43 @@ export function HomeScreen({ me, signinError }: { me: Me; signinError?: GoogleSi
   return (
     <div className="page">
       <header className="topbar">
-        <span className="brand">{t('app.name')}</span>
+        <span className="brand">
+          <BrandMark size={32} />
+          {t('app.name')}
+        </span>
         <AccountMenu me={me} />
       </header>
-      <main className="content narrow">
+      <main className="content narrow home">
         {signinError && <p className="banner banner-error">{t(`signin.error.${signinError}` as MessageKey)}</p>}
-        <h1>{t('home.title')}</h1>
-        {me.trees.length === 0 && <p className="muted">{t('home.empty')}</p>}
+        <div className="hero">
+          <WelcomeArt />
+          <div>
+            <h1>{t('home.title')}</h1>
+            {me.trees.length === 0 && <p className="muted">{t('home.empty')}</p>}
+          </div>
+        </div>
         <ul className="tree-list">
           {me.trees.map((tr) => (
             <li key={tr.id}>
               <Link to={`/t/${encodeURIComponent(tr.id)}`} className="tree-card">
-                <span className="tree-card-name">{tr.name}</span>
-                <span className="muted small">
-                  {t(`role.${tr.role}` as MessageKey)}
-                  {tr.memberCount !== undefined && ` · ${tr.memberCount === 1 ? t('home.oneMember') : t('home.members', { n: tr.memberCount })}`}
+                <span className="tree-card-icon" aria-hidden="true">
+                  <Icon name="tree" />
                 </span>
+                <span className="tree-card-text">
+                  <span className="tree-card-name">{tr.name}</span>
+                  <span className="muted small">
+                    {t(`role.${tr.role}` as MessageKey)}
+                    {tr.memberCount !== undefined && ` · ${tr.memberCount === 1 ? t('home.oneMember') : t('home.members', { n: tr.memberCount })}`}
+                  </span>
+                </span>
+                <Icon name="chevron" />
               </Link>
             </li>
           ))}
         </ul>
         {!showCreate ? (
-          <button type="button" className="button button-secondary" onClick={() => setShowCreate(true)}>
+          <button type="button" className="fab" onClick={() => setShowCreate(true)}>
+            <Icon name="add" />
             {t('home.create')}
           </button>
         ) : (

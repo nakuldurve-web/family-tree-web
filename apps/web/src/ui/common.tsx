@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type MouseEvent } from 'react';
 import { navigate } from '../router';
 import { t } from '../i18n';
+import { Icon } from './Icon';
 
 /** An in-app link (client-side navigation, real href for long-press and new tabs). */
 export function Link({ to, className, children, replace }: { to: string; className?: string; children: ReactNode; replace?: boolean }) {
@@ -50,7 +51,7 @@ export function Modal({ title, onClose, children, wide, tall }: { title: string;
         <header className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="icon-button" aria-label={t('common.close')} onClick={onClose}>
-            ×
+            <Icon name="close" />
           </button>
         </header>
         {children}

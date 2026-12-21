@@ -1,7 +1,10 @@
 import { useId, useState } from 'react';
 import { ProfileNameSchema } from '@ft/api-contract';
 import { api } from '../api/client';
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
+import { setAppearance, TEXT_SIZES, THEME_MODES, useAppearance } from '../theme/appearance';
+import { SEEDS } from '../theme/seeds';
+import { Icon } from './Icon';
 import { navigate } from '../router';
 import { useSession, type Me } from '../session';
 import { Field, Modal } from './common';
@@ -69,8 +72,11 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
         </button>
       </form>
       <hr />
+      <AppearanceSettings />
+      <hr />
       <div className="stack">
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void out(false)}>
+          <Icon name="logout" size={20} />
           {t('account.signOut')}
         </button>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void out(true)}>
@@ -78,5 +84,55 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Colour, light or dark, and text size: applied at once and remembered on this device. */
+function AppearanceSettings() {
+  const a = useAppearance();
+  const id = useId();
+  return (
+    <section className="appearance" aria-labelledby={`${id}-title`}>
+      <h3 id={`${id}-title`}>
+        <Icon name="palette" size={22} />
+        {t('appearance.title')}
+      </h3>
+      <fieldset>
+        <legend>{t('appearance.colour')}</legend>
+        <div className="swatches">
+          {SEEDS.map((s) => (
+            <label key={s.id} className={`swatch swatch-${s.id}${a.seed === s.id ? ' swatch-on' : ''}`}>
+              <input type="radio" name={`${id}-seed`} checked={a.seed === s.id} onChange={() => setAppearance({ seed: s.id })} />
+              <span className="swatch-dot" aria-hidden="true">
+                {a.seed === s.id && <Icon name="check" size={22} />}
+              </span>
+              {t(`appearance.seed.${s.id}` as MessageKey)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t('appearance.theme')}</legend>
+        <div className="segmented connected">
+          {THEME_MODES.map((m) => (
+            <label key={m} className={a.theme === m ? 'seg seg-on' : 'seg'}>
+              <input type="radio" name={`${id}-theme`} checked={a.theme === m} onChange={() => setAppearance({ theme: m })} />
+              {t(`appearance.theme.${m}` as MessageKey)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t('appearance.text')}</legend>
+        <div className="segmented connected">
+          {TEXT_SIZES.map((m) => (
+            <label key={m} className={a.text === m ? 'seg seg-on' : 'seg'}>
+              <input type="radio" name={`${id}-text`} checked={a.text === m} onChange={() => setAppearance({ text: m })} />
+              {t(`appearance.text.${m}` as MessageKey)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </section>
   );
 }

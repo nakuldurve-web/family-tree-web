@@ -44,6 +44,7 @@ import {
 import { t, type MessageKey } from '../i18n';
 import { safeLocalStorage } from '../sync/storage';
 import { Modal } from '../ui/common';
+import { Icon } from '../ui/Icon';
 
 export interface TidyScreenProps {
   treeId: string;
@@ -157,7 +158,7 @@ export function TidyScreen(props: TidyScreenProps) {
               </button>
             )}
             <button type="button" className="icon-button" aria-label={t('tidy.dismiss')} onClick={() => setLast(null)}>
-              ×
+              <Icon name="close" />
             </button>
           </div>
         )}

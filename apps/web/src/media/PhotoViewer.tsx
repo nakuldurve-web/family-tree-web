@@ -15,6 +15,7 @@ import type { PhotoProps } from '../tree/PhotoStrip';
 import { errorText } from '../ui/errors';
 import { useToast } from '../ui/toast';
 import { fetchMedia, signedUrl, useThumb } from './cache';
+import { Icon } from '../ui/Icon';
 
 const AUDIENCES: PhotoAudience[] = ['default', 'members', 'editors', 'admins', 'self'];
 const SWIPE_PX = 50;
@@ -128,7 +129,7 @@ export function PhotoViewer(props: PhotoProps & { startId: Id; onClose(): void }
         <span className="viewer-count">{t('photos.viewer.counter', { n: index + 1, total: photos.length })}</span>
         <span className="viewer-name">{name}</span>
         <button type="button" className="icon-button viewer-close" aria-label={t('photos.viewer.close')} onClick={onClose}>
-          ×
+          <Icon name="close" />
         </button>
       </header>
       <div className="viewer-stage" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={() => (swipe.current = null)}>

@@ -12,6 +12,7 @@ import { t, type MessageKey } from '../i18n';
 import { navigate, safeNext } from '../router';
 import { useSession } from '../session';
 import { safeLocalStorage } from '../sync/storage';
+import { WelcomeArt } from '../ui/Brand';
 import { Field } from '../ui/common';
 import { errorText } from '../ui/errors';
 
@@ -142,6 +143,7 @@ export function SignInScreen({ next, signinError }: { next: string; signinError?
 
   return (
     <main className="auth-page">
+      <WelcomeArt className="auth-hero" />
       <div className="auth-card">
         <h1 className="brand">{t('app.name')}</h1>
         {step.name === 'email' && (
