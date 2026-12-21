@@ -13,7 +13,7 @@ import { ApiError } from '../src/http/errors';
 import { call, fetchWithEnv, randomIp, sentEmails, sessionCookieOf, uniqueEmail } from './helpers';
 
 const KEY = 'tester-key-0123456789';
-const PUBLIC_ORIGIN = 'https://family-tree-staging.someone.workers.dev';
+const PUBLIC_ORIGIN = 'https://family-tree.someone.workers.dev';
 
 type Overrides = Partial<Record<keyof Env, string>>;
 

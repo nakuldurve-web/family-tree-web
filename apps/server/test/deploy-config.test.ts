@@ -174,7 +174,9 @@ describe('wrangler.jsonc', () => {
       });
 
       it('deploys as its own Worker', () => {
-        expect(environment(name).name).toBe(`family-tree-${name}`);
+        // Staging is the Worker "family-tree" (URL https://family-tree.<subdomain>.workers.dev).
+        expect(environment(name).name).toBe(name === 'staging' ? 'family-tree' : `family-tree-${name}`);
+        expect(environment(name).name).not.toBe(config.name);
       });
     });
   }

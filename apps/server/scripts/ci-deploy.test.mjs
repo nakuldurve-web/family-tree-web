@@ -15,7 +15,7 @@ test('stripJsonc keeps strings with // and /* and drops comments and trailing co
 
 test('reads the real wrangler.jsonc and finds the staging names', () => {
   const names = environmentNames(readConfig(CONFIG), 'staging');
-  assert.equal(names.workerName, 'family-tree-staging');
+  assert.equal(names.workerName, 'family-tree');
   assert.equal(names.databaseName, 'family-tree-accounts-staging');
   assert.equal(names.bucketName, 'family-tree-media-staging');
   assert.ok(isPlaceholderOrigin(names.appOrigin), 'the committed staging APP_ORIGIN is a placeholder');
@@ -24,19 +24,19 @@ test('reads the real wrangler.jsonc and finds the staging names', () => {
 
 test('fillConfig sets only the database id and APP_ORIGIN of that environment', () => {
   const config = readConfig(CONFIG);
-  const filled = fillConfig(config, 'staging', { databaseId: 'abc', appOrigin: 'https://family-tree-staging.demo.workers.dev' });
+  const filled = fillConfig(config, 'staging', { databaseId: 'abc', appOrigin: 'https://family-tree.demo.workers.dev' });
   assert.equal(filled.env.staging.d1_databases[0].database_id, 'abc');
-  assert.equal(filled.env.staging.vars.APP_ORIGIN, 'https://family-tree-staging.demo.workers.dev');
+  assert.equal(filled.env.staging.vars.APP_ORIGIN, 'https://family-tree.demo.workers.dev');
   assert.equal(filled.env.staging.vars.EMAIL_MODE, config.env.staging.vars.EMAIL_MODE);
   assert.deepEqual(filled.env.production, config.env.production);
   assert.notEqual(config.env.staging.d1_databases[0].database_id, 'abc', 'the input is not changed');
 });
 
 test('placeholder origins and origin normalisation', () => {
-  assert.ok(isPlaceholderOrigin('https://family-tree-staging.your-subdomain.workers.dev'));
+  assert.ok(isPlaceholderOrigin('https://family-tree.your-subdomain.workers.dev'));
   assert.ok(isPlaceholderOrigin('https://family-tree.invalid'));
   assert.ok(isPlaceholderOrigin(undefined));
-  assert.ok(!isPlaceholderOrigin('https://family-tree-staging.demo.workers.dev'));
+  assert.ok(!isPlaceholderOrigin('https://family-tree.demo.workers.dev'));
   assert.equal(normaliseOrigin(' https://a.demo.workers.dev/some/path '), 'https://a.demo.workers.dev');
   assert.throws(() => normaliseOrigin('http://a.demo.workers.dev'), /https/);
 });

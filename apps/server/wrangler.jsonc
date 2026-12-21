@@ -73,7 +73,7 @@
 
   "env": {
     "staging": {
-      "name": "family-tree-staging",
+      "name": "family-tree",
       "durable_objects": {
         "bindings": [{ "name": "TREE", "class_name": "TreeDO" }]
       },
@@ -90,10 +90,10 @@
       "secrets": { "required": ["SESSION_SECRET"] },
       "vars": {
         // REPLACE "your-subdomain" with your workers.dev subdomain (Cloudflare dashboard >
-        // Workers & Pages), e.g. "https://family-tree-staging.asha-demo.workers.dev": the
+        // Workers & Pages), e.g. "https://family-tree.asha-demo.workers.dev": the
         // Worker's own URL, which serves both the web app and the API. Google sign-in's
         // redirect URI and invite links are built from it. See docs/deploy-staging.md.
-        "APP_ORIGIN": "https://family-tree-staging.your-subdomain.workers.dev",
+        "APP_ORIGIN": "https://family-tree.your-subdomain.workers.dev",
         // Test sign-in: no email; codes are shown on the page to the testers listed in the
         // SCREEN_CODE_EMAILS secret who also give the SCREEN_CODE_KEY secret (src/auth/screen-codes.ts).
         "EMAIL_MODE": "screen"

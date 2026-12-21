@@ -154,7 +154,7 @@ stored rejections are capped at 1000 per member, and the projection shadow check
 | Environment | How it is selected | Worker | D1 database | R2 bucket |
 |---|---|---|---|---|
 | local (dev) | top level of `wrangler.jsonc`; `wrangler dev`, tests | `family-tree-dev` (not deployed) | `family-tree-accounts-dev` (local only) | `family-tree-media-dev` (local only) |
-| staging | `--env staging` | `family-tree-staging` | `family-tree-accounts-staging` | `family-tree-media-staging` |
+| staging | `--env staging` | `family-tree` (URL `https://family-tree.<subdomain>.workers.dev`) | `family-tree-accounts-staging` | `family-tree-media-staging` |
 | production | `--env production` | `family-tree-production` | `family-tree-accounts-production` | `family-tree-media-production` |
 
 Each environment is a separate Worker with its own Durable Object namespace, database,
@@ -209,7 +209,7 @@ Objects, D1 and R2 are all available on it) and `npx wrangler login`. All comman
 4. **Origin and domain.** Set `env.<env>.vars.APP_ORIGIN` to the origin the Worker is
    served on, which is also the web app's origin (the Worker serves both). Staging's
    value is a placeholder: replace `your-subdomain` with your workers.dev subdomain, e.g.
-   `https://family-tree-staging.asha-demo.workers.dev`. Google sign-in's redirect URI and
+   `https://family-tree.asha-demo.workers.dev`. Google sign-in's redirect URI and
    invite links are built from it. A `*.workers.dev` URL works because the app and the
    API share that one origin (the cookie is host-only). Production's `.invalid` value
    waits for the real domain: add it with the commented `routes` entry, and set

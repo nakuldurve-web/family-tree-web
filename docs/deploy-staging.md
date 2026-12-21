@@ -1,7 +1,7 @@
 # Deploy a test copy (staging) on a free workers.dev address
 
 This guide puts the family-tree app on the internet at a free address like
-`https://family-tree-staging.<your-subdomain>.workers.dev`. You do not need a domain name,
+`https://family-tree.<your-subdomain>.workers.dev`. You do not need a domain name,
 DNS settings or an email provider. Sign-in uses **test sign-in**: you list your testers'
 email addresses and choose a shared **tester key**. On the sign-in page a tester enters
 their address and the key, and the page shows the 6-digit code instead of emailing it.
@@ -36,7 +36,7 @@ stays green.
 1. Create a free account at https://dash.cloudflare.com/sign-up and verify your email.
 2. Open **Workers & Pages** once. If it asks you to choose a `workers.dev` subdomain, pick
    one (for example your family name). Your app will be at
-   `https://family-tree-staging.<subdomain>.workers.dev`.
+   `https://family-tree.<subdomain>.workers.dev`.
 3. Open **R2 Object Storage** once and enable it. Cloudflare may ask for a payment card even
    though the free tier costs nothing at this size (it may not; this guide could not check).
 
@@ -76,7 +76,7 @@ Without the two test sign-in secrets or the two Google secrets, the app deploys 
 can sign in.
 
 Optional **variable** (same page, **Variables** tab): `APP_ORIGIN`, only if you want an
-address other than the automatic `https://family-tree-staging.<subdomain>.workers.dev`.
+address other than the automatic `https://family-tree.<subdomain>.workers.dev`.
 
 GitHub never shows a secret again after you save it, and it hides secrets in the logs.
 The deploy passes them straight to Cloudflare as Worker secrets.
@@ -96,7 +96,7 @@ in with a listed email and the tester key.
   deploy. Deleting a secret on GitHub does not remove it from the Worker; to turn test
   sign-in off, set `SCREEN_CODE_KEY` to a new value nobody has, or delete it in the
   Cloudflare dashboard (Worker → Settings → Variables and Secrets).
-- **Logs:** Cloudflare dashboard → Workers & Pages → `family-tree-staging` → **Logs**.
+- **Logs:** Cloudflare dashboard → Workers & Pages → `family-tree` → **Logs**.
 
 The rest of this guide is the manual way: deploying from your own computer with
 `wrangler`. Skip it if you use the GitHub deploy.
@@ -153,7 +153,7 @@ Choose any free name.
 Your staging address will be:
 
 ```
-https://family-tree-staging.<your-subdomain>.workers.dev
+https://family-tree.<your-subdomain>.workers.dev
 ```
 
 If you cannot find the subdomain, continue anyway. The first deploy (step 11) prints the
@@ -196,7 +196,7 @@ In `apps/server/wrangler.jsonc`, find `env.staging.vars.APP_ORIGIN` and put your
 there. Use `https://`, no trailing slash, and your own subdomain:
 
 ```jsonc
-"APP_ORIGIN": "https://family-tree-staging.asha-demo.workers.dev",
+"APP_ORIGIN": "https://family-tree.asha-demo.workers.dev",
 ```
 
 Leave `"EMAIL_MODE": "screen"` as it is. That is test sign-in.
@@ -253,7 +253,7 @@ npx wrangler deploy --env staging --secrets-file ~/staging-secrets.env
 
 On Windows, write the full path to the file instead of `~/staging-secrets.env`.
 
-The output ends with your address, `https://family-tree-staging.<your-subdomain>.workers.dev`.
+The output ends with your address, `https://family-tree.<your-subdomain>.workers.dev`.
 If it differs from what you put in step 8, correct `APP_ORIGIN` and deploy again (step 13).
 
 Then **delete the secrets file**. Cloudflare keeps the secrets now. Keep the tester key
@@ -336,9 +336,9 @@ alongside it.
    client**):
    - Application type: **Web application**.
    - **Authorized JavaScript origins:** your address,
-     `https://family-tree-staging.<your-subdomain>.workers.dev`.
+     `https://family-tree.<your-subdomain>.workers.dev`.
    - **Authorized redirect URIs:**
-     `https://family-tree-staging.<your-subdomain>.workers.dev/auth/google/callback`.
+     `https://family-tree.<your-subdomain>.workers.dev/auth/google/callback`.
      For local development, also add `http://localhost:5173/auth/google/callback`.
    - Create it, then copy the **Client ID** and the **Client secret**.
 5. Give them to the server. **If you deploy from GitHub:** add them as the repository
