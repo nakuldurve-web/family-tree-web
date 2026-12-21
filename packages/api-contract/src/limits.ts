@@ -62,6 +62,18 @@ export const MAX_MESSAGE_BYTES = 1_000_000;
 export const MAX_REQUEST_BODY_BYTES = 1_000_000;
 
 /**
+ * Largest body of the importTree route (POST /trees/:id/import), in bytes: the
+ * records of a whole family file converted in the browser. It is the only
+ * route with a larger cap than MAX_REQUEST_BODY_BYTES (its RouteDef carries it
+ * as `maxBodyBytes`); servers enforce it on the declared length and while
+ * reading. About 30,000 people with names, events and links fit.
+ */
+export const MAX_IMPORT_BODY_BYTES = 16_000_000;
+
+/** Most records (all kinds together) in one importTree request. */
+export const MAX_IMPORT_RECORDS = 250_000;
+
+/**
  * Largest snapshot: UTF-8 bytes of the JSON text of its `state` (the viewer's
  * projected TreeState). A snapshot whose single `snapshot` message would exceed
  * MAX_MESSAGE_BYTES travels as `snapshot-chunk` messages; one larger than this

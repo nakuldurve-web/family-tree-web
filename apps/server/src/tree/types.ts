@@ -1,5 +1,5 @@
 /** Types and constants shared by the Worker and the TreeDO. */
-import { MAX_CLOCK_SKEW_MS, SYNC_MAX_OPS_PER_MINUTE, SYNC_MAX_REJECTED_PER_MINUTE, type ApiErrorCode, type Plan } from '@ft/api-contract';
+import { MAX_CLOCK_SKEW_MS, SYNC_MAX_OPS_PER_MINUTE, SYNC_MAX_REJECTED_PER_MINUTE, type ApiErrorCode, type ApiIssue, type ImportTreeCounts, type Plan } from '@ft/api-contract';
 import type { EngineLimits } from '@ft/tree-engine';
 import type { MediaKind, Role, TreeSettings } from '@ft/core';
 
@@ -125,6 +125,11 @@ export type RpcResult<T extends object = object> = ({ ok: true } & T) | RpcRefus
 export function refusal(code: ApiErrorCode, message: string, field?: string): RpcRefusal {
   return { ok: false, code, message, ...(field !== undefined ? { field } : {}) };
 }
+
+/** TreeDO.importRecords's answer: what was stored, or a refusal (with the first problems for 'validation-failed'). */
+export type ImportRpcResult =
+  | { ok: true; counts: ImportTreeCounts; seq: number; commits: number }
+  | (RpcRefusal & { issues?: ApiIssue[] });
 
 /** Roles that can edit others' data (and count against the free plan's editor limit). */
 export const EDITING_ROLES: ReadonlySet<Role> = new Set<Role>(['owner', 'admin', 'editor']);

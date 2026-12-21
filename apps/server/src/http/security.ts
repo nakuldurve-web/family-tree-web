@@ -17,11 +17,13 @@
  *   request is judged by that header alone, never by a cookie.
  * - Bodies whose declared length exceeds MAX_REQUEST_BODY_BYTES are refused
  *   before anything reads them (streamed bodies are capped while reading).
- *   Media uploads (PUT /media/upload/…) are exempt: their limit is the size
- *   their signed URL allows, enforced by the upload route.
+ *   A contract route with its own `maxBodyBytes` (importTree, up to
+ *   MAX_IMPORT_BODY_BYTES) is held to that instead. Media uploads
+ *   (PUT /media/upload/…) are exempt: their limit is the size their signed URL
+ *   allows, enforced by the upload route.
  */
 import type { MiddlewareHandler } from 'hono';
-import { MAX_REQUEST_BODY_BYTES } from '@ft/api-contract';
+import { findRoute, MAX_REQUEST_BODY_BYTES, maxBodyBytesOf } from '@ft/api-contract';
 import { appOrigin } from '../config';
 import type { AppEnv } from '../env';
 import { hasSessionCookie } from '../auth/sessions';
@@ -89,14 +91,22 @@ export const preflight: MiddlewareHandler<AppEnv> = async (c, next) => {
 /** Path prefix of media uploads, which carry files larger than JSON bodies. */
 export const MEDIA_UPLOAD_PREFIX = '/media/upload/';
 
+/** The body cap of a request: its contract route's (importTree has a larger one), else MAX_REQUEST_BODY_BYTES. */
+export function bodyCapOf(method: string, pathname: string): number {
+  const match = findRoute(method, pathname);
+  return match ? maxBodyBytesOf(match.route) : MAX_REQUEST_BODY_BYTES;
+}
+
 /** Refuses a declared body size over the limit before anything reads the body (media uploads excepted). */
 export const bodyLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.req.method === 'PUT' && new URL(c.req.url).pathname.startsWith(MEDIA_UPLOAD_PREFIX)) return next();
+  const pathname = new URL(c.req.url).pathname;
+  if (c.req.method === 'PUT' && pathname.startsWith(MEDIA_UPLOAD_PREFIX)) return next();
   const declared = c.req.header('Content-Length');
   if (declared !== undefined) {
     const n = Number(declared);
     if (!Number.isFinite(n) || n < 0) throw new ApiError('bad-request', 'invalid Content-Length');
-    if (n > MAX_REQUEST_BODY_BYTES) throw new ApiError('payload-too-large', `request bodies are limited to ${MAX_REQUEST_BODY_BYTES} bytes`);
+    const cap = n > MAX_REQUEST_BODY_BYTES ? bodyCapOf(c.req.method, pathname) : MAX_REQUEST_BODY_BYTES;
+    if (n > cap) throw new ApiError('payload-too-large', `request bodies are limited to ${cap} bytes`);
   }
   await next();
 };

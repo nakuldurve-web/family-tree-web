@@ -1,0 +1,118 @@
+/**
+ * Converts a family file into the records of an import, in the browser (the
+ * server never sees the file). Loaded on demand (`import('./parse')`) so the
+ * importers stay out of the main bundle; the Excel reader (exceljs, about a
+ * megabyte) is a further chunk, loaded only for a spreadsheet.
+ *
+ * Supported:
+ * - the old family website's spreadsheet (.xlsx; parseLegacyWorkbook and
+ *   importLegacy, Marathi naming rules: that site was one Marathi family's);
+ * - GEDCOM 5.5.1 and 7 (.ged / .gedcom), as Ancestry, MyHeritage,
+ *   FamilySearch and other family tree programs export it;
+ * - this app's own JSON backup (.json).
+ *
+ * Nothing here logs: the file holds personal data.
+ */
+import { MAX_IMPORT_BODY_BYTES, type ImportSource } from '@ft/api-contract';
+import type { TreeState, UserId } from '@ft/core';
+import { ImportError, importGedcom, importJson, importLegacy, toImportRecords, type ImportReport } from '@ft/import-export/portable';
+import { ImportProblem, type ParsedImport } from './types';
+
+/** Files larger than this are refused before they are read (a family file is far smaller). */
+export const MAX_FILE_BYTES = 64 * 1024 * 1024;
+
+export interface ParseContext {
+  /** The importing user: the author of every record. */
+  owner: UserId;
+  now: number;
+  /** The tree's name (the importers want one; the tree keeps its own anyway). */
+  treeName: string;
+}
+
+const lower = (s: string): string => s.toLowerCase();
+
+/** The kind of file, from its name and first bytes; null when it is none of the supported ones. */
+export function detectSource(name: string, bytes: Uint8Array): ImportSource | 'xls' | null {
+  const n = lower(name);
+  const zip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  const ole = bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0;
+  if (zip && (n.endsWith('.xlsx') || !/\.(ged|gedcom|json)$/.test(n))) return 'legacy-xlsx';
+  if (ole || n.endsWith('.xls')) return 'xls';
+  if (n.endsWith('.ged') || n.endsWith('.gedcom')) return 'gedcom';
+  if (n.endsWith('.json')) return 'ft-json';
+  const head = decodeText(bytes.subarray(0, 512)).replace(/^\uFEFF/, '').trimStart();
+  if (head.startsWith('{')) return 'ft-json';
+  if (/^0\s+HEAD\b/.test(head)) return 'gedcom';
+  return null;
+}
+
+/**
+ * Text of a file: UTF-8 or UTF-16 by byte-order mark, otherwise UTF-8 when it
+ * decodes cleanly, otherwise Windows-1252 (older GEDCOM files; the GEDCOM
+ * importer warns when the file declares another character set).
+ */
+export function decodeText(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+function reportFacts(report: ImportReport | null): ParsedImport['report'] {
+  if (!report) return { merged: 0, sexGuessed: 0, sexUnknown: 0 };
+  return { merged: report.merges.length, sexGuessed: report.inferredSexes.length, sexUnknown: report.unknownSexes.length };
+}
+
+function rethrow(err: unknown): never {
+  if (err instanceof ImportProblem) throw err;
+  if (err instanceof ImportError) {
+    // The first line is the summary; the issues follow in `issues`.
+    throw new ImportProblem('unreadable', err.message.split('\n')[0] ?? err.message, err.issues);
+  }
+  throw new ImportProblem('unreadable', err instanceof Error ? err.message : String(err));
+}
+
+/** Reads, converts and prepares a family file (see the module doc). Throws ImportProblem. */
+export async function parseImportFile(file: { name: string; bytes: Uint8Array }, ctx: ParseContext): Promise<ParsedImport> {
+  if (file.bytes.length > MAX_FILE_BYTES) throw new ImportProblem('file-too-large', 'file too large');
+  if (file.bytes.length === 0) throw new ImportProblem('empty', 'empty file');
+  const source = detectSource(file.name, file.bytes);
+  if (source === 'xls') throw new ImportProblem('xls', 'old Excel format');
+  if (source === null) throw new ImportProblem('unsupported', 'unsupported file');
+
+  let state: TreeState;
+  let report: ImportReport | null = null;
+  try {
+    const base = { owner: ctx.owner, now: ctx.now, treeName: ctx.treeName || 'Family tree' };
+    if (source === 'legacy-xlsx') {
+      const { parseLegacyWorkbook } = await import('./workbook');
+      const data = await parseLegacyWorkbook(file.bytes);
+      ({ state, report } = importLegacy(data, { ...base, variant: 'india/mr' }));
+    } else if (source === 'gedcom') {
+      ({ state, report } = importGedcom(decodeText(file.bytes), base));
+    } else {
+      state = importJson(decodeText(file.bytes));
+    }
+  } catch (err) {
+    rethrow(err);
+  }
+
+  const prepared = toImportRecords(state, ctx.owner);
+  if (prepared.counts.persons === 0) throw new ImportProblem('no-people', 'no people');
+  const bodyBytes = new TextEncoder().encode(JSON.stringify({ source, records: prepared.records })).length;
+  const parsed: ParsedImport = {
+    source,
+    fileName: file.name,
+    records: prepared.records,
+    counts: prepared.counts,
+    skipped: prepared.skipped,
+    report: reportFacts(report),
+    warnings: report?.warnings ?? [],
+    bodyBytes,
+  };
+  if (bodyBytes > MAX_IMPORT_BODY_BYTES) throw new ImportProblem('too-large', `${bodyBytes} bytes`);
+  return parsed;
+}

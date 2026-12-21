@@ -124,7 +124,7 @@ environment, which also validates `wrangler.jsonc`. It then checks each bundle. 
 imports allowed are `cloudflare:*` (no Node built-ins). It may not contain exceljs, `eval`
 or `new Function` (workerd forbids them), or sources from `legacy/`. astronomy-engine and
 the culture packs must be bundled. The gzip size must stay under the 3 MiB Free plan
-limit. On 2026-12-21 the bundle was 977 KiB raw and 239 KiB gzip. Startup took about
+limit. On 2026-12-21 the bundle was 1013 KiB raw and 248 KiB gzip. Startup took about
 55-75 ms of CPU when last profiled (2026-12-20, at 919 KiB), measured locally (the
 platform limit is 1 s). Most of that is module evaluation and the India pack validating
 itself on import. `test/runtime.test.ts` runs astronomy-engine, Intl time zones and the
@@ -266,6 +266,28 @@ pnpm run db:migrate:production && pnpm run deploy:production
   request URL, and URLs carry invite codes and media tokens (and client IPs would be
   stored too). `npx wrangler tail --env <env>` streams logs live. It shows request URLs,
   so use it only for debugging.
+
+## Importing a family file
+
+`POST /trees/:id/import` (contract route `importTree`; `src/import.ts`, `TreeDO.importRecords`,
+`src/tree/import.ts`) loads the records of a family file into a new, empty tree. The web
+app converts the file in the browser (the legacy site's workbook, GEDCOM or a JSON backup)
+and sends only the records; the server never sees the file. Only the owner may import, and
+only while the tree has no people (deleted ones included), no other imported kind of
+record, no media and no pending suggestion ('conflict' otherwise). The server rewrites
+authorship to the owner (Person.createdBy, Note.authorUserId; an Attribute.consent stays
+only when the owner gave it), checks every record's row size and the merged state with
+core's `validateState` ('validation-failed' listing the first problems by record id), then
+applies the records as server ops by the owner: `batch` bodies of about 512 KB each, so each
+fits one sync message, all dry-run with `applyOp` before the first is committed. Connected
+clients receive them like any commit; history, undo and export work as usual. If a batch
+were refused after earlier ones were committed (in practice only a storage failure), the
+committed ones are undone and the import answers 'unavailable'; the tree then holds their
+deleted records and cannot take another import. The audit row `tree.imported` has counts
+only. This route alone accepts bodies up to `MAX_IMPORT_BODY_BYTES` (16 MB, the route's
+`maxBodyBytes`), checked on the declared length and while reading; every other route keeps
+the 1 MB `MAX_REQUEST_BODY_BYTES`. Imports are rate limited to 20 an hour per user. In
+local tests 2,000 people (1 MB) took about 0.6 s and 25,000 people (13 MB) about 4 s.
 
 ## The legacy family site deploys separately
 

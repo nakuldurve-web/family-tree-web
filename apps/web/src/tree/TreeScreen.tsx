@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@ft/core';
 import { api } from '../api/client';
 import { createKinship, createNamer, supportedVariant, VARIANTS } from '../domain/culture';
@@ -9,7 +9,7 @@ import { navigate, routePath } from '../router';
 import { useSession, type Me } from '../session';
 import { safeLocalStorage } from '../sync/storage';
 import { AccountMenu } from '../ui/AccountMenu';
-import { Link } from '../ui/common';
+import { Link, Modal } from '../ui/common';
 import { useToast } from '../ui/toast';
 import { InvitePanel } from './InvitePanel';
 import { PeopleList } from './PeopleList';
@@ -18,8 +18,12 @@ import { PersonPanel } from './PersonPanel';
 import { ReviewPanel, pendingCounts } from './ReviewPanel';
 import { TreeView, type TreeMode } from './TreeView';
 import { useTreeSync } from './useTreeSync';
+import { importBlocker, type ImportBlocker } from '../import/eligibility';
 
 type Tab = 'tree' | 'people' | 'invite' | 'review';
+
+/** Loaded when first opened: the import flow is rare and stays out of the main bundle. */
+const ImportDialog = lazy(() => import('../import/ImportDialog').then((m) => ({ default: m.ImportDialog })));
 
 const variantKey = (treeId: string, userId: string) => `ft.variant.${userId}.${treeId}`;
 
@@ -53,6 +57,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [focusId, setFocusId] = useState<Id | null>(personId ?? null);
   const [onboarded, setOnboarded] = useState<Id | null>(null);
   const [invitePerson, setInvitePerson] = useState<Id | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
 
   const variant = supportedVariant(variantChoice ?? state?.settings.defaultVariant);
@@ -100,6 +106,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const treeName = state?.settings.name ?? me.trees.find((x) => x.id === treeId)?.name ?? '';
   const reviewCount = state ? pendingCounts(state, userId, role) : 0;
   const claim = state ? pendingClaimOf(state, userId) : null;
+  const blocker: ImportBlocker | null = state ? importBlocker(state, role) : 'not-owner';
 
   useEffect(() => {
     document.title = treeName ? `${treeName} · ${t('app.name')}` : t('app.name');
@@ -131,6 +138,11 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           <span className="status-text">{t(`tree.status.${status}` as MessageKey)}</span>
           {pending > 0 && <span className="status-pending">{pending}</span>}
         </span>
+        {state && (
+          <button type="button" className="icon-button tree-menu-button" aria-label={t('treeMenu.open')} onClick={() => setMenuOpen(true)}>
+            <span aria-hidden="true">⋯</span>
+          </button>
+        )}
         <AccountMenu me={me} />
       </header>
       <nav className="tabs" aria-label={treeName}>
@@ -151,6 +163,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           people.length === 0 && !viewerPersonId ? (
             <Onboarding
               canAdd={canPropose(role)}
+              {...(blocker === null ? { onImport: () => setImportOpen(true) } : {})}
               onSubmit={(input) => {
                 if (!role) return;
                 const r = addSelfOp({ state, userId, now: Date.now() }, { ...input }, role);
@@ -207,6 +220,31 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         )}
       </main>
 
+      {menuOpen && (
+        <TreeMenu
+          blocker={blocker}
+          onClose={() => setMenuOpen(false)}
+          onImport={() => {
+            setMenuOpen(false);
+            setImportOpen(true);
+          }}
+        />
+      )}
+      {importOpen && (
+        <Suspense fallback={null}>
+        <ImportDialog
+          treeId={treeId}
+          treeName={treeName}
+          ownerId={userId}
+          onClose={() => setImportOpen(false)}
+          onFinished={(view) => {
+            setImportOpen(false);
+            setTab(view === 'people' ? 'people' : 'tree');
+          }}
+        />
+        </Suspense>
+      )}
+
       {state && selectedId && tab === 'tree' && (
         <PersonPanel
           key={selectedId}
@@ -234,14 +272,41 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   );
 }
 
-function Onboarding({ canAdd, onSubmit }: { canAdd: boolean; onSubmit(input: ReturnType<typeof emptyPerson>): void }) {
+function Onboarding({ canAdd, onSubmit, onImport }: { canAdd: boolean; onSubmit(input: ReturnType<typeof emptyPerson>): void; onImport?: () => void }) {
   return (
-    <div className="content narrow">
+    <div className="content narrow stack">
+      {onImport && (
+        <div className="card stack onboard-import">
+          <h2>{t('onboard.importTitle')}</h2>
+          <p className="muted">{t('onboard.importHelp')}</p>
+          <button type="button" className="button button-secondary" onClick={onImport}>
+            {t('onboard.import')}
+          </button>
+        </div>
+      )}
       <div className="card stack">
         <h2>{t('onboard.title')}</h2>
         <p className="muted">{t('onboard.intro')}</p>
         {canAdd && <PersonForm initial={emptyPerson('unknown', 'living')} submitLabel={t('common.save')} onSubmit={onSubmit} onCancel={() => navigate('/')} />}
       </div>
     </div>
+  );
+}
+
+/** Tree actions. Import is offered to the owner of an empty tree, and explained otherwise. */
+function TreeMenu({ blocker, onClose, onImport }: { blocker: ImportBlocker | null; onClose(): void; onImport(): void }) {
+  return (
+    <Modal title={t('treeMenu.title')} onClose={onClose}>
+      <div className="stack">
+        <button type="button" className="button button-secondary" disabled={blocker !== null} onClick={onImport} aria-describedby={blocker ? 'tree-menu-import-why' : undefined}>
+          {t('treeMenu.import')}
+        </button>
+        {blocker && (
+          <p id="tree-menu-import-why" className="muted small">
+            {t(blocker === 'not-owner' ? 'treeMenu.importNotOwner' : 'treeMenu.importNotEmpty')}
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }

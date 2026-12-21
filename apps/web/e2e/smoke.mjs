@@ -175,7 +175,7 @@ async function main() {
     await pb.screenshot({ path: join(SHOTS, '08-guest-tree.png') });
 
     // Live sync: the owner adds a spouse; the guest sees it without reloading.
-    await pa.getByRole('button', { name: 'Tree' }).click();
+    await pa.getByRole('button', { name: 'Tree', exact: true }).click();
     const open = pa.locator('.panel').getByRole('button', { name: 'Close' });
     if (await open.count()) await open.click();
     await card(svg, 'Asha').tap();

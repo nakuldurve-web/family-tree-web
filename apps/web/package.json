@@ -9,12 +9,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
-    "e2e": "node e2e/smoke.mjs"
+    "e2e": "node e2e/smoke.mjs",
+    "e2e:import": "node e2e/import.mjs"
   },
   "dependencies": {
     "@ft/api-contract": "workspace:*",
     "@ft/core": "workspace:*",
     "@ft/dates": "workspace:*",
+    "@ft/import-export": "workspace:*",
     "@ft/kinship": "workspace:*",
     "@ft/layout": "workspace:*",
     "@ft/names": "workspace:*",
@@ -28,6 +30,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "exceljs": "^4.4.0",
     "fake-indexeddb": "^6.2.9",
     "vite": "^7.3.8",
     "vitest": "^3.2.7"

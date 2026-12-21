@@ -5,7 +5,8 @@
  *   1. authentication: 'session' routes need a valid session (401 otherwise);
  *      'public' routes see the caller when valid credentials are sent;
  *   2. path parameters, query and JSON body are parsed with the route's schemas
- *      (422 with field issues; 400/413/415 for unreadable bodies);
+ *      (422 with field issues; 400/413/415 for unreadable bodies; the body is
+ *      capped at the route's maxBodyBytesOf while it is read);
  *   3. the handler runs with the parsed values;
  *   4. a JSON result is checked against the route's response schema before it
  *      is sent (strict schemas: nothing undeclared can leak); a mismatch is a
@@ -14,6 +15,7 @@
  */
 import {
   findRoute,
+  maxBodyBytesOf,
   queryObject,
   type ParsedRouteRequest,
   type RouteDef,
@@ -91,7 +93,7 @@ export class ApiRouter {
     const auth = await resolveAuth(c, now, route.auth === 'session');
     const params = route.params ? parseOr422(route.params, match.params, 'path parameters do not match the schema') : undefined;
     const query = route.query ? parseOr422(route.query, queryObject(url.searchParams), 'query parameters do not match the schema') : undefined;
-    const body = route.request ? parseOr422(route.request, await readJsonBody(c.req.raw), 'body does not match the schema') : undefined;
+    const body = route.request ? parseOr422(route.request, await readJsonBody(c.req.raw, maxBodyBytesOf(route)), 'body does not match the schema') : undefined;
 
     const result: unknown = await handler({
       name: match.name,

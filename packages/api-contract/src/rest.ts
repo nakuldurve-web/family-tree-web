@@ -13,7 +13,18 @@
  */
 import { z } from 'zod';
 import { GeoLocationSchema } from './dates';
-import { MAX_EMAIL, MAX_MESSAGE_TEXT, MAX_NAME, MAX_PATH_SEGMENT, MAX_REPORTED_ISSUES, MAX_STORAGE_KEY, MAX_STRING } from './limits';
+import {
+  MAX_EMAIL,
+  MAX_IMPORT_BODY_BYTES,
+  MAX_IMPORT_RECORDS,
+  MAX_MESSAGE_TEXT,
+  MAX_NAME,
+  MAX_PATH_SEGMENT,
+  MAX_REPORTED_ISSUES,
+  MAX_REQUEST_BODY_BYTES,
+  MAX_STORAGE_KEY,
+  MAX_STRING,
+} from './limits';
 import {
   CountrySchema,
   DisplayNameSchema,
@@ -28,7 +39,19 @@ import {
   clipText,
   uniqueArray,
 } from './primitives';
-import { MediaKindSchema, RoleSchema } from './records';
+import {
+  AttributeSchema,
+  LifeEventSchema,
+  MediaKindSchema,
+  NameSchema,
+  NoteSchema,
+  ParentLinkSchema,
+  PersonSchema,
+  PlaceSchema,
+  RoleSchema,
+  TieSchema,
+  UnionSchema,
+} from './records';
 import { checkMediaUpload, MediaMimeSchema } from './media';
 
 // ───────────── errors ─────────────
@@ -508,6 +531,108 @@ export const CheckoutRequestSchema = z
 
 export const CheckoutResponseSchema = z.object({ url: HttpUrlSchema }).strict();
 
+// ───────────── import ─────────────
+
+/** Where an import's records came from (converted in the browser; the server never sees the file). */
+export const IMPORT_SOURCES = ['legacy-xlsx', 'gedcom', 'ft-json'] as const;
+export const ImportSourceSchema = z.enum(IMPORT_SOURCES);
+export type ImportSource = z.infer<typeof ImportSourceSchema>;
+
+/**
+ * The record kinds an import carries, keyed like TreeState's collections. Media is
+ * not among them (no file exists for an imported media record), nor are members,
+ * claims, suggestions, term overrides or settings: the tree keeps its own.
+ */
+export const IMPORT_KINDS = ['persons', 'names', 'parentLinks', 'unions', 'ties', 'events', 'attributes', 'places', 'notes'] as const;
+export type ImportKind = (typeof IMPORT_KINDS)[number];
+
+const importArray = <S extends z.ZodTypeAny>(record: S) => z.array(record).max(MAX_IMPORT_RECORDS);
+
+const ImportRecordsObjectSchema = z
+  .object({
+    persons: importArray(PersonSchema),
+    names: importArray(NameSchema),
+    parentLinks: importArray(ParentLinkSchema),
+    unions: importArray(UnionSchema),
+    ties: importArray(TieSchema),
+    events: importArray(LifeEventSchema),
+    attributes: importArray(AttributeSchema),
+    places: importArray(PlaceSchema),
+    notes: importArray(NoteSchema),
+  })
+  .strict();
+
+/**
+ * The records of an import, as arrays of the wire records. Every record must be
+ * live (no `deletedAt`: a new tree starts without history), no person may carry
+ * `claimedBy` (claims are made in the tree), ids are unique within each kind,
+ * and there are at most MAX_IMPORT_RECORDS records in all. Authorship fields
+ * (Person.createdBy, Note.authorUserId, Attribute.consent) are rewritten by the
+ * server to the importing owner whatever they say.
+ */
+export const ImportRecordsSchema = ImportRecordsObjectSchema.superRefine((r, ctx) => {
+  let total = 0;
+  for (const kind of IMPORT_KINDS) {
+    const list = r[kind] as ReadonlyArray<{ id: string; deletedAt?: number; claimedBy?: string }>;
+    total += list.length;
+    const seen = new Set<string>();
+    let reported = 0;
+    for (let i = 0; i < list.length && reported < MAX_REPORTED_ISSUES; i++) {
+      const rec = list[i] as { id: string; deletedAt?: number; claimedBy?: string };
+      if (seen.has(rec.id)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [kind, i, 'id'], message: `id "${rec.id}" appears more than once` });
+        reported++;
+      }
+      seen.add(rec.id);
+      if (rec.deletedAt !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [kind, i, 'deletedAt'], message: 'imported records cannot be deleted ones' });
+        reported++;
+      }
+      if (rec.claimedBy !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [kind, i, 'claimedBy'], message: 'imported people cannot be claimed; members claim them in the tree' });
+        reported++;
+      }
+    }
+  }
+  if (total > MAX_IMPORT_RECORDS) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [], message: `at most ${MAX_IMPORT_RECORDS} records can be imported at once` });
+});
+export type ImportRecords = z.infer<typeof ImportRecordsSchema>;
+
+export const ImportTreeRequestSchema = z
+  .object({
+    source: ImportSourceSchema,
+    records: ImportRecordsSchema,
+  })
+  .strict();
+
+const countOf = z.number().int().nonnegative();
+
+/** Records stored, per kind. */
+export const ImportCountsSchema = z
+  .object({
+    persons: countOf,
+    names: countOf,
+    parentLinks: countOf,
+    unions: countOf,
+    ties: countOf,
+    events: countOf,
+    attributes: countOf,
+    places: countOf,
+    notes: countOf,
+  })
+  .strict();
+export type ImportTreeCounts = z.infer<typeof ImportCountsSchema>;
+
+export const ImportTreeResponseSchema = z
+  .object({
+    counts: ImportCountsSchema,
+    /** The tree's head after the import: a client that has seen this seq has every imported record. */
+    seq: z.number().int().nonnegative(),
+    /** Server ops the import was applied as (a large import is split so each op fits one sync message). */
+    commits: z.number().int().positive(),
+  })
+  .strict();
+
 // ───────────── route table ─────────────
 
 export type HttpMethod = 'GET' | 'POST' | 'DELETE';
@@ -525,6 +650,8 @@ export interface RouteDef {
   /** JSON 2xx body schema, or null for file downloads. */
   readonly response: z.ZodTypeAny | null;
   readonly responseType: 'json' | 'file';
+  /** Largest request body in bytes, when larger than MAX_REQUEST_BODY_BYTES (only importTree). */
+  readonly maxBodyBytes?: number;
 }
 
 export const ROUTES = {
@@ -749,6 +876,33 @@ export const ROUTES = {
     response: null,
     responseType: 'file',
   },
+  /**
+   * Loads a whole family file into a NEW, EMPTY tree in one step. The owner only
+   * (admins get 'forbidden'). The client converts the file in the browser
+   * (legacy family-site workbook, GEDCOM 5.5.1/7, or a JSON backup of this app)
+   * and sends only the resulting records (ImportTreeRequestSchema); media
+   * records are not imported. Refused with 'conflict' when the tree already
+   * has people (deleted ones included), any other imported kind of record, or
+   * pending suggestions; with 'validation-failed' (the first problems as
+   * issues) when the records break a tree rule (dangling references, cycles,
+   * two primary names …). The body may be up to MAX_IMPORT_BODY_BYTES (this
+   * route's maxBodyBytes) instead of MAX_REQUEST_BODY_BYTES; larger bodies get
+   * 'payload-too-large'. The records are applied as server ops by the owner
+   * (logged, broadcast to connected clients, exportable); a large import is
+   * split into several ops, each small enough for one sync message, all
+   * checked before the first is applied. The tree's settings are unchanged.
+   */
+  importTree: {
+    method: 'POST',
+    path: '/trees/:id/import',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: ImportTreeRequestSchema,
+    response: ImportTreeResponseSchema,
+    responseType: 'json',
+    maxBodyBytes: MAX_IMPORT_BODY_BYTES,
+  },
   checkout: {
     method: 'POST',
     path: '/trees/:id/checkout',
@@ -857,6 +1011,11 @@ export function findRoute(method: string, pathname: string): RouteMatch | null {
     if (!best || literals > best.literals) best = { match: { name, route, params }, literals };
   }
   return best?.match ?? null;
+}
+
+/** The largest request body a route accepts: its own `maxBodyBytes`, else MAX_REQUEST_BODY_BYTES. */
+export function maxBodyBytesOf(route: RouteDef): number {
+  return route.maxBodyBytes ?? MAX_REQUEST_BODY_BYTES;
 }
 
 /**

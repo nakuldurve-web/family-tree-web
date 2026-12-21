@@ -6,7 +6,7 @@ exists, how to run it, and what is still open.
 Phases 0, 1 and 2 of the plan are built: the shared packages, the India pack and the
 server. A first web app (`apps/web`, Phase 3) is built too; how to deploy it to a free
 `workers.dev` address is in `docs/deploy-staging.md`. There is no mobile app or payment integration yet. All 13 workspace
-packages type-check and their tests pass (3,513 tests, one opt-in benchmark skipped).
+packages type-check and their tests pass (3,546 tests, one opt-in benchmark skipped).
 
 ## Packages
 
@@ -16,7 +16,7 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 |---|---|---|
 | `@ft/dates` | `packages/dates` | 156 |
 | `@ft/core` | `packages/core` | 222 |
-| `@ft/api-contract` | `packages/api-contract` | 456 |
+| `@ft/api-contract` | `packages/api-contract` | 466 |
 | `@ft/kinship` | `packages/kinship` | 320 |
 | `@ft/layout` | `packages/layout` | 88 |
 | `@ft/names` | `packages/names` | 287 |
@@ -24,9 +24,9 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | `@ft/tree-engine` | `packages/tree-engine` | 125 (+1 skipped benchmark) |
 | `@ft/sync` | `packages/sync` | 197 |
 | `@ft/pack-india` | `packs/india` | 827 |
-| `@ft/import-export` | `packages/import-export` | 184 |
-| `@ft/server` | `apps/server` | 307 |
-| `@ft/web` | `apps/web` | 43 (+ a manual browser smoke test, `pnpm --filter @ft/web e2e`) |
+| `@ft/import-export` | `packages/import-export` | 188 |
+| `@ft/server` | `apps/server` | 318 |
+| `@ft/web` | `apps/web` | 51 (+ manual browser tests: `pnpm --filter @ft/web e2e` and `pnpm --filter @ft/web e2e:import`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -99,7 +99,9 @@ server built on `tree-engine` and a loopback transport. Property tests check con
 GEDCOM 7.0 export (with extensions for tithi dates, ties and multi-script names), and the
 legacy family-site workbook importer with a review report. `migrate-legacy.ts` is the
 one-off command-line migration; it refuses to write personal data inside the git tree.
-`@ft/import-export/portable` is the exceljs-free subset that the Worker bundles.
+`toImportRecords` turns an imported state into the records the import route takes.
+`@ft/import-export/portable` is the exceljs-free subset that the Worker and the web app's
+import chunk bundle.
 
 ## Server (`apps/server`)
 
@@ -115,15 +117,16 @@ Built so far:
 - **Sync and media:** the sync WebSocket with hibernation, the D1 membership mirror
   (outbox with retries), and private media through short-lived signed upload and download
   URLs.
-- **Requests and billing:** export (JSON or GEDCOM), the public removal-request form, and
-  a checkout route that answers 'unavailable'.
+- **Requests and billing:** export (JSON or GEDCOM), import of a family file into a new,
+  empty tree (`POST /trees/:id/import`, owner only, records converted in the browser, up to
+  16 MB), the public removal-request form, and a checkout route that answers 'unavailable'.
 - **Background work:** an hourly cron sweeps D1. A daily per-tree alarm writes a backup to
   R2 (newest 30 kept), prunes history by plan, purges deleted media after 30 days and
   checks socket sessions.
 - **Operations:** an audit log, rate limits, CSRF and CORS checks, and staging and
   production Wrangler environments with config tests.
 
-`check:bundle` passes at 976.9 KiB raw and 238.8 KiB gzip. CI (`.github/workflows/ci.yml`)
+`check:bundle` passes at 1012.7 KiB raw and 247.7 KiB gzip. CI (`.github/workflows/ci.yml`)
 runs install, typecheck, tests and the bundle check on every push and pull request. Details
 are in `apps/server/README.md`.
 
@@ -164,7 +167,7 @@ pnpm run check:bundle                 # deployability and bundle size
 - No Google or Apple sign-in, and no linked identities.
 - No full-text search on the server (FTS5). Search exists only client-side in `@ft/names`.
 - No public kinship finder (Phase 1b).
-- No route imports a migrated family backup into a tree, so the family has not been moved over yet.
+- Imports bring no photos: media records are left out (the legacy site's photo links are counted in the preview and dropped). The family has not been moved over yet; `docs/deploy-staging.md` ("Importing your family") says how.
 - Restoring a nightly backup is an operator RPC (`TreeDO.restoreBackup`) with no route or script. The op log is not in the backup.
 - Only Gregorian and Hindu calendars work. Other calendar ids throw `CalendarNotAvailableError`.
 - `@ft/sync` has only in-memory storage. There is no browser or mobile persistence adapter yet.
@@ -193,11 +196,13 @@ pnpm run check:bundle                 # deployability and bundle size
    views from `@ft/layout`, "start with yourself" onboarding, person editing and adding
    relatives, kinship lookup in mr/hi/en-IN, people search, invites (copy, WhatsApp, share
    sheet) and joining, the review queue, undo of your own edits, IndexedDB storage for
-   `@ft/sync`, and a Playwright smoke test. Still to do: history view, privacy centre,
-   photos, import and export, reminders settings, and Hindi and Marathi UI strings (the
-   `i18n` package). Before the pilot it also needs
-   an email provider, the domain, reminder emails, the family migration route, and the
-   legal review from plan §11.
+   `@ft/sync`, import of a family file into a new tree (the old site's spreadsheet, GEDCOM
+   or a JSON backup, parsed in the browser in a lazily loaded chunk), and Playwright smoke
+   and import tests. Still to do: history view, privacy centre, photos, export (download)
+   in the app, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
+   Before the pilot it also needs an email provider, the domain, reminder emails, moving
+   the family over (an import of the old site's spreadsheet), and the legal review from
+   plan §11.
 2. **Phase 4, plans and billing.** Razorpay (UPI AutoPay) and Stripe checkout, webhooks into
    `subscriptions`, the TreeDO plan snapshot refreshed over RPC, plan limits enforced, and
    the plan UI.

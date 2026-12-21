@@ -51,7 +51,7 @@ import {
   type RouteName,
   type RouteRequest,
 } from '../src/index';
-import { location, NOW } from './fixtures';
+import { location, minimalPerson, NOW } from './fixtures';
 
 const ok = (s: z.ZodTypeAny, v: unknown) => {
   const r = s.safeParse(v);
@@ -349,6 +349,8 @@ describe('route table', () => {
         // Profile and session additions.
         'POST /me',
         'POST /auth/logout-all',
+        // Import.
+        'POST /trees/:id/import',
       ].sort(),
     );
   });
@@ -464,6 +466,13 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   deleteAccount: { response: { ok: true } },
   listInvites: { response: [{ id: 'inv-1', role: 'viewer', expiresAt: NOW, maxUses: 1, uses: 0, autoApprove: false, createdAt: NOW, expired: false }] },
   revokeInvite: { response: { ok: true } },
+  importTree: {
+    request: {
+      source: 'gedcom',
+      records: { persons: [minimalPerson], names: [], parentLinks: [], unions: [], ties: [], events: [], attributes: [], places: [], notes: [] },
+    },
+    response: { counts: { persons: 1, names: 0, parentLinks: 0, unions: 0, ties: 0, events: 0, attributes: 0, places: 0, notes: 0 }, seq: 2, commits: 1 },
+  },
 };
 
 /** Top-level keys a schema cannot do without (an object schema, possibly wrapped in refinements). */

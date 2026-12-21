@@ -189,6 +189,38 @@ If sign-in says it is "limited to invited testers", the address is not on the li
 key is wrong. If it says sign-in is unavailable, a secret is missing, or the key is shorter
 than 12 characters.
 
+## Importing your family
+
+Instead of typing everyone in, the owner of a new tree can load a whole family file. To
+bring over the old family website's spreadsheet after deploying:
+
+1. Sign in and create a **new** tree (for example "Joshi family", kinship terms in Marathi).
+   Importing works only while the tree is empty.
+2. On the "Start with yourself" screen, tap **Import a family file** (it is also in the
+   tree's **⋯** menu, greyed out once the tree has people).
+3. Tap **Choose a file** and pick `legacy/family-site/data.xlsx` from your computer (the copy
+   in your clone of this repository). The file is read in your browser; only the family
+   records are sent to the server, and nothing is written to the repository.
+4. Check the preview: how many people, couples, parent links and notes it found, the photos
+   it leaves out (photos are not imported yet), and the list of things to check after
+   importing (guessed sexes, merged duplicates, odd names). The list names your relatives;
+   it stays in your browser.
+5. Tap **Import N people**. When it is done, tap **Find myself in the list**, pick yourself
+   and tap **This is me**. The tree then shows what you call everyone.
+
+The same button takes a GEDCOM file (`.ged`, exported from Ancestry, MyHeritage,
+FamilySearch, Gramps and most family tree programs) or a backup downloaded from this app
+(`.json`). One import can carry up to 16 MB of records, about 30,000 people. If the server
+refuses the file because it breaks a tree rule (for example someone listed as their own
+ancestor), nothing is imported and the problems are listed by record id; fix the file or
+ask for help. To try again from scratch, delete the tree and create a new one.
+
+The Workers Free plan limits CPU time per request. A family of a few thousand people
+imports in well under a second of server time in local tests (2,000 people: about 0.6 s;
+25,000 people: about 4 s, measured locally). A very large file may exceed the Free plan's
+limit; if the import then fails with a server error, nothing was stored in most cases, but
+if the tree shows some of the people, delete it and import into a new tree on the Paid plan.
+
 ## 13. Later changes
 
 - **Deploy new code:** at the repository root, run `git pull` and

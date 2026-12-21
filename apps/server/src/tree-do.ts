@@ -22,7 +22,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { activeMember, authorize, emptyTree, type MediaItem, type Member, type OpBody, type Role, type TreeState } from '@ft/core';
-import { MAX_NAME, mediaStorageKey, PLANS, SYNC_PING_TEXT, SYNC_PONG_TEXT, syncCloseCode, type Plan, type WsErrorCode } from '@ft/api-contract';
+import { MAX_NAME, mediaStorageKey, PLANS, SYNC_PING_TEXT, SYNC_PONG_TEXT, syncCloseCode, type ImportRecords, type Plan, type WsErrorCode } from '@ft/api-contract';
 import { TreeEngine, type ConnectionMeta, type ConnectionSink, type EngineConnection, type Outcome, type Today } from '@ft/tree-engine';
 import { SESSION_MAX_AGE_MS } from './auth/policy';
 import type { Env } from './env';
@@ -38,6 +38,7 @@ import {
   UPLOAD_URL_TTL_MS,
 } from './tree/media-store';
 import { planErasure, releasedBy, type ErasurePlan } from './tree/erasure';
+import { planImport } from './tree/import';
 import { deletedAccounts, initialPayload, writeMirrorPayload, type MirrorPayload } from './tree/mirror';
 import { nameRulesFor } from './tree/names';
 import { checkPolicy, EXTERNAL_KEY_PREFIX, mediaBytes, type PolicyRules } from './tree/policy';
@@ -52,6 +53,7 @@ import {
   refusal,
   TREE_NOT_FOUND_MESSAGE,
   type AcceptInviteRpc,
+  type ImportRpcResult,
   type InitResult,
   type InvitePreviewRpc,
   type MediaAccessRpc,
@@ -884,6 +886,56 @@ export class TreeDO extends DurableObject<Env> {
     const engine = this.engine;
     if (!engine || !activeMember(engine.state, userId)) return null;
     return engine.projectedState(userId);
+  }
+
+  /**
+   * Loads the records of a family file into this tree (the importTree route).
+   * Only the owner may, only into an empty tree (tree/import.ts plans and
+   * checks everything first). The records go in as server ops by the owner,
+   * in order, each broadcast to connected clients like any commit. Nothing is
+   * logged about the records. If the engine refused a batch after earlier ones
+   * were committed (the plan's dry run makes that a storage failure, in
+   * practice), the committed ones are undone and the import is refused: the
+   * tree then holds their deleted records, so it can no longer take an import.
+   */
+  async importRecords(userId: string, records: ImportRecords): Promise<ImportRpcResult> {
+    const engine = this.engine;
+    if (!engine) return refusal('not-found', TREE_NOT_FOUND_MESSAGE);
+    const m = activeMember(engine.state, userId);
+    if (!m) return refusal('not-found', TREE_NOT_FOUND_MESSAGE);
+    if (m.role !== 'owner') return refusal('forbidden', 'only the owner of the tree can import a family file');
+    const plan = planImport(engine.state, records, userId, Date.now());
+    if (!plan.ok) return { ok: false, code: plan.code, message: plan.message, ...(plan.issues ? { issues: plan.issues } : {}) };
+    const done: string[] = [];
+    for (const body of plan.batches) {
+      const opId = crypto.randomUUID();
+      let out: Outcome;
+      try {
+        out = engine.submitServerOp(body, { actor: userId, opId });
+      } catch (err) {
+        console.error(`[tree ${this.treeId}] import: storing part ${done.length + 1} of ${plan.batches.length} failed:`, err instanceof Error ? err.message : 'error');
+        out = { kind: 'rejected', code: 'invalid', message: 'storage failed' };
+      }
+      if (out.kind === 'applied') {
+        done.push(opId);
+        continue;
+      }
+      // Codes only: a rejection message names records by id, never their contents.
+      console.error(`[tree ${this.treeId}] import: part ${done.length + 1} of ${plan.batches.length} was refused (${out.kind === 'rejected' ? out.code : out.kind}); undoing ${done.length}`);
+      for (const undone of done.reverse()) {
+        try {
+          const u = engine.undo({ opId: undone, undoOpId: crypto.randomUUID(), requester: userId });
+          if (u.kind !== 'applied') console.error(`[tree ${this.treeId}] import: could not undo a part (${u.kind === 'rejected' ? u.code : u.kind})`);
+        } catch (err) {
+          console.error(`[tree ${this.treeId}] import: could not undo a part:`, err instanceof Error ? err.message : 'error');
+        }
+      }
+      this.projections.clear();
+      return refusal('unavailable', 'the import stopped part-way and was undone; create a new tree and import the file again');
+    }
+    this.projections.clear();
+    await this.flush();
+    return { ok: true, counts: plan.counts, seq: engine.seq, commits: plan.batches.length };
   }
 
   /**

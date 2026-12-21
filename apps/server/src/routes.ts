@@ -4,6 +4,7 @@ import { registerAuthRoutes } from './auth/routes';
 import { registerBillingRoutes } from './billing';
 import { registerExportRoutes } from './export';
 import { ApiRouter } from './http/router';
+import { registerImportRoutes } from './import';
 import { registerInviteRoutes } from './invites';
 import { registerMediaRoutes } from './media';
 import { registerMeRoutes } from './me';
@@ -18,6 +19,7 @@ export function buildApiRouter(): ApiRouter {
   registerInviteRoutes(api);
   registerMediaRoutes(api);
   registerExportRoutes(api);
+  registerImportRoutes(api);
   registerPublicRoutes(api);
   registerBillingRoutes(api);
   registerAccountRoutes(api);

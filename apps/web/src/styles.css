@@ -994,6 +994,60 @@ select:focus-visible {
   }
 }
 
+/* ── import ── */
+.import-counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.5rem;
+}
+.import-counts li {
+  background: var(--brand-soft);
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+.import-counts strong {
+  display: block;
+  font-size: 1.25rem;
+}
+.import-warnings {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+}
+.import-warnings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.import-warnings ul,
+.import-issues {
+  max-height: 14rem;
+  overflow-y: auto;
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.import-warnings li + li,
+.import-issues li + li {
+  margin-top: 0.25rem;
+}
+.import-choose .button,
+.import-preview .button,
+.import-done .button {
+  width: 100%;
+}
+.import-choose label.button {
+  cursor: pointer;
+}
+.topbar .tree-menu-button {
+  font-size: 1.25rem;
+}
+
 /* ── toasts ── */
 .toasts {
   position: fixed;

@@ -87,6 +87,9 @@ importers:
       '@ft/dates':
         specifier: workspace:*
         version: link:../../packages/dates
+      '@ft/import-export':
+        specifier: workspace:*
+        version: link:../../packages/import-export
       '@ft/kinship':
         specifier: workspace:*
         version: link:../../packages/kinship
@@ -121,6 +124,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^5.2.0
         version: 5.2.0(vite@7.3.8(@types/node@22.20.8)(tsx@4.23.16))
+      exceljs:
+        specifier: ^4.4.0
+        version: 4.4.0
       fake-indexeddb:
         specifier: ^6.2.9
         version: 6.2.9

@@ -63,6 +63,8 @@ export const RATE_LIMITS = {
   mediaUploadPerUser: { name: 'media-upload-user', limit: 300, windowMs: HOUR },
   /** Exports one user makes (each projects the whole tree). */
   exportPerUser: { name: 'export-user', limit: 30, windowMs: HOUR },
+  /** Imports one user attempts (each sends up to MAX_IMPORT_BODY_BYTES and is checked in full). */
+  importPerUser: { name: 'tree-import-user', limit: 20, windowMs: HOUR },
   /** Public removal requests from one client. */
   removalPerIp: { name: 'removal-ip', limit: 5, windowMs: HOUR },
   /** Removal requests naming one tree hint (stops flooding one tree's admins with email). */
