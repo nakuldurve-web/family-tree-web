@@ -13,7 +13,7 @@
  * Storage is shared by the tests of one file, so every test should use fresh
  * emails (`uniqueEmail`) and client IPs (`randomIp`) to stay independent.
  */
-import { env, SELF } from 'cloudflare:test';
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from 'cloudflare:test';
 import { expect, vi } from 'vitest';
 import {
   API_ERROR_STATUS,
@@ -33,6 +33,8 @@ import {
   type RouteResponse,
   type Routes,
 } from '@ft/api-contract';
+import type { Env } from '../src/env';
+import worker from '../src/index';
 
 /** The Worker's own origin in tests (a loopback host, as the dev-only email modes require). */
 export const BASE = 'http://localhost:8787';
@@ -301,4 +303,27 @@ export function restoreTime(): void {
 export async function sha256Hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ───────────── other configurations ─────────────
+
+/**
+ * A request to the Worker running with some variables or secrets overridden
+ * (e.g. EMAIL_MODE, GOOGLE_CLIENT_ID): calls its fetch handler directly with
+ * the test bindings plus `overrides`. Storage (D1, R2, Durable Objects) is the
+ * same as SELF's. The response is returned as is (redirects are not followed).
+ */
+export async function fetchWithEnv(
+  overrides: Partial<Record<keyof Env, string>>,
+  pathOrUrl: string,
+  init: RequestInit & { ip?: string; base?: string; cf?: Record<string, unknown> } = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('CF-Connecting-IP')) headers.set('CF-Connecting-IP', init.ip ?? randomIp());
+  const url = /^https?:/.test(pathOrUrl) ? pathOrUrl : `${init.base ?? BASE}${pathOrUrl}`;
+  const req = new Request(url, { ...init, headers, ...(init.cf ? { cf: init.cf } : {}) } as RequestInit);
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(req as Request<unknown, IncomingRequestCfProperties>, { ...env, ...overrides } as Env, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
 }

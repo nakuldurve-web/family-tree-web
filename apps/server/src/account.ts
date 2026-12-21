@@ -13,8 +13,9 @@
  * 3. In one D1 batch: the account row is scrubbed (email replaced by a
  *    placeholder, name and country cleared, deleted_at set; the row stays so
  *    content can still say "former member" and foreign keys hold), sessions,
- *    sign-in codes and memberships are deleted, the user's invites are
- *    revoked, and the deletion is audited (without the address). Consent
+ *    sign-in codes, linked sign-in identities (Google) and memberships are
+ *    deleted, the user's invites are revoked, and the deletion is audited
+ *    (without the address). Consent
  *    records are kept as evidence of what was agreed (they hold no contact
  *    data). The address can sign up again as a new account.
  */
@@ -60,6 +61,7 @@ export function registerAccountRoutes(api: ApiRouter): void {
       env.DB.prepare("UPDATE users SET email = ?, display_name = '', country = NULL, deleted_at = coalesce(deleted_at, ?) WHERE id = ?").bind(deletedEmail(userId), now, userId),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
       env.DB.prepare('DELETE FROM email_codes WHERE email = ?').bind(auth.user.email),
+      env.DB.prepare('DELETE FROM user_identities WHERE user_id = ?').bind(userId),
       env.DB.prepare('DELETE FROM memberships WHERE user_id = ?').bind(userId),
       env.DB.prepare('UPDATE invites SET revoked_at = coalesce(revoked_at, ?) WHERE created_by = ?').bind(now, userId),
       env.DB.prepare("INSERT INTO audit_log (at, actor_user_id, tree_id, action, detail_json) VALUES (?, ?, NULL, 'account.deleted', ?)").bind(

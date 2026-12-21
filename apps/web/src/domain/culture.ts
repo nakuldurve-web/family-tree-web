@@ -1,0 +1,90 @@
+/**
+ * Culture-pack glue: the India pack's variants, display names (@ft/names with the
+ * variant's name rules) and kinship terms (@ft/kinship with the pack's rules).
+ */
+import { createGraph, type Id, type TreeState, type UserId } from '@ft/core';
+import { computeKinship, overridesFromState, type KinshipResult } from '@ft/kinship';
+import { createNameResolver, createSearchIndex, type NameRules } from '@ft/names';
+import { resolvePackVariant } from '@ft/packs';
+import { indiaPack } from '@ft/pack-india';
+
+export interface VariantChoice {
+  /** "<pack>/<variant>" as trees store it. */
+  id: string;
+  label: string;
+  /** The language's own name, for compact pickers. */
+  short: string;
+  /** Script names are shown in (undefined: the pack's own preference, Devanagari first). */
+  script?: string;
+}
+
+/** The kinship languages a tree can use. */
+export const VARIANTS: readonly VariantChoice[] = [
+  { id: 'india/mr', label: 'Marathi', short: 'मराठी' },
+  { id: 'india/hi', label: 'Hindi', short: 'हिंदी' },
+  { id: 'india/en-IN', label: 'English (India)', short: 'English', script: 'Latn' },
+];
+
+export const DEFAULT_VARIANT = 'india/en-IN';
+
+/** A supported variant id: the tree's own if we know it, otherwise English (India). */
+export function supportedVariant(v: string | null | undefined): string {
+  return VARIANTS.some((x) => x.id === v) ? (v as string) : DEFAULT_VARIANT;
+}
+
+export function variantLabel(v: string): string {
+  return VARIANTS.find((x) => x.id === v)?.label ?? v;
+}
+
+const rulesCache = new Map<string, NameRules>();
+
+export function nameRulesFor(variant: string): NameRules {
+  const v = supportedVariant(variant);
+  let r = rulesCache.get(v);
+  if (!r) {
+    r = resolvePackVariant(indiaPack, v).names;
+    rulesCache.set(v, r);
+  }
+  return r;
+}
+
+export type Namer = (personId: Id) => string;
+
+/**
+ * Display names for one state and variant (built once per state; cheap per person).
+ * Placeholders and people without a visible name give "".
+ */
+export function createNamer(state: TreeState, variant: string, context: 'full' | 'short' = 'full'): Namer {
+  const v = supportedVariant(variant);
+  const resolve = createNameResolver(state, nameRulesFor(v));
+  const script = VARIANTS.find((x) => x.id === v)?.script;
+  return (personId) => resolve(personId, { context, ...(script ? { script } : {}) }).text;
+}
+
+export type Kinship = (targetId: Id) => KinshipResult | null;
+
+/**
+ * "What does the viewer call them?" for one state, viewer node and variant. Null for
+ * everyone when the viewer has no node (nothing claimed yet).
+ */
+export function createKinship(state: TreeState, viewerPersonId: Id | null | undefined, variant: string, userId: UserId | null): Kinship {
+  if (!viewerPersonId || !state.persons[viewerPersonId]) return () => null;
+  const v = supportedVariant(variant);
+  const graph = createGraph(state);
+  const overrides = overridesFromState(state, userId, v);
+  const cache = new Map<Id, KinshipResult>();
+  return (targetId) => {
+    let r = cache.get(targetId);
+    if (!r) {
+      r = computeKinship(state, viewerPersonId, targetId, indiaPack.kinship, v, { graph, overrides });
+      cache.set(targetId, r);
+    }
+    return r.source === 'none' ? null : r;
+  };
+}
+
+/** Cross-script person search over the state (Latin finds Devanagari names and back). */
+export function createSearch(state: TreeState, variant: string): (query: string, limit?: number) => Id[] {
+  const index = createSearchIndex(state, { rules: nameRulesFor(variant) });
+  return (query, limit) => (query.trim() === '' ? [] : index.search(query, limit));
+}

@@ -17,6 +17,7 @@ const TABLES = [
   'sessions',
   'subscriptions',
   'trees',
+  'user_identities',
   'users',
 ];
 
@@ -99,6 +100,17 @@ describe('accounts schema', () => {
     await env.DB.prepare(audit).bind(tid, 'tree.created', null).run();
   });
 
+  it('keeps one account per external identity', async () => {
+    const uid = await user();
+    const ins = 'INSERT INTO user_identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)';
+    const sub = id('sub');
+    await env.DB.prepare(ins).bind('google', sub, uid, 'a@example.com', 1).run();
+    expect(await fails(ins, 'google', sub, await user(), null, 1)).toBe(true);
+    expect(await fails(ins, 'github', id('sub'), uid, null, 1)).toBe(true);
+    expect(await fails(ins, 'google', '', uid, null, 1)).toBe(true);
+    expect(await fails(ins, 'google', id('sub'), 'no-such-user', null, 1)).toBe(true);
+  });
+
   it('uses an index for every lookup the server makes', async () => {
     const lookups: [string, string, unknown[]][] = [
       ['users by live email', 'SELECT id FROM users WHERE email = ? AND deleted_at IS NULL', ['a@example.com']],
@@ -129,6 +141,8 @@ describe('accounts schema', () => {
       ['invites a user created', 'UPDATE invites SET revoked_at = 1 WHERE created_by = ?', ['u']],
       ['admins of a tree', "SELECT u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tree_id = ? AND m.role IN ('owner', 'admin') AND m.removed_at IS NULL", ['t']],
       ['memberships of a user', 'DELETE FROM memberships WHERE user_id = ?', ['u']],
+      ['identity by provider subject', "SELECT u.id FROM user_identities i JOIN users u ON u.id = i.user_id WHERE i.provider = 'google' AND i.subject = ? AND u.deleted_at IS NULL", ['s']],
+      ['identities of a user', 'DELETE FROM user_identities WHERE user_id = ?', ['u']],
     ];
     for (const [label, sql, binds] of lookups) {
       const p = await plan(sql, ...binds);

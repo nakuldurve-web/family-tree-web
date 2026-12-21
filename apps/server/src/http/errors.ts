@@ -69,6 +69,8 @@ const PATH_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/^\/media\/upload\/[^/]*\/?$/, '/media/upload/:token'],
   [/^\/media\/file\/[^/]*\/?$/, '/media/file/:token'],
   [/^\/trees\/[^/]*\/sync\/?$/, '/trees/:id/sync'],
+  [/^\/auth\/google\/start\/?$/, '/auth/google/start'],
+  [/^\/auth\/google\/callback\/?$/, '/auth/google/callback'],
 ];
 
 /**

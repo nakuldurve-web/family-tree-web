@@ -4,8 +4,9 @@ As of 21 December 2026. The plan is `docs/implementation-plan.md`; this file say
 exists, how to run it, and what is still open.
 
 Phases 0, 1 and 2 of the plan are built: the shared packages, the India pack and the
-server. There is no web app, mobile app or payment integration yet. All 12 workspace
-packages type-check and their tests pass (3,434 tests, one opt-in benchmark skipped).
+server. A first web app (`apps/web`, Phase 3) is built too; how to deploy it to a free
+`workers.dev` address is in `docs/deploy-staging.md`. There is no mobile app or payment integration yet. All 13 workspace
+packages type-check and their tests pass (3,513 tests, one opt-in benchmark skipped).
 
 ## Packages
 
@@ -15,7 +16,7 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 |---|---|---|
 | `@ft/dates` | `packages/dates` | 156 |
 | `@ft/core` | `packages/core` | 222 |
-| `@ft/api-contract` | `packages/api-contract` | 454 |
+| `@ft/api-contract` | `packages/api-contract` | 456 |
 | `@ft/kinship` | `packages/kinship` | 320 |
 | `@ft/layout` | `packages/layout` | 88 |
 | `@ft/names` | `packages/names` | 287 |
@@ -24,7 +25,8 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | `@ft/sync` | `packages/sync` | 197 |
 | `@ft/pack-india` | `packs/india` | 827 |
 | `@ft/import-export` | `packages/import-export` | 184 |
-| `@ft/server` | `apps/server` | 273 |
+| `@ft/server` | `apps/server` | 307 |
+| `@ft/web` | `apps/web` | 43 (+ a manual browser smoke test, `pnpm --filter @ft/web e2e`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -186,11 +188,14 @@ pnpm run check:bundle                 # deployability and bundle size
 
 ## Next phases
 
-1. **Phase 3, web MVP (`apps/web`).** A React and Vite SPA served as Worker static assets:
-   onboarding wizard, tree views from `@ft/layout`, profiles and editing, invite sheet and
-   claim landing, review queue, history and undo, search, kinship lookup, privacy centre,
-   import and export, Hindi and Marathi UI (the `i18n` package), an IndexedDB or OPFS
-   adapter for `@ft/sync`, and Playwright end-to-end tests. Before the pilot it also needs
+1. **Phase 3, web MVP (`apps/web`).** A React and Vite SPA served as Worker static assets.
+   Built: sign-in (email code, on-screen test codes for an allowlist, Google), trees, tree
+   views from `@ft/layout`, "start with yourself" onboarding, person editing and adding
+   relatives, kinship lookup in mr/hi/en-IN, people search, invites (copy, WhatsApp, share
+   sheet) and joining, the review queue, undo of your own edits, IndexedDB storage for
+   `@ft/sync`, and a Playwright smoke test. Still to do: history view, privacy centre,
+   photos, import and export, reminders settings, and Hindi and Marathi UI strings (the
+   `i18n` package). Before the pilot it also needs
    an email provider, the domain, reminder emails, the family migration route, and the
    legal review from plan §11.
 2. **Phase 4, plans and billing.** Razorpay (UPI AutoPay) and Stripe checkout, webhooks into

@@ -12,8 +12,10 @@ export interface Env {
   /**
    * How sign-in emails are delivered (see src/email.ts): 'log' prints them to
    * the console and 'test' records them in a D1 table — both for local
-   * development and tests only, and refused on any non-loopback host; any other
-   * value names a provider, and one that is not implemented fails closed.
+   * development and tests only, and refused on any non-loopback host;
+   * 'screen' is test sign-in (src/auth/screen-codes.ts): no email at all, the
+   * code is shown on the page to invited testers; any other value names a
+   * provider, and one that is not implemented fails closed.
    */
   EMAIL_MODE: string;
   /**
@@ -25,6 +27,22 @@ export interface Env {
    * unaffected (their ids are plain SHA-256 of random tokens).
    */
   SESSION_SECRET: string;
+
+  // Optional secrets: never in wrangler.jsonc. Set them with `wrangler secret put <NAME> --env <env>`
+  // (or in .dev.vars locally) only where the feature is wanted; unset means the feature is off.
+
+  /**
+   * Test sign-in (EMAIL_MODE 'screen'): the invited testers' addresses, separated by commas
+   * or whitespace (matched case-insensitively). A secret so that no tester's address is
+   * ever committed.
+   */
+  SCREEN_CODE_EMAILS?: string;
+  /** Test sign-in: the testers' shared key, at least 12 characters (shorter turns test sign-in off). */
+  SCREEN_CODE_KEY?: string;
+  /** "Sign in with Google": the OAuth client id (src/auth/google.ts). Both Google values must be set. */
+  GOOGLE_CLIENT_ID?: string;
+  /** "Sign in with Google": the OAuth client secret. */
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 /** Hono environment of the app. */

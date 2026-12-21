@@ -1,24 +1,18 @@
-/** authEmailStart, authEmailVerify, authLogout, authLogoutAll. */
+/** authEmailStart, authEmailVerify, authMethods, authLogout, authLogoutAll. (Google sign-in: src/auth/google.ts.) */
 import { CLIENT_KIND_HEADER, NATIVE_CLIENT_KIND } from '@ft/api-contract';
 import { sessionSecret } from '../config';
 import { findOrCreateUser, meUser } from '../db/users';
-import { createEmailSender, signInCodeEmail } from '../email';
+import { createEmailSender, emailDeliveryAvailable, signInCodeEmail } from '../email';
 import { ApiError } from '../http/errors';
 import type { ApiRouter } from '../http/router';
 import { consumeCode, issueCode } from './email-codes';
-import { preferredLocale } from './locale';
+import { googleConfig } from './google';
+import { preferredLocale, requestCountry } from './locale';
 import { RATE_LIMITS } from './policy';
 import { enforceRateLimits, ipBucket } from './rate-limit';
-import { closeSessionSockets } from './session-sockets';
+import { SCREEN_MODE, screenCodeAllowed, screenCodeConfig } from './screen-codes';
+import { closeSessionSockets, replacePreviousBrowserSession } from './session-sockets';
 import { clearSessionCookie, createSession, deleteSession, deleteUserSessions, sessionCookie } from './sessions';
-
-/** The two-letter country Cloudflare derived from the client address, if usable. */
-function requestCountry(req: Request): string | null {
-  const cf = (req as Request & { cf?: { country?: unknown } }).cf;
-  const country = cf?.country;
-  // XX: unknown; T1: Tor.
-  return typeof country === 'string' && /^[A-Z]{2}$/.test(country) && country !== 'XX' && country !== 'T1' ? country : null;
-}
 
 /**
  * A native app asks for the token in the body with CLIENT_KIND_HEADER and sends
@@ -33,6 +27,12 @@ export function registerAuthRoutes(api: ApiRouter): void {
    * Always { ok: true } for a well-formed address (unless rate-limited or email
    * is down): no account lookup happens, so the answer and the email are the
    * same whether or not an account exists.
+   *
+   * Test sign-in (EMAIL_MODE 'screen', see screen-codes.ts): an allowlisted
+   * address with the testers' key gets { ok: true, testCode } and no email;
+   * anything else is 'forbidden' (the same answer whether the address or the
+   * key is wrong). The rate limits apply first, so the key cannot be guessed
+   * faster than codes can be requested. No other mode ever returns testCode.
    */
   api.on('authEmailStart', async ({ env, body, ip, now, req }) => {
     const secret = sessionSecret(env);
@@ -45,6 +45,18 @@ export function registerAuthRoutes(api: ApiRouter): void {
       ],
       now,
     );
+    if (env.EMAIL_MODE === SCREEN_MODE) {
+      const config = screenCodeConfig(env);
+      if (!config) {
+        console.error('[auth] test sign-in is not configured: set SCREEN_CODE_EMAILS and SCREEN_CODE_KEY (at least 12 characters)');
+        throw new ApiError('unavailable', 'sign-in is not available, try again later');
+      }
+      if (!(await screenCodeAllowed(config, body.email, body.testKey))) {
+        throw new ApiError('forbidden', 'test sign-in is limited to invited testers: check the address and the tester key');
+      }
+      const testCode = await issueCode(env.DB, secret, body.email, now);
+      return { ok: true as const, testCode };
+    }
     const sender = createEmailSender(env, req.url);
     const code = await issueCode(env.DB, secret, body.email, now);
     await sender.send({ to: body.email, ...signInCodeEmail(code) });
@@ -73,15 +85,19 @@ export function registerAuthRoutes(api: ApiRouter): void {
       now,
     );
     // The browser's previous session (if any) is replaced, not left behind (nor its sockets).
-    if (auth?.session.via === 'cookie') {
-      await deleteSession(env.DB, auth.session.id);
-      await closeSessionSockets(env, auth.user.id, [auth.session.id]);
-    }
+    await replacePreviousBrowserSession(env, auth ? { userId: auth.user.id, sessionId: auth.session.id, via: auth.session.via } : null);
     const session = await createSession(env.DB, user.id, now, req.headers.get('User-Agent'));
     if (wantsBearerToken(req)) return { user: meUser(user), session: { token: session.token, expiresAt: session.expiresAt } };
     c.header('Set-Cookie', sessionCookie(session.token));
     return { user: meUser(user) };
   });
+
+  /** Which sign-in methods work here, so the sign-in page offers only those. */
+  api.on('authMethods', ({ env, req }) => ({
+    email: emailDeliveryAvailable(env, req.url),
+    testCodes: screenCodeConfig(env) !== null,
+    google: googleConfig(env) !== null,
+  }));
 
   /** Ends this session and closes the sync sockets it opened, in every tree. */
   api.on('authLogout', async ({ c, env, auth }) => {

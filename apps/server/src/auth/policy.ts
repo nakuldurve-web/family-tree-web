@@ -49,6 +49,8 @@ export const RATE_LIMITS = {
   verifyPerEmailDaily: { name: 'verify-email-day', limit: 30, windowMs: DAY },
   /** Verify requests from one client. */
   verifyPerIp: { name: 'verify-ip', limit: 100, windowMs: HOUR },
+  /** Google sign-in callbacks from one client (each may cost a call to Google's token endpoint). */
+  googleCallbackPerIp: { name: 'google-callback-ip', limit: 50, windowMs: HOUR },
   /** Trees one user creates (each is a Durable Object with storage and a daily alarm). */
   createTreePerUser: { name: 'tree-create-user', limit: 20, windowMs: DAY },
   /** Invites one user creates. */

@@ -1,0 +1,35 @@
+{
+  "name": "@ft/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p .",
+    "e2e": "node e2e/smoke.mjs"
+  },
+  "dependencies": {
+    "@ft/api-contract": "workspace:*",
+    "@ft/core": "workspace:*",
+    "@ft/dates": "workspace:*",
+    "@ft/kinship": "workspace:*",
+    "@ft/layout": "workspace:*",
+    "@ft/names": "workspace:*",
+    "@ft/pack-india": "workspace:*",
+    "@ft/packs": "workspace:*",
+    "@ft/sync": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "fake-indexeddb": "^6.2.9",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  }
+}

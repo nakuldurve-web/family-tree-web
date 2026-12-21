@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest';
+import { applyOp, authorize, createGraph, emptyTree, validateState, type OpBody, type Role, type TreeState } from '@ft/core';
+import { ClientOpSchema } from '@ft/api-contract';
+import {
+  addChildOp,
+  addParentOp,
+  addSelfOp,
+  addSiblingOp,
+  addSpouseOp,
+  birthLinksOf,
+  claimOp,
+  deletePersonOp,
+  editPersonOp,
+  personInputOf,
+  singleParentChildren,
+  type OpCtx,
+  type PersonInput,
+} from '../src/domain/ops';
+import { createKinship, createNamer } from '../src/domain/culture';
+import { summarizeOps } from '../src/domain/summary';
+
+const OWNER = 'u-owner';
+const EDITOR = 'u-editor';
+const CONTRIB = 'u-contrib';
+const NOW = Date.UTC(2026, 11, 1);
+const TODAY = { year: 2026, month: 12, day: 1 };
+
+function tree(): TreeState {
+  let s = emptyTree({ name: 'Kulkarni family', packs: ['india'], defaultVariant: 'india/mr' }, OWNER, NOW, 'Asha');
+  for (const [userId, role] of [
+    [EDITOR, 'editor'],
+    [CONTRIB, 'contributor'],
+  ] as Array<[string, Role]>) {
+    s = applyOp(s, { type: 'member.put', member: { userId, role, joinedAt: NOW } }, { actor: OWNER, now: NOW }).state;
+  }
+  return s;
+}
+
+let seq = 0;
+const ctxFor = (state: TreeState, userId = OWNER): OpCtx => ({ state, userId, now: NOW, newId: () => `id-${++seq}` });
+
+/** Authorizes (expecting `kind`), checks the wire schema, applies and validates the result. */
+function commit(state: TreeState, body: OpBody, actor = OWNER, kind: 'allow' | 'suggest' = 'allow'): TreeState {
+  const decision = authorize(state, actor, body, TODAY);
+  expect(decision).toEqual({ kind });
+  const wire = ClientOpSchema.safeParse({ ...body, opId: crypto.randomUUID(), actor, hlc: '0000000000a:0000:w1' });
+  expect(wire.success, wire.success ? '' : JSON.stringify(wire.error.issues)).toBe(true);
+  const next = applyOp(state, body, { actor, now: NOW }).state;
+  expect(validateState(next)).toEqual([]);
+  return next;
+}
+
+const person = (given: string, surname: string, sex: PersonInput['sex'], extra: Partial<PersonInput> = {}): PersonInput => ({
+  given,
+  surname,
+  sex,
+  living: 'living',
+  ...extra,
+});
+
+function familyWithSelf() {
+  let s = tree();
+  const self = addSelfOp(ctxFor(s), person('Asha', 'Kulkarni', 'female', { birth: { year: 1990 } }), 'owner');
+  s = commit(s, self.op);
+  return { s, me: self.personId };
+}
+
+describe('start with yourself', () => {
+  it('creates the person and an approved claim for the owner', () => {
+    const { s, me } = familyWithSelf();
+    expect(s.persons[me]).toMatchObject({ sex: 'female', createdBy: OWNER, claimedBy: OWNER });
+    expect(s.members[OWNER]?.personId).toBe(me);
+    expect(Object.values(s.claims)).toEqual([expect.objectContaining({ personId: me, userId: OWNER, status: 'approved', decidedBy: OWNER })]);
+    expect(createNamer(s, 'india/en-IN')(me)).toBe('Asha Kulkarni');
+  });
+
+  it('an editor can only request the claim (an admin decides)', () => {
+    let s = tree();
+    const r = addSelfOp(ctxFor(s, EDITOR), person('Ravi', 'Kulkarni', 'male'), 'editor');
+    s = commit(s, r.op, EDITOR);
+    expect(Object.values(s.claims)[0]?.status).toBe('pending');
+    expect(s.persons[r.personId]?.claimedBy).toBeUndefined();
+  });
+
+  it('claims an existing node', () => {
+    let s = tree();
+    const p = addSelfOp(ctxFor(s, EDITOR), person('Meera', 'Kulkarni', 'female'), 'editor');
+    s = commit(s, p.op, EDITOR);
+    // A second node, unclaimed, that the owner claims as themselves.
+    const other = addSpouseOp(ctxFor(s), p.personId, person('Vikram', 'Kulkarni', 'male'));
+    s = commit(s, other.op);
+    s = commit(s, claimOp(ctxFor(s), other.personId, 'owner'));
+    expect(s.persons[other.personId]?.claimedBy).toBe(OWNER);
+  });
+
+  it('a second name in Devanagari is a variant of the first', () => {
+    let s = tree();
+    const r = addSelfOp(ctxFor(s), person('Asha', 'Kulkarni', 'female', { otherGiven: 'आशा', otherSurname: 'कुलकर्णी' }), 'owner');
+    s = commit(s, r.op);
+    const names = Object.values(s.names);
+    expect(names).toHaveLength(2);
+    const latn = names.find((n) => n.script === 'Latn');
+    const deva = names.find((n) => n.script === 'Deva');
+    expect(deva).toMatchObject({ variantOf: latn?.id, primary: true });
+    expect(createNamer(s, 'india/mr')(r.personId)).toBe('आशा कुलकर्णी');
+    expect(createNamer(s, 'india/en-IN')(r.personId)).toBe('Asha Kulkarni');
+  });
+});
+
+describe('adding relatives', () => {
+  it('add father, then mother: the second parent forms a couple with the first', () => {
+    let { s, me } = familyWithSelf();
+    const f = addParentOp(ctxFor(s), me, person('Ravi', 'Kulkarni', 'male', { birth: { year: 1960 } }));
+    s = commit(s, f.op);
+    const m = addParentOp(ctxFor(s), me, person('Meera', 'Kulkarni', 'female'));
+    s = commit(s, m.op);
+    const links = birthLinksOf(s, me);
+    expect(links.map((l) => l.parentId).sort()).toEqual([f.personId, m.personId].sort());
+    const unionIds = new Set(links.map((l) => l.unionId));
+    expect(unionIds.size).toBe(1);
+    const u = s.unions[[...unionIds][0] as string];
+    expect(u?.partners.slice().sort()).toEqual([f.personId, m.personId].sort());
+    const kin = createKinship(s, me, 'india/mr', OWNER);
+    expect(kin(f.personId)?.label).toBe('बाबा');
+    expect(kin(m.personId)?.label).toBe('आई');
+    expect(createKinship(s, me, 'india/en-IN', OWNER)(f.personId)?.label).toBe('father');
+    // A third parent is refused.
+    expect(() => addParentOp(ctxFor(s), me, person('X', 'Y', 'male'))).toThrow(/two parents/);
+  });
+
+  it('add sibling without parents creates placeholder parents; elder/younger sets the terms', () => {
+    let { s, me } = familyWithSelf();
+    const b = addSiblingOp(ctxFor(s), me, person('Ajay', 'Kulkarni', 'male'), 'elder');
+    s = commit(s, b.op);
+    const z = addSiblingOp(ctxFor(s), me, person('Anita', 'Kulkarni', 'female'), 'younger');
+    s = commit(s, z.op);
+    const parents = birthLinksOf(s, me).map((l) => s.persons[l.parentId]);
+    expect(parents).toHaveLength(2);
+    expect(parents.every((p) => p?.placeholder)).toBe(true);
+    expect(birthLinksOf(s, b.personId).map((l) => l.parentId).sort()).toEqual(birthLinksOf(s, me).map((l) => l.parentId).sort());
+    const kin = createKinship(s, me, 'india/mr', OWNER);
+    expect(kin(b.personId)?.label).toBe('दादा');
+    expect(kin(z.personId)?.label).toBe('धाकटी बहीण');
+    expect(createKinship(s, me, 'india/hi', OWNER)(b.personId)?.label).toBe('भैया');
+    expect(createGraph(s).siblingsOf(me).map((x) => x.relativeAge).sort()).toEqual(['elder', 'younger']);
+
+    // "Add father" now fills the placeholder father in: the siblings share him.
+    const f = addParentOp(ctxFor(s), me, person('Ravi', 'Kulkarni', 'male'));
+    s = commit(s, f.op);
+    expect(s.persons[f.personId]?.placeholder).toBeUndefined();
+    expect(birthLinksOf(s, b.personId).some((l) => l.parentId === f.personId)).toBe(true);
+    expect(createKinship(s, b.personId, 'india/en-IN', OWNER)(f.personId)?.label).toBe('father');
+    expect(createNamer(s, 'india/en-IN')(f.personId)).toBe('Ravi Kulkarni');
+  });
+
+  it('add sibling with known parents links the same parents and union', () => {
+    let { s, me } = familyWithSelf();
+    s = commit(s, addParentOp(ctxFor(s), me, person('Ravi', 'Kulkarni', 'male')).op);
+    s = commit(s, addParentOp(ctxFor(s), me, person('Meera', 'Kulkarni', 'female')).op);
+    const sib = addSiblingOp(ctxFor(s), me, person('Kiran', 'Kulkarni', 'male'), 'younger');
+    s = commit(s, sib.op);
+    const mine = birthLinksOf(s, me);
+    const theirs = birthLinksOf(s, sib.personId);
+    expect(theirs.map((l) => [l.parentId, l.unionId]).sort()).toEqual(mine.map((l) => [l.parentId, l.unionId]).sort());
+    expect(createKinship(s, me, 'india/en-IN', OWNER)(sib.personId)?.label).toBe('younger brother');
+  });
+
+  it('add spouse and children; the spouse can become the other parent of existing children', () => {
+    let { s, me } = familyWithSelf();
+    const son = addChildOp(ctxFor(s), me, person('Rohan', 'Kulkarni', 'male', { birth: { year: 2015 } }));
+    s = commit(s, son.op);
+    expect(singleParentChildren(s, me)).toEqual([son.personId]);
+    const sp = addSpouseOp(ctxFor(s), me, person('Vikram', 'Kulkarni', 'male'), [son.personId]);
+    s = commit(s, sp.op);
+    expect(birthLinksOf(s, son.personId)).toHaveLength(2);
+    const d = addChildOp(ctxFor(s), me, person('Diya', 'Kulkarni', 'female'), sp.personId);
+    s = commit(s, d.op);
+    const dl = birthLinksOf(s, d.personId);
+    expect(dl).toHaveLength(2);
+    expect(new Set(dl.map((l) => l.unionId)).size).toBe(1);
+    const kin = createKinship(s, me, 'india/en-IN', OWNER);
+    expect(kin(sp.personId)?.label).toBe('husband');
+    expect(kin(son.personId)?.label).toBe('son');
+    expect(kin(d.personId)?.label).toBe('daughter');
+  });
+
+  it('editors may add relatives directly; contributors make suggestions', () => {
+    let { s, me } = familyWithSelf();
+    const byEditor = addParentOp(ctxFor(s, EDITOR), me, person('Ravi', 'Kulkarni', 'male'));
+    s = commit(s, byEditor.op, EDITOR);
+    expect(s.persons[byEditor.personId]?.createdBy).toBe(EDITOR);
+    const byContrib = addSiblingOp(ctxFor(s, CONTRIB), me, person('Kiran', 'Kulkarni', 'male'));
+    expect(authorize(s, CONTRIB, byContrib.op, TODAY)).toEqual({ kind: 'suggest' });
+  });
+});
+
+describe('editing', () => {
+  it('round-trips the form and changes only what changed', () => {
+    let { s, me } = familyWithSelf();
+    const input = personInputOf(s, me);
+    expect(input).toMatchObject({ given: 'Asha', surname: 'Kulkarni', sex: 'female', birth: { year: 1990 } });
+    expect(editPersonOp(ctxFor(s), me, input)).toBeNull();
+    const op = editPersonOp(ctxFor(s), me, { ...input, surname: 'Deshpande', birth: { year: 1990, month: 5, day: 12 }, otherGiven: 'आशा' });
+    expect(op).not.toBeNull();
+    s = commit(s, op!);
+    expect(createNamer(s, 'india/en-IN')(me)).toBe('Asha Deshpande');
+    expect(personInputOf(s, me)).toMatchObject({ surname: 'Deshpande', otherGiven: 'आशा', birth: { year: 1990, month: 5, day: 12 } });
+  });
+
+  it('marks someone deceased with a death year, and clears a birth date', () => {
+    let { s, me } = familyWithSelf();
+    const f = addParentOp(ctxFor(s), me, person('Ravi', 'Kulkarni', 'male', { birth: { year: 1950 } }));
+    s = commit(s, f.op);
+    const op = editPersonOp(ctxFor(s), f.personId, { ...personInputOf(s, f.personId), living: 'deceased', death: { year: 2020 }, birth: {} });
+    s = commit(s, op!);
+    expect(s.persons[f.personId]?.living).toBe('deceased');
+    const events = Object.values(s.events).filter((e) => e.personId === f.personId && e.deletedAt === undefined);
+    expect(events.map((e) => e.type)).toEqual(['death']);
+  });
+
+  it('deletes a person and their links', () => {
+    let { s, me } = familyWithSelf();
+    const f = addParentOp(ctxFor(s), me, person('Ravi', 'Kulkarni', 'male'));
+    s = commit(s, f.op);
+    s = commit(s, deletePersonOp(f.personId));
+    expect(s.persons[f.personId]?.deletedAt).toBe(NOW);
+    expect(birthLinksOf(s, me)).toEqual([]);
+  });
+});
+
+describe('summaries', () => {
+  it('describes a suggestion in words', () => {
+    const { s, me } = familyWithSelf();
+    const r = addParentOp(ctxFor(s, CONTRIB), me, person('Ravi', 'Kulkarni', 'male'));
+    const lines = summarizeOps([r.op], s, createNamer(s, 'india/en-IN'));
+    expect(lines).toEqual(['Add Ravi Kulkarni', 'Ravi Kulkarni is a parent of Asha Kulkarni']);
+  });
+});

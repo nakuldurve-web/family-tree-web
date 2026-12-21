@@ -8,14 +8,26 @@
  * binding missing. These tests keep every environment complete and isolated.
  */
 import { describe, expect, it } from 'vitest';
+import { GOOGLE_CALLBACK_PATH, GOOGLE_START_PATH, ROUTES } from '@ft/api-contract';
 import type { Env } from '../src/env';
 import { isLoopbackHost } from '../src/email';
 import { parseJsonc } from './jsonc';
 
-/** Every key of Env: the bindings, variables and secrets wrangler.jsonc must declare. */
+/** The keys of Env that wrangler.jsonc must declare: bindings, variables and required secrets. */
 const ENV_KEYS = ['TREE', 'DB', 'MEDIA', 'APP_ORIGIN', 'EMAIL_MODE', 'SESSION_SECRET'] as const satisfies readonly (keyof Env)[];
-// Compile-time check that ENV_KEYS lists all of Env (src/env.ts is the source of truth).
-const envKeysComplete: [Exclude<keyof Env, (typeof ENV_KEYS)[number]>] extends [never] ? true : never = true;
+/**
+ * Optional secrets: never in wrangler.jsonc (neither as vars nor as required secrets, which
+ * would make every deploy demand them), set with `wrangler secret put` where wanted, and
+ * listed in .dev.vars.example.
+ */
+const OPTIONAL_SECRETS = ['SCREEN_CODE_EMAILS', 'SCREEN_CODE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] as const satisfies readonly (keyof Env)[];
+// Compile-time check that the two lists cover all of Env (src/env.ts is the source of truth).
+const envKeysComplete: [Exclude<keyof Env, (typeof ENV_KEYS)[number] | (typeof OPTIONAL_SECRETS)[number]>] extends [never] ? true : never = true;
+
+/** Server paths that are not contract routes (src/app.ts and the modules it registers). */
+const NON_CONTRACT_PATHS = ['/health', '/invite/CODE', '/media/upload/TOKEN', '/media/file/TOKEN', '/trees/ID/sync', GOOGLE_START_PATH, GOOGLE_CALLBACK_PATH];
+/** The web app's own routes (served from the static assets, index.html for unknown paths). */
+const SPA_PATHS = ['/', '/index.html', '/signin', '/t/ID', '/t/ID/person/P', '/join/CODE', '/assets/index-abc123.js', '/favicon.ico'];
 
 /** The named environments that are deployed (the top level is local development and tests). */
 const DEPLOYED_ENVS = ['staging', 'production'] as const;
@@ -31,6 +43,7 @@ interface WranglerEnv {
   d1_databases?: { binding: string; database_name: string; database_id: string; migrations_dir?: string }[];
   r2_buckets?: { binding: string; bucket_name: string }[];
   migrations?: unknown;
+  assets?: { directory?: string; binding?: string; not_found_handling?: string; run_worker_first?: boolean | string[] };
   observability?: { enabled?: boolean; logs?: { enabled?: boolean; invocation_logs?: boolean } };
 }
 
@@ -91,6 +104,31 @@ describe('wrangler.jsonc', () => {
     expect(config.vars).not.toHaveProperty('SESSION_SECRET');
   });
 
+  it('keeps the optional secrets out of the file and documents them in .dev.vars.example', () => {
+    const example = Object.values(import.meta.glob('../.dev.vars.example', { query: '?raw', import: 'default', eager: true }))[0] as string;
+    expect(example).toContain('SESSION_SECRET=');
+    for (const env of [config, ...DEPLOYED_ENVS.map(environment)]) {
+      for (const key of OPTIONAL_SECRETS) {
+        expect(env.vars ?? {}).not.toHaveProperty(key);
+        expect(env.secrets?.required ?? []).not.toContain(key);
+      }
+    }
+    for (const key of OPTIONAL_SECRETS) expect(example).toMatch(new RegExp(`^${key}=$`, 'm'));
+  });
+
+  it('serves the built web app from the same Worker, with every server path going to the Worker first', () => {
+    const assets = config.assets;
+    expect(assets).toMatchObject({ directory: '../web/dist', not_found_handling: 'single-page-application' });
+    const patterns = assets?.run_worker_first;
+    if (!Array.isArray(patterns)) throw new Error('assets.run_worker_first must list the server paths');
+    const toWorker = (path: string) => patterns.some((p) => (p.endsWith('/*') ? path.startsWith(p.slice(0, -1)) : path === p));
+    const serverPaths = [...Object.values(ROUTES).map((r) => r.path.replace(/:[A-Za-z]+/g, 'X')), ...NON_CONTRACT_PATHS];
+    for (const path of serverPaths) expect(toWorker(path), path).toBe(true);
+    for (const path of SPA_PATHS) expect(toWorker(path), path).toBe(false);
+    // Assets are inherited by the environments; an override could drop the server paths.
+    for (const name of DEPLOYED_ENVS) expect(environment(name).assets).toBeUndefined();
+  });
+
   it('keeps local-development defaults at the top level', () => {
     const origin = new URL(config.vars?.APP_ORIGIN ?? '');
     expect(isLoopbackHost(origin.hostname)).toBe(true);
@@ -129,6 +167,10 @@ describe('wrangler.jsonc', () => {
         expect(isLoopbackHost(url.hostname)).toBe(false);
         // 'log' and 'test' fail closed off loopback anyway; a deployment names its provider.
         expect(['log', 'test']).not.toContain(env.vars?.EMAIL_MODE);
+      });
+
+      it(name === 'staging' ? 'uses test sign-in (codes on screen for invited testers)' : 'has no test sign-in', () => {
+        expect(environment(name).vars?.EMAIL_MODE).toBe(name === 'staging' ? 'screen' : 'unconfigured');
       });
 
       it('deploys as its own Worker', () => {

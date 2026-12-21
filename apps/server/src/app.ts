@@ -6,6 +6,7 @@
  * page) are registered before the contract dispatcher.
  */
 import { Hono } from 'hono';
+import { registerGoogleRoutes } from './auth/google';
 import type { AppEnv } from './env';
 import { ApiError, asApiError, errorResponse, logLabel } from './http/errors';
 import type { ApiRouter } from './http/router';
@@ -25,6 +26,7 @@ export function createApp(api: ApiRouter): Hono<AppEnv> {
   registerSyncRoute(app);
   registerInviteLandingPage(app);
   registerMediaFileRoutes(app);
+  registerGoogleRoutes(app);
   app.all('*', (c) => api.dispatch(c));
 
   app.notFound(() => errorResponse(new ApiError('not-found', 'no such route')));

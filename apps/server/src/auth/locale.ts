@@ -30,3 +30,11 @@ export function preferredLocale(header: string | null | undefined, fallback = 'e
   }
   return fallback;
 }
+
+/** The two-letter country Cloudflare derived from the client address, if usable. */
+export function requestCountry(req: Request): string | null {
+  const cf = (req as Request & { cf?: { country?: unknown } }).cf;
+  const country = cf?.country;
+  // XX: unknown; T1: Tor.
+  return typeof country === 'string' && /^[A-Z]{2}$/.test(country) && country !== 'XX' && country !== 'T1' ? country : null;
+}

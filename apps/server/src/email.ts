@@ -5,6 +5,9 @@
  * - 'log': prints each message to the console (local development).
  * - 'test': records each message in the D1 table TEST_OUTBOX_TABLE, which is
  *   created on first use and is not part of the schema (tests read codes from it).
+ * - 'screen': test sign-in (src/auth/screen-codes.ts). Sign-in codes are shown
+ *   on the page to invited testers instead of being emailed; any other email
+ *   fails closed like an unconfigured provider.
  * - anything else: a provider that is not implemented yet; sending fails with
  *   'unavailable' (fail closed: no code is ever shown or stored in the clear).
  *
@@ -88,7 +91,17 @@ export function createEmailSender(env: Pick<Env, 'EMAIL_MODE' | 'DB'>, requestUr
     if (!isLoopbackHost(host)) return new UnavailableSender(mode, `EMAIL_MODE "${mode}" is for local development and is refused on a public host`);
     return mode === 'log' ? new LogSender() : new TestOutboxSender(env.DB);
   }
+  if (mode === 'screen') return new UnavailableSender(mode, 'EMAIL_MODE "screen" (test sign-in) delivers no email');
   return new UnavailableSender(String(mode), `no email provider is implemented for EMAIL_MODE "${String(mode)}"`);
+}
+
+/**
+ * True when sign-in codes can actually be emailed for this deployment and request
+ * (a provider is configured, or 'log'/'test' on a loopback host): what GET
+ * /auth/methods reports as `email`.
+ */
+export function emailDeliveryAvailable(env: Pick<Env, 'EMAIL_MODE' | 'DB'>, requestUrl: string): boolean {
+  return !(createEmailSender(env, requestUrl) instanceof UnavailableSender);
 }
 
 /**

@@ -1,0 +1,400 @@
+/**
+ * Op builders for the editing flows. Each returns one body (a batch where several records
+ * change), so "add father" (person + name + link) is applied or refused as a whole.
+ * Authorship fields name the signed-in user (core's authorize refuses anything else);
+ * opId, actor and HLC are added by SyncClient.submit.
+ */
+import type {
+  Claim,
+  Id,
+  LifeEvent,
+  LivingStatus,
+  Name,
+  NamePart,
+  OpBody,
+  ParentLink,
+  Person,
+  Role,
+  Sex,
+  TreeState,
+  Union,
+  UserId,
+} from '@ft/core';
+import { detectScript } from '@ft/names';
+import { toFamilyDate, eventOf, type DateInput } from './dates';
+
+export interface PersonInput {
+  given: string;
+  surname: string;
+  /** The same name in another script (e.g. Devanagari), stored as a second Name with variantOf. */
+  otherGiven?: string;
+  otherSurname?: string;
+  sex: Sex;
+  living: LivingStatus;
+  birth?: DateInput;
+  death?: DateInput;
+}
+
+export interface OpCtx {
+  state: TreeState;
+  userId: UserId;
+  now: number;
+  newId?: () => string;
+}
+
+export type SiblingAge = 'elder' | 'younger' | 'unknown';
+
+const genId = (ctx: OpCtx): string => (ctx.newId ?? (() => crypto.randomUUID()))();
+
+const clean = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+
+const batch = (ops: OpBody[]): OpBody => ({ type: 'batch', ops });
+
+const isActive = (r: { deletedAt?: number } | undefined): boolean => !!r && r.deletedAt === undefined;
+
+/** Parts for a given name and surname (empty ones left out). */
+export function nameParts(given: string | undefined, surname: string | undefined): NamePart[] {
+  const parts: NamePart[] = [];
+  const g = clean(given);
+  const s = clean(surname);
+  if (g) parts.push({ type: 'given', value: g });
+  if (s) parts.push({ type: 'surname', value: s });
+  return parts;
+}
+
+const scriptOf = (parts: NamePart[]): string => detectScript(parts.map((p) => p.value).join(' '));
+
+// ───────────── reading the state ─────────────
+
+/** Active birth links of a child whose parent is active. */
+export function birthLinksOf(state: TreeState, childId: Id): ParentLink[] {
+  return Object.values(state.parentLinks)
+    .filter((l) => isActive(l) && l.childId === childId && l.kind === 'birth' && isActive(state.persons[l.parentId]))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** Active unions of a person with an active partner. */
+export function unionsOf(state: TreeState, personId: Id): Array<{ union: Union; partnerId: Id }> {
+  const out: Array<{ union: Union; partnerId: Id }> = [];
+  for (const u of Object.values(state.unions)) {
+    if (!isActive(u) || !u.partners.includes(personId)) continue;
+    const partnerId = u.partners[0] === personId ? u.partners[1] : u.partners[0];
+    if (isActive(state.persons[partnerId])) out.push({ union: u, partnerId });
+  }
+  return out.sort((a, b) => (a.union.id < b.union.id ? -1 : 1));
+}
+
+function unionBetween(state: TreeState, a: Id, b: Id): Union | undefined {
+  return unionsOf(state, a).find((x) => x.partnerId === b && x.union.kind !== 'engagement')?.union;
+}
+
+/** The person's main name record: a primary one that is not a variant, else any (lowest id). */
+export function primaryNameOf(state: TreeState, personId: Id): Name | undefined {
+  const names = Object.values(state.names)
+    .filter((n) => isActive(n) && n.personId === personId)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  return names.find((n) => n.primary && n.variantOf === undefined) ?? names.find((n) => n.variantOf === undefined) ?? names[0];
+}
+
+export function variantNameOf(state: TreeState, personId: Id, primaryId: Id): Name | undefined {
+  return Object.values(state.names)
+    .filter((n) => isActive(n) && n.personId === personId && n.variantOf === primaryId)
+    .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+}
+
+/** Form values for an existing person. */
+export function personInputOf(state: TreeState, personId: Id): PersonInput {
+  const p = state.persons[personId];
+  const primary = primaryNameOf(state, personId);
+  const variant = primary ? variantNameOf(state, personId, primary.id) : undefined;
+  const part = (n: Name | undefined, t: NamePart['type']): string => n?.parts.find((x) => x.type === t)?.value ?? '';
+  const birth = eventOf(state, personId, 'birth');
+  const death = eventOf(state, personId, 'death');
+  return {
+    given: part(primary, 'given'),
+    surname: part(primary, 'surname'),
+    otherGiven: part(variant, 'given'),
+    otherSurname: part(variant, 'surname'),
+    sex: p?.sex ?? 'unknown',
+    living: p?.living ?? 'unknown',
+    birth: birth?.date ? dateInputOf(birth) : {},
+    death: death?.date ? dateInputOf(death) : {},
+  };
+}
+
+function dateInputOf(e: LifeEvent): DateInput {
+  const d = e.date;
+  if (!d || d.parts.calendar !== 'gregorian') return d?.approx ? { year: d.approx.year, about: true } : {};
+  const p = d.parts;
+  return {
+    ...(p.year !== undefined ? { year: p.year } : {}),
+    ...(p.month !== undefined ? { month: p.month } : {}),
+    ...(p.day !== undefined ? { day: p.day } : {}),
+    ...(d.qualifier === 'about' ? { about: true } : {}),
+  };
+}
+
+// ───────────── building records ─────────────
+
+function personRecord(ctx: OpCtx, id: Id, input: Pick<PersonInput, 'sex' | 'living'>, placeholder = false): Person {
+  return {
+    id,
+    sex: input.sex,
+    living: input.living,
+    ...(placeholder ? { placeholder: true } : {}),
+    createdBy: ctx.userId,
+    createdAt: ctx.now,
+  };
+}
+
+/** Name and event records of a person being created (or filled in from a placeholder). */
+function detailBodies(ctx: OpCtx, personId: Id, input: PersonInput): OpBody[] {
+  const ops: OpBody[] = [];
+  const parts = nameParts(input.given, input.surname);
+  if (parts.length) {
+    const nameId = genId(ctx);
+    const script = scriptOf(parts);
+    ops.push({ type: 'entity.put', entity: 'name', value: { id: nameId, personId, kind: 'birth', script, parts, primary: true } });
+    const other = nameParts(input.otherGiven, input.otherSurname);
+    if (other.length) {
+      const otherScript = scriptOf(other);
+      ops.push({
+        type: 'entity.put',
+        entity: 'name',
+        value: { id: genId(ctx), personId, kind: 'birth', script: otherScript, parts: other, primary: otherScript !== script, variantOf: nameId },
+      });
+    }
+  }
+  const birth = toFamilyDate(input.birth);
+  if (birth) ops.push({ type: 'entity.put', entity: 'event', value: { id: genId(ctx), personId, type: 'birth', date: birth } });
+  const death = input.living === 'deceased' ? toFamilyDate(input.death) : null;
+  if (death) ops.push({ type: 'entity.put', entity: 'event', value: { id: genId(ctx), personId, type: 'death', date: death } });
+  return ops;
+}
+
+/** A new person with their names and dates. */
+export function newPersonBodies(ctx: OpCtx, input: PersonInput, personId: Id = genId(ctx)): { personId: Id; ops: OpBody[] } {
+  return { personId, ops: [{ type: 'entity.put', entity: 'person', value: personRecord(ctx, personId, input) }, ...detailBodies(ctx, personId, input)] };
+}
+
+/** Claiming a node as oneself: a request, approved at once by an owner or admin (core lets them decide claims). */
+export function claimBodies(ctx: OpCtx, personId: Id, role: Role): OpBody[] {
+  const claim: Claim = { id: genId(ctx), personId, userId: ctx.userId, status: 'pending', requestedAt: ctx.now };
+  const ops: OpBody[] = [{ type: 'claim.request', claim }];
+  if (role === 'owner' || role === 'admin') ops.push({ type: 'claim.decide', id: claim.id, status: 'approved' });
+  return ops;
+}
+
+/** "Start with yourself": a new person who is the signed-in user. */
+export function addSelfOp(ctx: OpCtx, input: PersonInput, role: Role): { personId: Id; op: OpBody } {
+  const { personId, ops } = newPersonBodies(ctx, input);
+  return { personId, op: batch([...ops, ...claimBodies(ctx, personId, role)]) };
+}
+
+export function claimOp(ctx: OpCtx, personId: Id, role: Role): OpBody {
+  return batch(claimBodies(ctx, personId, role));
+}
+
+function placeholderFits(p: Person, sex: Sex): boolean {
+  return p.placeholder === true && (p.sex === 'unknown' || p.sex === sex || sex === 'unknown' || sex === 'other');
+}
+
+/** Turns a placeholder into a real person (keeps its links). */
+function fillPlaceholderBodies(ctx: OpCtx, p: Person, input: PersonInput): OpBody[] {
+  return [{ type: 'entity.patch', entity: 'person', id: p.id, patch: { sex: input.sex, living: input.living }, unset: ['placeholder'] }, ...detailBodies(ctx, p.id, input)];
+}
+
+export class BuildError extends Error {}
+
+/**
+ * Adds a birth parent. A placeholder parent of a fitting sex is filled in instead (siblings
+ * added earlier share it). When the child already has one parent, the two become a couple
+ * (an existing union is reused) and both links name that union.
+ */
+export function addParentOp(ctx: OpCtx, childId: Id, input: PersonInput): { personId: Id; op: OpBody } {
+  const { state } = ctx;
+  const links = birthLinksOf(state, childId);
+  const ph = links.map((l) => state.persons[l.parentId]).find((p): p is Person => !!p && placeholderFits(p, input.sex));
+  if (ph) return { personId: ph.id, op: batch(fillPlaceholderBodies(ctx, ph, input)) };
+  if (links.length >= 2) throw new BuildError('This person already has two parents.');
+  const { personId, ops } = newPersonBodies(ctx, input);
+  const link: ParentLink = { id: genId(ctx), childId, parentId: personId, kind: 'birth' };
+  const other = links[0];
+  if (other) {
+    const existing = other.unionId !== undefined ? state.unions[other.unionId] : undefined;
+    if (!existing || !isActive(existing)) {
+      const unionId = genId(ctx);
+      ops.push({ type: 'entity.put', entity: 'union', value: { id: unionId, partners: [other.parentId, personId], kind: 'marriage', status: 'current' } });
+      ops.push({ type: 'entity.patch', entity: 'parentLink', id: other.id, patch: { unionId } });
+      link.unionId = unionId;
+    }
+  }
+  ops.push({ type: 'entity.put', entity: 'parentLink', value: link });
+  return { personId, op: batch(ops) };
+}
+
+/**
+ * Adds a child of `parentId`, optionally with a second parent (a partner of `parentId`;
+ * their union is reused, or created).
+ */
+export function addChildOp(ctx: OpCtx, parentId: Id, input: PersonInput, otherParentId: Id | null = null): { personId: Id; op: OpBody } {
+  const { state } = ctx;
+  const { personId, ops } = newPersonBodies(ctx, input);
+  let unionId: Id | undefined;
+  if (otherParentId) {
+    unionId = unionBetween(state, parentId, otherParentId)?.id;
+    if (!unionId) {
+      unionId = genId(ctx);
+      ops.push({ type: 'entity.put', entity: 'union', value: { id: unionId, partners: [parentId, otherParentId], kind: 'marriage', status: 'current' } });
+    }
+  }
+  ops.push({ type: 'entity.put', entity: 'parentLink', value: { id: genId(ctx), childId: personId, parentId, kind: 'birth', ...(unionId ? { unionId } : {}) } });
+  if (otherParentId) ops.push({ type: 'entity.put', entity: 'parentLink', value: { id: genId(ctx), childId: personId, parentId: otherParentId, kind: 'birth', ...(unionId ? { unionId } : {}) } });
+  return { personId, op: batch(ops) };
+}
+
+/**
+ * Adds a spouse (a current marriage). `alsoParentOf` lists children of `personId` who have
+ * no second parent yet; they get the spouse as their other parent, in the new union.
+ */
+export function addSpouseOp(ctx: OpCtx, personId: Id, input: PersonInput, alsoParentOf: Id[] = []): { personId: Id; op: OpBody } {
+  const { state } = ctx;
+  const { personId: spouseId, ops } = newPersonBodies(ctx, input);
+  const unionId = genId(ctx);
+  ops.push({ type: 'entity.put', entity: 'union', value: { id: unionId, partners: [personId, spouseId], kind: 'marriage', status: 'current' } });
+  for (const childId of alsoParentOf) {
+    const links = birthLinksOf(state, childId);
+    const mine = links.find((l) => l.parentId === personId);
+    if (!mine || links.length !== 1) continue;
+    if (mine.unionId === undefined) ops.push({ type: 'entity.patch', entity: 'parentLink', id: mine.id, patch: { unionId } });
+    ops.push({ type: 'entity.put', entity: 'parentLink', value: { id: genId(ctx), childId, parentId: spouseId, kind: 'birth', ...(mine.unionId === undefined ? { unionId } : {}) } });
+  }
+  return { personId: spouseId, op: batch(ops) };
+}
+
+/** Children of `personId` with no second birth parent (candidates for a new spouse). */
+export function singleParentChildren(state: TreeState, personId: Id): Id[] {
+  return Object.values(state.parentLinks)
+    .filter((l) => isActive(l) && l.kind === 'birth' && l.parentId === personId && isActive(state.persons[l.childId]))
+    .map((l) => l.childId)
+    .filter((c) => birthLinksOf(state, c).length === 1);
+}
+
+/** Sibling order for one parent with `newId` placed next to `subjectId` (ranked children keep their order). */
+function orderWith(state: TreeState, parentId: Id, subjectId: Id, newId: Id, age: 'elder' | 'younger'): Id[] {
+  const ranked = Object.values(state.parentLinks)
+    .filter((l) => isActive(l) && l.parentId === parentId && l.siblingRank !== undefined && isActive(state.persons[l.childId]))
+    .sort((a, b) => (a.siblingRank as number) - (b.siblingRank as number) || (a.childId < b.childId ? -1 : 1))
+    .map((l) => l.childId);
+  const order = ranked.includes(subjectId) ? ranked.filter((c) => c !== newId) : [...ranked.filter((c) => c !== newId), subjectId];
+  const at = order.indexOf(subjectId);
+  order.splice(age === 'elder' ? at : at + 1, 0, newId);
+  return order;
+}
+
+/**
+ * Adds a brother or sister: a child of the same birth parents. Without recorded parents,
+ * two placeholder parents (an unknown father and mother, as a couple) are created so the
+ * two share them; "Add father/mother" later fills a placeholder in. With `age` elder or
+ * younger, sibling ranks are set for each shared parent (kinship terms such as दादा/ताई
+ * depend on it when birth dates do not decide).
+ */
+export function addSiblingOp(ctx: OpCtx, personId: Id, input: PersonInput, age: SiblingAge = 'unknown'): { personId: Id; op: OpBody } {
+  const { state } = ctx;
+  const { personId: sibId, ops } = newPersonBodies(ctx, input);
+  let links = birthLinksOf(state, personId);
+  const parentIds: Array<{ parentId: Id; unionId?: Id }> = [];
+  if (links.length === 0) {
+    const fatherId = genId(ctx);
+    const motherId = genId(ctx);
+    const unionId = genId(ctx);
+    ops.push({ type: 'entity.put', entity: 'person', value: personRecord(ctx, fatherId, { sex: 'male', living: 'unknown' }, true) });
+    ops.push({ type: 'entity.put', entity: 'person', value: personRecord(ctx, motherId, { sex: 'female', living: 'unknown' }, true) });
+    ops.push({ type: 'entity.put', entity: 'union', value: { id: unionId, partners: [fatherId, motherId], kind: 'marriage', status: 'current' } });
+    for (const parentId of [fatherId, motherId]) {
+      ops.push({ type: 'entity.put', entity: 'parentLink', value: { id: genId(ctx), childId: personId, parentId, kind: 'birth', unionId } });
+      parentIds.push({ parentId, unionId });
+    }
+    links = [];
+  } else {
+    for (const l of links) parentIds.push({ parentId: l.parentId, ...(l.unionId !== undefined ? { unionId: l.unionId } : {}) });
+  }
+  for (const p of parentIds) {
+    ops.push({ type: 'entity.put', entity: 'parentLink', value: { id: genId(ctx), childId: sibId, parentId: p.parentId, kind: 'birth', ...(p.unionId ? { unionId: p.unionId } : {}) } });
+  }
+  if (age !== 'unknown') {
+    for (const p of parentIds) {
+      // New placeholder parents are not in `state` yet; their only children are the two siblings.
+      const childIds = links.length === 0 ? (age === 'elder' ? [sibId, personId] : [personId, sibId]) : orderWith(state, p.parentId, personId, sibId, age);
+      ops.push({ type: 'siblings.reorder', parentId: p.parentId, childIds });
+    }
+  }
+  return { personId: sibId, op: batch(ops) };
+}
+
+/** The changes that turn an existing person into `input` (null when nothing changed). */
+export function editPersonOp(ctx: OpCtx, personId: Id, input: PersonInput): OpBody | null {
+  const { state } = ctx;
+  const p = state.persons[personId];
+  if (!p) throw new BuildError('This person is no longer in the tree.');
+  const ops: OpBody[] = [];
+  if (p.placeholder) return batch(fillPlaceholderBodies(ctx, p, input));
+  if (p.sex !== input.sex || p.living !== input.living) {
+    ops.push({ type: 'entity.patch', entity: 'person', id: personId, patch: { sex: input.sex, living: input.living } });
+  }
+
+  const primary = primaryNameOf(state, personId);
+  const parts = nameParts(input.given, input.surname);
+  let primaryId = primary?.id;
+  if (primary) {
+    // Keep parts this form does not edit (an imported middle name, say) between given and surname.
+    const kept = primary.parts.filter((x) => x.type !== 'given' && x.type !== 'surname');
+    const given = parts.filter((x) => x.type === 'given');
+    const surname = parts.filter((x) => x.type === 'surname');
+    const next = [...given, ...kept, ...surname];
+    if (JSON.stringify(next) !== JSON.stringify(primary.parts) && next.length > 0) {
+      ops.push({ type: 'entity.patch', entity: 'name', id: primary.id, patch: { parts: next, script: scriptOf(next) } });
+    }
+  } else if (parts.length) {
+    primaryId = genId(ctx);
+    ops.push({ type: 'entity.put', entity: 'name', value: { id: primaryId, personId, kind: 'birth', script: scriptOf(parts), parts, primary: true } });
+  }
+
+  const other = nameParts(input.otherGiven, input.otherSurname);
+  const variant = primary ? variantNameOf(state, personId, primary.id) : undefined;
+  if (variant) {
+    if (other.length === 0) ops.push({ type: 'entity.delete', entity: 'name', id: variant.id });
+    else if (JSON.stringify(other) !== JSON.stringify(variant.parts)) {
+      const s = scriptOf(other);
+      ops.push({ type: 'entity.patch', entity: 'name', id: variant.id, patch: { parts: other, script: s, primary: s !== scriptOf(parts.length ? parts : primary?.parts ?? []) } });
+    }
+  } else if (other.length && primaryId) {
+    const s = scriptOf(other);
+    const mainScript = scriptOf(parts.length ? parts : primary?.parts ?? []);
+    ops.push({ type: 'entity.put', entity: 'name', value: { id: genId(ctx), personId, kind: 'birth', script: s, parts: other, primary: s !== mainScript, variantOf: primaryId } });
+  }
+
+  ops.push(...eventChange(ctx, personId, 'birth', input.birth));
+  ops.push(...eventChange(ctx, personId, 'death', input.living === 'deceased' ? input.death : {}));
+  return ops.length ? batch(ops) : null;
+}
+
+function eventChange(ctx: OpCtx, personId: Id, type: 'birth' | 'death', input: DateInput | undefined): OpBody[] {
+  const existing = eventOf(ctx.state, personId, type);
+  const date = toFamilyDate(input);
+  if (!existing) return date ? [{ type: 'entity.put', entity: 'event', value: { id: genId(ctx), personId, type, date } }] : [];
+  if (!date) return existing.date ? [{ type: 'entity.delete', entity: 'event', id: existing.id }] : [];
+  return JSON.stringify(existing.date) === JSON.stringify(date) ? [] : [{ type: 'entity.patch', entity: 'event', id: existing.id, patch: { date } }];
+}
+
+export function deletePersonOp(personId: Id): OpBody {
+  return { type: 'entity.delete', entity: 'person', id: personId };
+}
+
+export function decideSuggestionOp(id: Id, status: 'approved' | 'rejected'): OpBody {
+  return { type: 'suggestion.decide', id, status };
+}
+
+export function decideClaimOp(id: Id, status: 'approved' | 'rejected'): OpBody {
+  return { type: 'claim.decide', id, status };
+}

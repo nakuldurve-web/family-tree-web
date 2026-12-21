@@ -45,3 +45,14 @@ export async function closeSessionSockets(env: Env, userId: string, sessionIds: 
   });
   return closed;
 }
+
+/**
+ * A browser signing in again: its previous cookie session (if any) is ended,
+ * with its sync sockets, rather than left behind. Native (bearer) sessions are
+ * never touched by a browser sign-in.
+ */
+export async function replacePreviousBrowserSession(env: Env, previous: { userId: string; sessionId: string; via: 'cookie' | 'bearer' } | null): Promise<void> {
+  if (previous?.via !== 'cookie') return;
+  await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(previous.sessionId).run();
+  await closeSessionSockets(env, previous.userId, [previous.sessionId]);
+}

@@ -14,6 +14,8 @@
  *   source from legacy/;
  * - astronomy-engine and the culture packs are bundled;
  * - the gzip size is under the Workers Free plan limit (3 MiB; Paid allows 10 MiB).
+ * wrangler needs the web app's assets directory (apps/web/dist) to exist; when the app has
+ * not been built, a placeholder is created for the check and removed afterwards.
  * With --startup it also runs `wrangler check startup` and fails above
  * STARTUP_BUDGET_MS of active CPU (the platform limit is 1 s; the measurement is
  * taken on this machine, so it is only indicative).
@@ -24,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { ensureWebDist, removePlaceholder } from './web-dist.mjs';
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ENVIRONMENTS = ['', 'staging', 'production'];
@@ -58,6 +61,11 @@ function checkBundle(label, outdir) {
   for (const re of REQUIRED_SOURCES) if (!sources.some((s) => re.test(s))) fail(`${label}: nothing matching ${re} is bundled`);
   if (gzip > GZIP_LIMIT_BYTES) fail(`${label}: ${kib(gzip)} gzip exceeds the ${kib(GZIP_LIMIT_BYTES)} Free plan limit`);
 }
+
+const createdWebDist = ensureWebDist();
+process.on('exit', () => {
+  if (createdWebDist) removePlaceholder();
+});
 
 for (const env of ENVIRONMENTS) {
   const label = env || 'top level (local)';

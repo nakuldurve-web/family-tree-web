@@ -8,11 +8,14 @@
 // Wrangler environments do NOT inherit vars, secrets, durable_objects, d1_databases or
 // r2_buckets: every environment repeats them in full (test/deploy-config.test.ts checks
 // this, and that no two environments share a database or bucket). compatibility_*, triggers,
-// migrations, observability and upload_source_maps are inherited.
+// migrations, observability, upload_source_maps and assets are inherited.
 //
 // Secrets are never in this file. SESSION_SECRET (at least 32 random characters) comes
 // from .dev.vars locally and from `wrangler secret put SESSION_SECRET --env <env>` in a
 // deployment; `secrets.required` makes `wrangler deploy` refuse a Worker without it.
+// Optional secrets, set only where wanted: SCREEN_CODE_EMAILS and SCREEN_CODE_KEY (test
+// sign-in, EMAIL_MODE "screen"), GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (Google sign-in).
+// See .dev.vars.example and src/env.ts.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "family-tree-dev",
@@ -20,6 +23,18 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "upload_source_maps": true,
+  // The web app (apps/web, built into apps/web/dist) is served by this same Worker, so the
+  // app and the API share one origin (the session cookie and the CSRF Origin check need
+  // nothing more). Requests to the paths below run the Worker; every other path is a static
+  // file, and unknown paths get index.html (the app's own router takes over). Every path
+  // src/app.ts serves must be listed here (test/deploy-config.test.ts checks it). Inherited
+  // by every environment. `pnpm run dev` and check:bundle create a placeholder
+  // apps/web/dist when the app has not been built yet (scripts/web-dist.mjs).
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/auth/*", "/me", "/trees", "/trees/*", "/invites/*", "/invite/*", "/media/*", "/public/*", "/health"]
+  },
   // Workers Logs keep the server's own console lines (errors and warnings, which never
   // contain personal data or tokens). Invocation logs are off: they would record every
   // request URL, and URLs carry invite codes and media tokens.
@@ -74,13 +89,15 @@
       "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media-staging" }],
       "secrets": { "required": ["SESSION_SECRET"] },
       "vars": {
-        // REPLACE with the staging web app's origin (same site as this Worker; see README).
-        "APP_ORIGIN": "https://staging.family-tree.invalid",
-        // No email provider is implemented yet: sign-in answers 503 until one is (src/email.ts).
-        "EMAIL_MODE": "unconfigured"
+        // REPLACE "your-subdomain" with your workers.dev subdomain (Cloudflare dashboard >
+        // Workers & Pages), e.g. "https://family-tree-staging.asha-demo.workers.dev": the
+        // Worker's own URL, which serves both the web app and the API. Google sign-in's
+        // redirect URI and invite links are built from it. See docs/deploy-staging.md.
+        "APP_ORIGIN": "https://family-tree-staging.your-subdomain.workers.dev",
+        // Test sign-in: no email; codes are shown on the page to the testers listed in the
+        // SCREEN_CODE_EMAILS secret who also give the SCREEN_CODE_KEY secret (src/auth/screen-codes.ts).
+        "EMAIL_MODE": "screen"
       }
-      // Serve the API on the app's site, e.g.:
-      // "routes": [{ "pattern": "api.staging.example.org", "custom_domain": true }]
     },
 
     "production": {

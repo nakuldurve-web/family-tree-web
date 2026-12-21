@@ -1,7 +1,8 @@
 # @ft/server
 
 The family-tree service's backend: one Cloudflare Worker (Hono) that serves the REST API,
-the tree sync WebSocket, invite landing pages and private media. Each family tree lives in
+the tree sync WebSocket, invite landing pages, private media, sign-in (email codes, test
+codes, Google) and the built web app (`apps/web/dist`, as Workers Static Assets). Each family tree lives in
 its own Durable Object (`TreeDO`, SQLite storage). Accounts, the tree directory and invites
 live in D1, and media in a private R2 bucket. The architecture is in
 `docs/implementation-plan.md` (sections 3, 5.9, 6 and 7). The wire contract is
@@ -13,8 +14,24 @@ live in D1, and media in a private R2 bucket. The architecture is in
 | `DB` | D1 database | Accounts, sessions, tree directory, memberships, invites, audit log (`migrations/`) |
 | `MEDIA` | R2 bucket (private) | `trees/<treeId>/media/<mediaId>` uploads and nightly `backups/<treeId>/<yyyy-mm-dd>.json` |
 | `APP_ORIGIN` | var | The web app's origin: the only CORS origin, also trusted by the CSRF check |
-| `EMAIL_MODE` | var | Sign-in email delivery (`src/email.ts`): `log`/`test` work only on loopback hosts; anything else is a provider, and none is implemented yet |
-| `SESSION_SECRET` | secret | At least 32 random characters. Keys the HMACs of sign-in codes, rate-limit keys and media tokens |
+| `EMAIL_MODE` | var | Sign-in email delivery (`src/email.ts`): `log`/`test` work only on loopback hosts; `screen` is test sign-in (codes shown on the page to invited testers, no email; `src/auth/screen-codes.ts`); anything else is a provider, and none is implemented yet |
+| `SESSION_SECRET` | secret (required) | At least 32 random characters. Keys the HMACs of sign-in codes, rate-limit keys, media tokens and the Google sign-in state cookie |
+| `SCREEN_CODE_EMAILS` | secret (optional) | Test sign-in: the invited testers' addresses, separated by commas or spaces |
+| `SCREEN_CODE_KEY` | secret (optional) | Test sign-in: the testers' shared key, at least 12 characters. Anyone with it can sign in as any listed address, so it is for private testing only |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets (optional) | "Sign in with Google" (`src/auth/google.ts`); off unless both are set |
+
+The optional secrets are never in `wrangler.jsonc` (so `wrangler deploy` does not demand
+them); set them with `npx wrangler secret put <NAME> --env <env>` where wanted, or in
+`.dev.vars` locally. `GET /auth/methods` tells the web app which sign-in methods work.
+
+The `assets` block of `wrangler.jsonc` serves the web app from the same Worker, so app and
+API share one origin. Requests to the server's paths (`assets.run_worker_first`: `/auth/*`,
+`/me`, `/trees`, `/trees/*`, `/invites/*`, `/invite/*`, `/media/*`, `/public/*`, `/health`)
+run the Worker. Every other path is a static file from `apps/web/dist`, and unknown paths get
+`index.html` (the app's router takes over). A new server path must be added to that list too;
+`test/deploy-config.test.ts` fails otherwise. `pnpm run dev` and `check:bundle` create a
+placeholder `apps/web/dist` when the app has not been built (`scripts/web-dist.mjs`), and
+`deploy:*` refuse to run until it has been (`pnpm --filter @ft/web build`).
 
 `src/env.ts` is the source of truth for these. `wrangler.jsonc` must declare exactly the
 same names in every environment, and `test/deploy-config.test.ts` checks that.
@@ -32,8 +49,15 @@ cd apps/server
 cp .dev.vars.example .dev.vars              # then set SESSION_SECRET (git-ignored)
 #   e.g. SESSION_SECRET=$(openssl rand -base64 48)
 pnpm run db:migrate:local                   # = wrangler d1 migrations apply DB --local
-pnpm run dev                                # = wrangler dev, on http://localhost:8787
+pnpm run dev                                # wrangler dev on http://localhost:8787 (scripts/dev.mjs also passes
+                                            # the optional .dev.vars settings, which wrangler would skip)
 ```
+
+For the web app, run `pnpm --filter @ft/web dev` as well and open http://localhost:5173:
+the Vite dev server proxies the server paths to `wrangler dev`, so the app and the API are
+same-origin locally too. Test sign-in and Google sign-in work locally once their secrets
+are in `.dev.vars` (for test sign-in also add `EMAIL_MODE=screen` there, which overrides the `log` default; Google's redirect URI is
+`http://localhost:5173/auth/google/callback`, built from `APP_ORIGIN`).
 
 The top level of `wrangler.jsonc` holds the local settings: `APP_ORIGIN` is
 `http://localhost:5173` (the Vite dev server) and `EMAIL_MODE` is `log`. With `log`,
@@ -141,11 +165,15 @@ Wrangler environments do **not** inherit `vars`, `secrets`, `durable_objects`,
 `d1_databases` or `r2_buckets`, so every environment repeats them in full. Wrangler only
 warns when one is missing, but the Worker would then run without that binding, so
 `test/deploy-config.test.ts` fails instead. `compatibility_date`, `triggers` (the cron), the Durable Object
-`migrations`, `observability` and `upload_source_maps` are inherited from the top level.
+`migrations`, `observability`, `upload_source_maps` and `assets` are inherited from the top level.
 Always pass `--env` to `wrangler deploy`. The top level's placeholder database id is not
 meant to be deployed.
 
 ## First-time setup of an environment (staging shown; repeat with `production`)
+
+For a first try with no domain and no email provider, follow `docs/deploy-staging.md`, a
+step-by-step guide to the staging Worker on a free `*.workers.dev` URL with test sign-in
+(and optionally Google sign-in). The steps below are the reference.
 
 You need a Cloudflare account (the Workers Free plan is enough: SQLite-backed Durable
 Objects, D1 and R2 are all available on it) and `npx wrangler login`. All commands run in
@@ -174,19 +202,24 @@ Objects, D1 and R2 are all available on it) and `npx wrangler login`. All comman
    npx wrangler r2 bucket create family-tree-media-staging --location apac
    ```
 
-4. **Origin and domain.** Set `env.staging.vars.APP_ORIGIN` to the web app's origin. The
-   `.invalid` value in the file is a placeholder. Serve the Worker on a host that is
-   **the same site as the app**, for example a custom domain such as
-   `api.staging.example.org` for an app on `staging.example.org`. Use the commented
-   `routes` entry. The session cookie is SameSite=Lax and host-only, so browsers send it
-   only to a same-site API. `workers.dev` is on the Public Suffix List, so web sign-in
-   cannot work against a `*.workers.dev` URL (native bearer clients work anywhere). In
-   production, set `"workers_dev": false` once the custom domain works.
+4. **Origin and domain.** Set `env.<env>.vars.APP_ORIGIN` to the origin the Worker is
+   served on, which is also the web app's origin (the Worker serves both). Staging's
+   value is a placeholder: replace `your-subdomain` with your workers.dev subdomain, e.g.
+   `https://family-tree-staging.asha-demo.workers.dev`. Google sign-in's redirect URI and
+   invite links are built from it. A `*.workers.dev` URL works because the app and the
+   API share that one origin (the cookie is host-only). Production's `.invalid` value
+   waits for the real domain: add it with the commented `routes` entry, and set
+   `"workers_dev": false` once it works.
 
-5. **Email.** No email provider is implemented yet. Deployed environments therefore have
-   `EMAIL_MODE: "unconfigured"`, and sign-in answers 503 until a provider is added: see
-   the steps in the header of `src/email.ts`. The provider's API key must be a secret,
-   never a var.
+5. **Sign-in.** No email provider is implemented yet. Staging uses `EMAIL_MODE: "screen"`
+   (test sign-in): set the secrets `SCREEN_CODE_EMAILS` (the testers' addresses) and
+   `SCREEN_CODE_KEY` (their shared key, `openssl rand -base64 18`), and the sign-in page
+   shows the code instead of emailing it, to those testers only. Anyone with the key can
+   sign in as any listed address, so keep the list to people who trust each other.
+   Production has `EMAIL_MODE: "unconfigured"` (email sign-in answers 503) until a
+   provider is added: see the steps in the header of `src/email.ts`; the provider's API
+   key must be a secret, never a var. Google sign-in is optional in any environment: set
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (see `docs/deploy-staging.md`).
 
 6. **Check, then deploy with the secret.** `secrets.required` in `wrangler.jsonc` makes
    `wrangler deploy` refuse to run while `SESSION_SECRET` is missing. On the very first
@@ -194,6 +227,7 @@ Objects, D1 and R2 are all available on it) and `npx wrangler login`. All comman
    the repository. Use a different value in every environment.
 
    ```sh
+   pnpm --filter @ft/web build      # at the repository root: the web app the Worker serves
    pnpm run check:bundle
    f=$(mktemp) && chmod 600 "$f"
    printf 'SESSION_SECRET=%s\n' "$(openssl rand -base64 48)" > "$f"
@@ -206,6 +240,7 @@ Objects, D1 and R2 are all available on it) and `npx wrangler login`. All comman
 
 ```sh
 pnpm run check:bundle
+pnpm --filter @ft/web build                                     # at the repository root
 pnpm run db:migrate:staging && pnpm run deploy:staging          # migrations first, then code
 pnpm run db:migrate:production && pnpm run deploy:production
 ```
@@ -244,8 +279,14 @@ Never point this server at the legacy site's database or bucket.
 
 ## Known gaps before a public launch
 
-- No email provider (sign-in answers 503 when deployed) and no payment provider (checkout
-  answers 'unavailable').
+- No email provider (email sign-in answers 503 when deployed; staging uses test sign-in,
+  and Google sign-in can be configured) and no payment provider (checkout answers
+  'unavailable').
+- Google sign-in trusts the ID token on TLS from Google's token endpoint (OpenID Connect
+  Core 3.1.3.7) and does not fetch Google's signing keys. A verified Google address is
+  linked to an existing account with the same address.
+- Static assets (the web app) are served by Workers Static Assets without the Worker's
+  security headers; the app needs its own `_headers` file in `apps/web/dist` for a CSP.
 - The real domain is not chosen yet (open decision 4 in the plan). `APP_ORIGIN` and
   `routes` hold placeholders.
 - No reminder emails yet (plan §7.5); the cron only sweeps D1 (see Scheduled work).
