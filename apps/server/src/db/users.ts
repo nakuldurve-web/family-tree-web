@@ -1,5 +1,5 @@
 /** Accounts in D1 `users`. */
-import { MAX_NAME, type MeUser } from '@ft/api-contract';
+import { DEFAULT_DISPLAY_NAME, type MeUser } from '@ft/api-contract';
 
 export interface UserRecord {
   id: string;
@@ -28,10 +28,13 @@ export function meUser(u: UserRecord): MeUser {
   return { id: u.id, email: u.email, displayName: u.displayName, locale: u.locale, ...(u.country ? { country: u.country } : {}) };
 }
 
-/** The default display name: the address's local part (editable later). */
-export function defaultDisplayName(email: string): string {
-  const local = email.slice(0, Math.max(0, email.lastIndexOf('@'))) || email;
-  return local.slice(0, MAX_NAME);
+/**
+ * The display name of a new account that chose none: a neutral placeholder.
+ * Never derived from the address (its local part can be a phone number or a
+ * full name the user did not choose to show to their relatives).
+ */
+export function defaultDisplayName(): string {
+  return DEFAULT_DISPLAY_NAME;
 }
 
 export async function findLiveUserByEmail(db: D1Database, email: string): Promise<UserRecord | null> {
@@ -40,13 +43,14 @@ export async function findLiveUserByEmail(db: D1Database, email: string): Promis
 }
 
 /**
- * The live account for `email`, created on first sign-in. Safe under
- * concurrency: the insert yields to an account created in the meantime.
+ * The live account for `email`, created on first sign-in (named
+ * `defaults.displayName` when the client sent one, else the neutral default).
+ * Safe under concurrency: the insert yields to an account created in the meantime.
  */
 export async function findOrCreateUser(
   db: D1Database,
   email: string,
-  defaults: { locale: string; country: string | null },
+  defaults: { locale: string; country: string | null; displayName?: string },
   now: number,
 ): Promise<{ user: UserRecord; created: boolean }> {
   const existing = await findLiveUserByEmail(db, email);
@@ -58,7 +62,7 @@ export async function findOrCreateUser(
        ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING
        RETURNING ${USER_COLUMNS}`,
     )
-    .bind(id, email, defaultDisplayName(email), defaults.locale, defaults.country, now)
+    .bind(id, email, defaults.displayName ?? defaultDisplayName(), defaults.locale, defaults.country, now)
     .first<UserRow>();
   if (inserted) return { user: userFromRow(inserted), created: true };
   const raced = await findLiveUserByEmail(db, email);

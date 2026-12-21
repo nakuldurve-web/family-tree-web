@@ -10,11 +10,20 @@
  * can change visibility (opAffectsVisibility), day changes or oversized
  * messages; the shadow check must never find a closure failure ('mismatch' /
  * 'apply-failed') now that core's projectOp is closed under apply.
+ *
+ * Each run also draws the engine's limits: the shadow check mode ('always',
+ * 'sample' or 'never': convergence must hold without the check, since it rests
+ * on core's closure), per-connection op and rejection budgets (a connection over
+ * one is closed with 'rate-limited' and reconnects later), the per-actor cap on
+ * stored rejections, and commands that move the history floor, send ops stamped
+ * too far ahead of the engine clock, advance the clock (refilling the buckets)
+ * and resend earlier ops.
  */
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { applyOps, opAffectsVisibility, type OpBody, type Role, type TreeState, type UserId } from '@ft/core';
-import { TreeEngine, bodyOf, type SnapshotInfo, type SnapshotReason } from '../src/index';
+import { applyOps, formatHlc, opAffectsVisibility, type Op, type OpBody, type Role, type TreeState, type UserId } from '@ft/core';
+import { MAX_CLOCK_SKEW_MS } from '@ft/api-contract';
+import { TreeEngine, bodyOf, type EngineLimits, type SnapshotInfo, type SnapshotReason } from '../src/index';
 import { ADMIN, CONTRIB, EDITOR, FakeClient, NOW, OWNER, VIEWER, converged, harness, initialTree, op, person, putName, putPerson, uuidGen } from './helpers';
 
 const PERSONS = ['p1', 'p2', 'p3', 'p4', 'p5'];
@@ -195,7 +204,11 @@ type Cmd =
   | { c: 'disconnect'; who: number }
   | { c: 'reconnect'; who: number }
   | { c: 'day'; refresh: boolean }
-  | { c: 'hibernate' };
+  | { c: 'hibernate' }
+  | { c: 'prune'; pick: number }
+  | { c: 'skewed'; who: number; spec: Spec; aheadBy: number }
+  | { c: 'tick'; ms: number }
+  | { c: 'resend'; who: number; pick: number };
 
 const who = fc.nat({ max: USERS.length - 1 });
 const cmdArb: fc.Arbitrary<Cmd> = fc.oneof(
@@ -206,7 +219,32 @@ const cmdArb: fc.Arbitrary<Cmd> = fc.oneof(
   { weight: 2, arbitrary: fc.record({ c: fc.constant('reconnect' as const), who }) },
   { weight: 1, arbitrary: fc.record({ c: fc.constant('day' as const), refresh: fc.boolean() }) },
   { weight: 1, arbitrary: fc.record({ c: fc.constant('hibernate' as const) }) },
+  { weight: 1, arbitrary: fc.record({ c: fc.constant('prune' as const), pick: fc.nat() }) },
+  { weight: 1, arbitrary: fc.record({ c: fc.constant('skewed' as const), who, spec: specArb, aheadBy: fc.integer({ min: 1, max: 10 * 365 * 86_400_000 }) }) },
+  { weight: 1, arbitrary: fc.record({ c: fc.constant('tick' as const), ms: fc.integer({ min: 0, max: 120_000 }) }) },
+  { weight: 1, arbitrary: fc.record({ c: fc.constant('resend' as const), who, pick: fc.nat() }) },
 );
+
+type Config = Pick<EngineLimits, 'verifyProjection' | 'verifySampleRate' | 'maxOpsPerMinute' | 'maxRejectedPerMinute' | 'maxRejectionsPerActor'> & { seed: number };
+
+/** The engine limits of one run (Infinity: no limit). */
+const configArb: fc.Arbitrary<Config> = fc.record({
+  verifyProjection: pick(['always', 'sample', 'never'] as const),
+  verifySampleRate: pick([0.1, 0.5]),
+  maxOpsPerMinute: pick([Number.POSITIVE_INFINITY, 4, 12]),
+  maxRejectedPerMinute: pick([Number.POSITIVE_INFINITY, 2, 6]),
+  maxRejectionsPerActor: pick([Number.POSITIVE_INFINITY, 1, 3]),
+  seed: fc.integer(),
+});
+
+/** A deterministic random() for verification sampling. */
+function lcg(seed: number): () => number {
+  let x = seed >>> 0;
+  return () => {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    return x / 2 ** 32;
+  };
+}
 
 const RUNS = Number(process.env.ENGINE_RUNS ?? 120);
 /** ENGINE_STRICT=1 fails (and shrinks) on the first closure failure instead of counting it. */
@@ -222,47 +260,120 @@ describe('engine convergence (property)', () => {
     const totals: Record<string, number> = {};
     let opsSent = 0;
     let commits = 0;
+    const errors: Record<string, number> = {};
     const unexpected: string[] = [];
     fc.assert(
-      fc.property(fc.array(cmdArb, { minLength: 1, maxLength: 40, size: 'max' }), (cmds) => {
+      fc.property(configArb, fc.array(cmdArb, { minLength: 1, maxLength: 40, size: 'max' }), ({ seed, ...limits }, cmds) => {
         const infos: SnapshotInfo[] = [];
         const hooks = { onSnapshot: (i: SnapshotInfo) => infos.push(i) };
-        const h = harness({ initial: richTree(), hooks, rejectInapplicableSuggestions: DRY_RUN });
+        const random = lcg(seed);
+        const h = harness({ initial: richTree(), hooks, rejectInapplicableSuggestions: DRY_RUN, limits, random });
+        // Rejections each connection caused to be stored, against its budget: a full bucket when it
+        // was opened (or restored) plus the refill since.
+        const opened = new Map<FakeClient, number>();
+        const recorded = new Map<FakeClient, number>();
+        let active: FakeClient | null = null;
+        const born = (c: FakeClient): FakeClient => {
+          opened.set(c, h.clock.now);
+          return c;
+        };
+        const recordOutcome = h.store.recordOutcome.bind(h.store);
+        h.store.recordOutcome = (id, r) => {
+          if (active && r.actor !== null) recorded.set(active, (recorded.get(active) ?? 0) + 1);
+          recordOutcome(id, r);
+        };
         let engine: TreeEngine = h.engine;
         let clients: Array<FakeClient | null> = USERS.map((u) => {
-          const c = new FakeClient(engine, u);
+          const c = born(new FakeClient(engine, u));
           c.hello();
           return c;
         });
         /** Last copies of disconnected clients (they reconnect with their seq). */
         const offline: Array<FakeClient | null> = USERS.map(() => null);
         const mine: string[][] = USERS.map(() => []);
+        /** Every op each user sent, to resend later. */
+        const sent: Op[][] = USERS.map(() => []);
         const undoIds = uuidGen(0x1234);
+        const skewIds = uuidGen(0x5c3e);
         const fail = (msg: string): never => {
-          throw new Error(`${msg}\ncommands: ${JSON.stringify(cmds)}`);
+          throw new Error(`${msg}\nlimits: ${JSON.stringify(limits)}\ncommands: ${JSON.stringify(cmds)}`);
+        };
+        /** The reply `c` got to `id`; none only when the server closed the connection instead (a spent budget). */
+        const replyOf = (c: FakeClient, id: string): ReturnType<FakeClient['result']> => {
+          const r = c.result(id);
+          if (!r && !c.closedByServer) fail(`${c.userId} got no reply to ${id}`);
+          if (!r) {
+            const last = c.inbox.at(-1);
+            if (last?.t !== 'error') fail(`${c.userId} was closed without an error`);
+          }
+          return r;
         };
         for (const cmd of cmds) {
           switch (cmd.c) {
             case 'submit': {
-              const c = clients[cmd.who];
+              const c = (active = clients[cmd.who] ?? null);
               if (!c || c.closedByServer) break;
               const o = op(build(cmd.spec, c.userId), c.userId);
               c.ops(o);
               mine[cmd.who]?.push(o.opId);
+              sent[cmd.who]?.push(o);
+              replyOf(c, o.opId);
+              break;
+            }
+            case 'skewed': {
+              const c = (active = clients[cmd.who] ?? null);
+              if (!c || c.closedByServer) break;
+              const time = h.clock.now + MAX_CLOCK_SKEW_MS + cmd.aheadBy;
+              const o = { ...build(cmd.spec, c.userId), opId: skewIds(), actor: c.userId, hlc: formatHlc({ time, counter: 0, node: 'fast-clock' }) } as Op;
+              const head = engine.seq;
+              c.ops(o);
+              const r = replyOf(c, o.opId);
+              if (r && !(r.t === 'reject' && r.code === 'clock-skew')) fail(`an op ${MAX_CLOCK_SKEW_MS + cmd.aheadBy} ms ahead got ${JSON.stringify(r)}`);
+              if (engine.seq !== head) fail('an op stamped too far ahead was committed');
+              break;
+            }
+            case 'resend': {
+              const c = (active = clients[cmd.who] ?? null);
+              const ops = sent[cmd.who] ?? [];
+              const o = ops[cmd.pick % Math.max(ops.length, 1)];
+              if (!c || c.closedByServer || !o) break;
+              const before = c.result(o.opId);
+              c.ops(o);
+              const r = replyOf(c, o.opId);
+              // Applied and suggested outcomes are never pruned: a resend gets the same answer.
+              if (r && before && before.t !== 'reject' && JSON.stringify(r) !== JSON.stringify(before)) {
+                fail(`resend of ${o.opId} got ${JSON.stringify(r)} after ${JSON.stringify(before)}`);
+              }
+              break;
+            }
+            case 'prune': {
+              const floor = engine.historyFloor;
+              const target = floor + (cmd.pick % (engine.seq - floor + 1));
+              if (engine.pruneHistory({ seq: target }) !== target) fail(`pruneHistory did not move the floor to ${target}`);
+              const first = h.store.log()[0];
+              if (first && first.seq < target) fail(`the store kept commit ${first.seq} below the floor ${target}`);
+              break;
+            }
+            case 'tick': {
+              h.clock.now += cmd.ms;
               break;
             }
             case 'undo': {
-              const c = clients[cmd.who];
+              const c = (active = clients[cmd.who] ?? null);
               const ids = mine[cmd.who] ?? [];
               const target = ids[cmd.pick % Math.max(ids.length, 1)];
               if (!c || c.closedByServer || !target) break;
+              const prior = engine.outcome(target);
+              const behindFloor = prior !== undefined && prior.kind !== 'rejected' && prior.seq <= engine.historyFloor;
               const u = undoIds();
               c.undo(target, u);
               mine[cmd.who]?.push(u);
+              const r = replyOf(c, u);
+              if (r && behindFloor && !(r.t === 'reject' && r.code === 'not-found')) fail(`undo of an op at or below the history floor got ${JSON.stringify(r)}`);
               break;
             }
             case 'decide': {
-              const c = clients[cmd.who];
+              const c = (active = clients[cmd.who] ?? null);
               if (!c || c.closedByServer || !c.state) break;
               const open = Object.values(c.state.suggestions).filter((s) => s.status === 'pending');
               const s = open[cmd.pick % Math.max(open.length, 1)];
@@ -270,7 +381,7 @@ describe('engine convergence (property)', () => {
               break;
             }
             case 'disconnect': {
-              const c = clients[cmd.who];
+              const c = (active = clients[cmd.who] ?? null);
               if (!c) break;
               c.conn.close();
               offline[cmd.who] = c;
@@ -281,7 +392,7 @@ describe('engine convergence (property)', () => {
               const prev = offline[cmd.who] ?? clients[cmd.who];
               if (!prev) break;
               clients[cmd.who]?.conn.close();
-              const c = new FakeClient(engine, prev.userId, undefined, prev);
+              const c = born(new FakeClient(engine, prev.userId, undefined, prev));
               c.hello();
               clients[cmd.who] = c;
               offline[cmd.who] = null;
@@ -302,13 +413,29 @@ describe('engine convergence (property)', () => {
                 newId: uuidGen(0xd0d0),
                 hooks,
                 rejectInapplicableSuggestions: DRY_RUN,
+                limits,
+                random,
               });
               const woken = engine;
-              clients = clients.map((c) => (c && !c.closedByServer ? c.rehydrate(woken) : c));
+              clients = clients.map((c) => (c && !c.closedByServer ? born(c.rehydrate(woken)) : c));
               break;
             }
           }
           if (engine.internalErrors.length) fail(`internal error: ${String(engine.internalErrors[0])}`);
+          if (active) {
+            const minutes = 1 + (h.clock.now - (opened.get(active) ?? h.clock.now)) / 60_000;
+            const budget = limits.maxRejectedPerMinute * minutes;
+            if ((recorded.get(active) ?? 0) > budget + 1e-9) fail(`${active.userId}'s connection stored ${recorded.get(active)} rejections, over its budget of ${budget}`);
+            // Every op or undo answered was admitted from the op bucket.
+            const answered = active.inbox.filter((m) => m.t === 'ack' || m.t === 'reject' || m.t === 'suggested').length;
+            if (answered > limits.maxOpsPerMinute * minutes + 1e-9) fail(`${active.userId}'s connection had ${answered} ops answered, over its budget`);
+          }
+          active = null;
+          if (limits.maxRejectionsPerActor !== Number.POSITIVE_INFINITY) {
+            const perActor = new Map<string, number>();
+            for (const r of h.store.outcomes.values()) if (r.actor !== null && r.outcome.kind === 'rejected') perActor.set(r.actor, (perActor.get(r.actor) ?? 0) + 1);
+            for (const [actor, n] of perActor) if (n > limits.maxRejectionsPerActor) fail(`${actor} has ${n} stored rejections`);
+          }
           if (STRICT) {
             const closure = infos.find((i) => i.reason === 'mismatch' || i.reason === 'apply-failed');
             if (closure) fail(`${closure.reason} for ${closure.userId} at ${JSON.stringify(closure.entry)}`);
@@ -333,10 +460,16 @@ describe('engine convergence (property)', () => {
         }
         opsSent += engine.stats.ops;
         commits += h.store.seq;
+        for (const c of [...clients, ...offline]) {
+          const err = c?.inbox.find((m) => m.t === 'error');
+          if (err?.t === 'error') errors[err.code] = (errors[err.code] ?? 0) + 1;
+        }
       }),
       { numRuns: RUNS },
     );
-    if (process.env.ENGINE_TALLY) console.log({ totals, opsSent, commits });
+    if (process.env.ENGINE_TALLY) console.log({ totals, opsSent, commits, errors });
+    // The budgets are drawn small often enough that some connections run out.
+    expect(errors['rate-limited'] ?? 0).toBeGreaterThan(0);
     expect(unexpected.slice(0, 5).join('\n')).toBe('');
     expect(commits).toBeGreaterThan(RUNS * 2);
     expect(opsSent).toBeGreaterThan(commits);

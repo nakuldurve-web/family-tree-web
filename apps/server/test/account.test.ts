@@ -112,7 +112,8 @@ describe('deleteAccount', () => {
     const id = await createTree(owner);
     const member = await activeMember(owner, id, 'editor');
     await serverOp(id, owner.user.id, { type: 'member.remove', userId: member.user.id });
-    expect(await engineOf(id, (e) => e.state.persons['p-self']?.claimedBy)).toBe(member.user.id);
+    // Removal already released the node (core: member.remove revokes approved claims).
+    expect(await engineOf(id, (e) => e.state.persons['p-self']?.claimedBy)).toBeUndefined();
     (await call('deleteAccount', { auth: member.web })).ok();
     const s = await engineOf(id, (e) => ({ m: e.state.members[member.user.id], p: e.state.persons['p-self'] }));
     expect(s.p?.claimedBy).toBeUndefined();

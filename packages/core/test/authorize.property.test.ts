@@ -17,6 +17,7 @@ const ED = 'u-ed';
 const S = (what: string): string => `SECRET~${what}~`;
 /** People whose data the editor must not reveal: claimed or guarded by others, minors, formerly claimed (and wards of such). */
 const PROTECTED = ['me', 'kid', 'teen', 'orphan', 'former', 'fkid', 'left'];
+const BACKDATE = NOW - 5;
 const COLL = { attribute: 'attributes', note: 'notes', media: 'media', name: 'names' } as const;
 
 function tree(): TreeState {
@@ -53,6 +54,8 @@ function tree(): TreeState {
   s = withMember(s, 'u-former', 'viewer', 'former');
   s = withMember(s, 'u-left', 'contributor', 'left');
   s = apply(s, { type: 'claim.decide', id: 'claim-u-former-former', status: 'revoked' }, { type: 'member.remove', userId: 'u-left' });
+  // A hidden record deleted on its own: a person's deletion backdated to its instant must not unlock it.
+  s = applyOp(s, { type: 'entity.delete', entity: 'attribute', id: 'a-sp-left' }, { actor: OWNER, now: BACKDATE }).state;
   return deepFreeze(s);
 }
 
@@ -75,10 +78,16 @@ const step = fc.oneof(
   fc.record({ k: fc.constant('record'), r: fc.constantFrom(...RECORDS), f: fc.nat(6), q: fc.constantFrom(...PERSONS) }),
   fc.record({ k: fc.constant('event'), e: fc.constantFrom('e-kid', 'e-teen', 'e-me-birth', 'e-orphan'), f: fc.nat(3), q: fc.constantFrom(...PERSONS) }),
   fc.record({ k: fc.constant('tamper'), r: fc.constantFrom(...RECORDS), f: fc.nat(2) }),
-  fc.record({ k: fc.constant('author'), f: fc.nat(3), who: fc.constantFrom(ED, OWNER, 'u-me'), q: fc.constantFrom(...PERSONS), n: fc.nat(1_000_000) }),
+  fc.record({ k: fc.constant('author'), f: fc.nat(4), who: fc.constantFrom(ED, OWNER, 'u-me'), q: fc.constantFrom(...PERSONS), n: fc.nat(1_000_000) }),
   fc.record({ k: fc.constant('merge'), a: fc.constantFrom(...PERSONS), b: fc.constantFrom(...PERSONS) }),
-  fc.record({ k: fc.constant('delete'), p: fc.constantFrom(...PERSONS) }),
+  fc.record({ k: fc.constant('delete'), p: fc.constantFrom(...PERSONS, 'left', 'left', 'left'), back: fc.boolean() }),
+  // Restores of hidden tombstones, the one deleted on its own (a-sp-left) most often.
+  fc.record({ k: fc.constant('restore'), r: fc.constantFrom<[EntityKind, string]>(...Array<[EntityKind, string]>(4).fill(['attribute', 'a-sp-left']), ...RECORDS) }),
+  fc.record({ k: fc.constant('backdate') }),
+  fc.record({ k: fc.constant('resurrect'), r: fc.constantFrom<[EntityKind, string]>(...Array<[EntityKind, string]>(4).fill(['attribute', 'a-sp-left']), ...RECORDS) }),
   fc.record({ k: fc.constant('replay'), i: fc.nat(20) }),
+  // An undo through the host: the stored inverse of one of the editor's own ops.
+  fc.record({ k: fc.constant('undo'), i: fc.nat(20) }),
   fc.record({ k: fc.constant('forge'), a: fc.constantFrom(...PERSONS), b: fc.constantFrom(...PERSONS), r: fc.constantFrom(...RECORDS), f: fc.nat(6), q: fc.constantFrom(...PERSONS) }),
 );
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never;
@@ -134,14 +143,25 @@ function build(s: TreeState, st: Step, prior: OpBody[][]): OpBody | null {
         put('media', { id, kind: 'photo', storageKey: 'k', mime: 'image/jpeg', bytes: 1, personIds: [st.q], uploadedBy: st.who, createdAt: NOW }),
         put('person', person(id, { createdBy: st.who })),
         put('attribute', attr(id, st.q, `custom.${id}`, 'v', { sensitivity: 'special', consent: { grantedBy: st.who, at: NOW } })),
+        put('termOverride', { id, scope: { userId: st.who }, path: 'F', variant: 'india/mr', term: 'T' }),
       ];
       return options[st.f % options.length] as OpBody;
     }
     case 'merge':
       return { type: 'person.merge', keepId: st.a, mergeId: st.b };
+    case 'backdate':
+      return { type: 'entity.delete', entity: 'person', id: 'left', at: BACKDATE };
+    case 'restore':
+      return { type: 'entity.restore', entity: st.r[0], id: st.r[1] };
+    case 'resurrect': {
+      // A record restored together with its person, as an undo of the person's deletion would.
+      const owner = (s[COLL[st.r[0] as 'note']] as unknown as Record<string, Record<string, unknown>>)[st.r[1]]?.personId;
+      return typeof owner === 'string' ? { type: 'batch', ops: [{ type: 'entity.restore', entity: 'person', id: owner }, { type: 'entity.restore', entity: st.r[0], id: st.r[1] }] } : null;
+    }
     case 'delete':
-      return { type: 'entity.delete', entity: 'person', id: st.p };
-    case 'replay': {
+      return { type: 'entity.delete', entity: 'person', id: st.p, ...(st.back ? { at: BACKDATE } : {}) };
+    case 'replay':
+    case 'undo': {
       const inv = prior[prior.length - 1 - (st.i % Math.max(prior.length, 1))];
       return inv && inv.length ? { type: 'batch', ops: inv } : null;
     }
@@ -175,6 +195,7 @@ function authorsOf(s: TreeState, start: TreeState): string[] {
   for (const m of Object.values(s.media)) if (!start.media[m.id]) out.push(m.uploadedBy);
   for (const n of Object.values(s.notes)) if (!start.notes[n.id]) out.push(n.authorUserId);
   for (const a of Object.values(s.attributes)) if (!start.attributes[a.id] && a.consent) out.push(a.consent.grantedBy);
+  for (const t of Object.values(s.termOverrides)) if (!start.termOverrides[t.id] && typeof t.scope === 'object') out.push(t.scope.userId);
   return out;
 }
 
@@ -194,14 +215,22 @@ describe('authorization property: editors cannot reveal protected data', () => {
       const { deletedAt: _d, ...rest } = (s[COLL[kind as 'note']] as Record<string, unknown>)[id] as Record<string, unknown>;
       return rest;
     };
+    const rec = (s: TreeState, [kind, id]: [EntityKind, string]): Record<string, unknown> => (s[COLL[kind as 'note']] as Record<string, unknown>)[id] as Record<string, unknown>;
+    const deletedAt = (s: TreeState, r: [EntityKind, string]): unknown => rec(s, r).deletedAt;
+    const ownersOf = (s: TreeState, r: [EntityKind, string]): string[] => {
+      const x = rec(s, r);
+      return [...(typeof x.personId === 'string' ? [x.personId] : []), ...(Array.isArray(x.personIds) ? (x.personIds as string[]) : [])];
+    };
     let applied = 0;
     fc.assert(
       fc.property(fc.array(step, { minLength: 1, maxLength: 8 }), (steps) => {
         let s = start;
         const prior: OpBody[][] = [];
+        /** Hidden records this run deleted together with a person they belong to: only those may come back with them. */
+        const cascaded = new Set<string>();
         for (const st of steps) {
           const body = build(s, st, prior);
-          if (!body || authorize(s, ED, body).kind !== 'allow') continue;
+          if (!body || authorize(s, ED, body, TODAY, { storedInverse: st.k === 'undo' }).kind !== 'allow') continue;
           let next: TreeState;
           try {
             const r = applyOp(s, body, { actor: ED, now: NOW + 1 });
@@ -212,10 +241,21 @@ describe('authorization property: editors cannot reveal protected data', () => {
             continue;
           }
           applied++;
+          const before = s;
           s = next;
           const text = JSON.stringify(projectState(s, ED, TODAY));
           for (const secret of hidden) expect(text, `${secret} revealed by ${JSON.stringify(body)}`).not.toContain(secret);
-          for (const r of blind) expect(deepEqual(content(s, r), content(start, r)), `${r.join(' ')} written blind by ${JSON.stringify(body)}`).toBe(true);
+          for (const r of blind) {
+            expect(deepEqual(content(s, r), content(start, r)), `${r.join(' ')} written blind by ${JSON.stringify(body)}`).toBe(true);
+            // A hidden record is only deleted or restored together with a person it belongs to.
+            const was = deletedAt(before, r);
+            const now = deletedAt(s, r);
+            if (was === now) continue;
+            const owners = ownersOf(s, r).filter((p) => s.persons[p]?.deletedAt !== before.persons[p]?.deletedAt && s.persons[p]?.deletedAt === now);
+            expect(owners.length, `${r.join(' ')} deleted or restored blind by ${JSON.stringify(body)}`).toBeGreaterThan(0);
+            if (now !== undefined) cascaded.add(r.join(' '));
+            else expect(cascaded.has(r.join(' ')), `${r.join(' ')} restored blind by ${JSON.stringify(body)}`).toBe(true);
+          }
           for (const a of authorsOf(s, start)) expect(a, `forged author via ${JSON.stringify(body)}`).toBe(ED);
         }
       }),

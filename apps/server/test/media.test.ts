@@ -7,7 +7,7 @@
 import { env, runDurableObjectAlarm, SELF } from 'cloudflare:test';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatHlc, type OpBody } from '@ft/core';
-import { MediaUploadDoneSchema, type RouteRequest } from '@ft/api-contract';
+import { MAX_CLOCK_SKEW_MS, MediaUploadDoneSchema, type RouteRequest } from '@ft/api-contract';
 import { PLAN_LIMITS } from '../src/tree/types';
 import { MEDIA_PURGE_AFTER_MS, ORPHAN_UPLOAD_TTL_MS, UPLOAD_URL_TTL_MS, DOWNLOAD_URL_TTL_MS } from '../src/media';
 import { BASE, advanceTime, call, freezeTime, restoreTime, signIn, type SignedIn } from './helpers';
@@ -238,9 +238,10 @@ describe('who may upload', () => {
     // The uploader's file is not in any record yet (a suggestion of theirs was rejected, say).
     const r = await uploaded(uploader, id);
     // Another contributor who learned the media id proposes a record for it, in their own name or the uploader's.
+    // (Naming the uploader as its author is refused outright now: core's authorship rule.)
     const c = await RawSocket.open(id, other);
     await c.hello();
-    expect(await send(c, mediaRecord(r.mediaId, r.storageKey, uploader.user.id), other.user.id)).toMatchObject({ t: 'suggested' });
+    expect(await send(c, mediaRecord(r.mediaId, r.storageKey, uploader.user.id), other.user.id)).toMatchObject({ t: 'reject', code: 'forbidden' });
     expect(await send(c, mediaRecord(r.mediaId, r.storageKey, other.user.id, { caption: 'mine' }), other.user.id)).toMatchObject({ t: 'suggested' });
     c.close();
     // Their own pending suggestion shows the op, but the file is the uploader's: no URL for them.
@@ -456,7 +457,11 @@ describe('cleanup', () => {
     const past = { ...rawOp({ type: 'entity.delete', entity: 'media', id: backdated.mediaId }, editor.user.id), hlc: formatHlc({ time: Date.UTC(2001, 0, 1), counter: 0, node: 'old-phone' }) };
     sock.send({ t: 'ops', ops: [past] });
     expect(await sock.next((m) => (m.t === 'ack' || m.t === 'reject') && m.opId === past.opId)).toMatchObject({ t: 'ack' });
-    const ahead = { ...rawOp({ type: 'entity.delete', entity: 'media', id: future.mediaId }, editor.user.id), hlc: formatHlc({ time: Date.UTC(2090, 0, 1), counter: 0, node: 'fast-phone' }) };
+    // A clock far ahead is refused outright ('clock-skew'); one just inside the allowed skew is accepted.
+    const farAhead = { ...rawOp({ type: 'entity.delete', entity: 'media', id: future.mediaId }, editor.user.id), hlc: formatHlc({ time: Date.UTC(2090, 0, 1), counter: 0, node: 'fast-phone' }) };
+    sock.send({ t: 'ops', ops: [farAhead] });
+    expect(await sock.next((m) => (m.t === 'ack' || m.t === 'reject') && m.opId === farAhead.opId)).toMatchObject({ t: 'reject', code: 'clock-skew' });
+    const ahead = { ...rawOp({ type: 'entity.delete', entity: 'media', id: future.mediaId }, editor.user.id), hlc: formatHlc({ time: Date.now() + MAX_CLOCK_SKEW_MS - 60_000, counter: 0, node: 'fast-phone' }) };
     sock.send({ t: 'ops', ops: [ahead] });
     expect(await sock.next((m) => (m.t === 'ack' || m.t === 'reject') && m.opId === ahead.opId)).toMatchObject({ t: 'ack' });
     sock.close();

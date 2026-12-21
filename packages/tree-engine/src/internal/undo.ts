@@ -1,4 +1,5 @@
 import { activeMember, authorize, type AuthDecision, type OpBody, type TreeState, type UserId } from '@ft/core';
+import type { Today } from '../types';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -31,15 +32,21 @@ function restoresOnlySuggestions(b: OpBody): boolean {
  * bypass. Admins and owners are judged by authorize as usual, so even a stored
  * inverse never touches the owner's member record unless the owner asks. A
  * 'suggest' verdict counts as a refusal: an undo is never turned into a suggestion.
+ *
+ * `ownOp` (the requester applied the op being undone) makes authorize judge each leaf as a stored
+ * inverse (AuthorizeOptions.storedInverse): an editor may then take back the records hidden from
+ * them that their own deletion of a person removed. It is never set for someone else's op, and
+ * clients sending the same bodies are judged without it.
  */
-export function authorizeUndo(state: TreeState, requester: UserId, inverse: OpBody): AuthDecision {
+export function authorizeUndo(state: TreeState, requester: UserId, inverse: OpBody, today: Today, ownOp: boolean): AuthDecision {
   const member = activeMember(state, requester);
   if (!member) return { kind: 'deny', reason: 'not a member of this tree' };
   for (const leaf of leaves(inverse)) {
     if (!isObj(leaf)) return { kind: 'deny', reason: 'malformed inverse' };
     const trusted = member.role === 'editor' && restoresOnlySuggestions(leaf);
     if (trusted) continue;
-    const d = authorize(state, requester, leaf);
+    // Every leaf comes from the log (fromLog: governance.restore is accepted only then).
+    const d = authorize(state, requester, leaf, today, { fromLog: true, storedInverse: ownOp });
     if (d.kind === 'deny') return d;
     if (d.kind === 'suggest') return { kind: 'deny', reason: 'this undo would need review, and an undo is never turned into a suggestion' };
   }

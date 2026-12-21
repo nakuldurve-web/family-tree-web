@@ -9,8 +9,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createGraph, type Sex, type UnionKind, type UnionStatus } from '@ft/core';
+import { createGraph, type ParentLinkKind, type Sex, type UnionKind, type UnionStatus } from '@ft/core';
 import { computeKinship, matchPattern, ruleMatches, termForPath, type KinPath, type KinStep, type KinshipResult, type KinshipRule, type StepCode } from '@ft/kinship';
 import { INDIA_VARIANTS, examplePath, indiaPack, reviewRows, reviewTableMarkdown } from '../src/index';
 import { FamilyBuilder } from './fixture';
@@ -250,6 +251,70 @@ describe('no rule outside the engagement rules labels a path through an engageme
         }
       }
     }
+  });
+});
+
+describe('no in-law or marriage term through an engagement, on any path (property)', () => {
+  const STATUS = fc.option(fc.constantFrom<UnionStatus>('current', 'divorced', 'separated', 'widowed', 'annulled', 'ended', 'unknown'), { nil: undefined });
+  const KIND = fc.option(fc.constantFrom<UnionKind>('marriage', 'partnership', 'engagement', 'unknown'), { nil: undefined });
+  const LINK = fc.constantFrom<ParentLinkKind>('birth', 'adoptive', 'step', 'foster', 'dattak', 'unknown');
+  const step: fc.Arbitrary<KinStep> = fc.oneof(
+    fc.record({ code: fc.constantFrom<StepCode>('F', 'M', 'P', 'S', 'D', 'C'), link: LINK }).map((s) => ({ ...s, personId: 'x' })),
+    fc
+      .record({ code: fc.constantFrom<StepCode>('B', 'Z', 'Sb'), age: fc.constantFrom('e' as const, 'y' as const, 'u' as const), link: LINK, half: fc.boolean() })
+      .map((s) => ({ ...s, personId: 'x' })),
+    fc.record({ code: fc.constantFrom<StepCode>('H', 'W', 'Sp'), kind: KIND, status: STATUS }).map(({ code, kind, status }): KinStep => ({
+      code,
+      link: 'union',
+      personId: 'x',
+      ...(kind !== undefined ? { unionKind: kind } : {}),
+      ...(status !== undefined ? { unionStatus: status } : {}),
+    })),
+  );
+  const randomPath = fc
+    .record({
+      steps: fc.array(step, { minLength: 1, maxLength: 5 }),
+      viewerSex: fc.constantFrom<Sex>('male', 'female', 'unknown'),
+      targetSex: fc.constantFrom<Sex>('male', 'female', 'unknown'),
+    })
+    .filter(({ steps }) => steps.some((s) => s.unionKind === 'engagement'))
+    .map(({ steps, viewerSex, targetSex }): KinPath => ({ viewerId: 'v', targetId: 't', viewerSex, targetSex, steps }));
+  /** A pack rule's own example path, with its spouse steps given random union kinds and statuses (at least one engagement). */
+  const SPOUSE_RULES = rules.rules.filter((r) => !/~engaged/.test(r.pattern) && examplePath(r).steps.some((st) => st.link === 'union'));
+  const fromRule = fc
+    .record({
+      rule: fc.constantFrom(...SPOUSE_RULES),
+      unions: fc.array(fc.record({ kind: KIND, status: STATUS }), { minLength: 4, maxLength: 4 }),
+      engaged: fc.nat(),
+      viewerSex: fc.option(fc.constantFrom<Sex>('male', 'female', 'unknown'), { nil: undefined }),
+    })
+    .map(({ rule, unions, engaged, viewerSex }): KinPath => {
+      const ex = examplePath(rule);
+      const spouseAt = ex.steps.flatMap((st, i) => (st.link === 'union' ? [i] : []));
+      const forced = spouseAt[engaged % spouseAt.length];
+      const steps = ex.steps.map((st, i): KinStep => {
+        if (st.link !== 'union') return st;
+        const { unionKind: _k, unionStatus: _s, ...rest } = st;
+        const u: { kind?: UnionKind | undefined; status?: UnionStatus | undefined } = unions[i] ?? {};
+        const kind = i === forced ? 'engagement' : u.kind;
+        return { ...rest, ...(kind !== undefined ? { unionKind: kind } : {}), ...(u.status !== undefined ? { unionStatus: u.status } : {}) };
+      });
+      return { ...ex, steps, ...(viewerSex !== undefined ? { viewerSex } : {}) };
+    });
+  const engagedPath = fc.oneof(randomPath, fromRule);
+  const FIANCE = new Set(['होणारा नवरा', 'होणारी बायको', 'होणारा जोडीदार', 'मंगेतर', 'fiancé', 'fiancée', 'fiancé(e)']);
+
+  it('a path that crosses an engagement gets a fiancé(e) word (one step) or the description, never a pack term', () => {
+    fc.assert(
+      fc.property(engagedPath, fc.constantFrom(...VARIANTS), (p, variant) => {
+        const hit = termForPath(p, rules, variant);
+        if (hit === null) return;
+        expect(p.steps, `${variant}: ${hit.term}`).toHaveLength(1);
+        expect(FIANCE.has(hit.term), `${variant}: ${hit.term}`).toBe(true);
+        expect(p.steps[0]?.unionStatus === undefined || !['divorced', 'annulled', 'ended'].includes(p.steps[0].unionStatus)).toBe(true);
+      }),
+      { numRuns: 3000 },
+    );
   });
 });
 

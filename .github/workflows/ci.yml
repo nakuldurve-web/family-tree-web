@@ -1,0 +1,49 @@
+# Continuous integration for the pnpm workspace (packages/*, packs/*, apps/*):
+# install from the lockfile, type-check and test every package, and check that the
+# Worker bundle deploys (wrangler deploy --dry-run; no Cloudflare account or secret
+# is needed). The legacy family site (legacy/family-site) is not part of the
+# workspace and is not built here; it deploys separately on Cloudflare Pages.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The pnpm version comes from package.json "packageManager".
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check every package
+        run: pnpm -r typecheck
+
+      # One package at a time: the server's tests run workerd, and the property tests are CPU-heavy.
+      - name: Test every package
+        run: pnpm -r --workspace-concurrency=1 test
+
+      - name: Check the server bundle
+        run: pnpm --filter @ft/server run check:bundle

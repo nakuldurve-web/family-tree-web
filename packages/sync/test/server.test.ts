@@ -204,7 +204,7 @@ describe('op pipeline', () => {
     c.take();
     owner.take();
     const time = NOW + 5000;
-    const o = op(putPerson('p9'), CONTRIB, time);
+    const o = op(putPerson('p9', { createdBy: CONTRIB }), CONTRIB, time);
     c.ops(o);
     const entry = server.log(TREE)[0] as SeqOp & { suggestion: { id: string } };
     expect(entry).toMatchObject({
@@ -212,7 +212,7 @@ describe('op pipeline', () => {
       actor: CONTRIB,
       hlc: o.hlc,
       seq: 1,
-      suggestion: { authorUserId: CONTRIB, ops: [putPerson('p9')], status: 'pending', createdAt: time },
+      suggestion: { authorUserId: CONTRIB, ops: [putPerson('p9', { createdBy: CONTRIB })], status: 'pending', createdAt: time },
     });
     expect(entry.opId).not.toBe(o.opId);
     const msgs = c.take();
@@ -233,7 +233,7 @@ describe('op pipeline', () => {
     const c = connect(CONTRIB);
     c.hello();
     c.take();
-    const o = op(putPerson('p1'), CONTRIB);
+    const o = op(putPerson('p1', { createdBy: CONTRIB }), CONTRIB);
     c.ops(o);
     expect(c.take()).toEqual([{ t: 'reject', opId: o.opId, code: 'already-exists', message: expect.any(String) }]);
     expect(server.seq(TREE)).toBe(0);
@@ -247,7 +247,7 @@ describe('op pipeline', () => {
     owner.hello();
     c.take();
     owner.take();
-    const person = op(putPerson('p9'), CONTRIB);
+    const person = op(putPerson('p9', { createdBy: CONTRIB }), CONTRIB);
     const nameOf = op(putName('n9', 'p9', 'Nina'), CONTRIB);
     c.ops(person, nameOf);
     expect(c.take().filter((m) => m.t !== 'ops')).toEqual([
@@ -301,7 +301,7 @@ describe('op pipeline', () => {
     const o = connect(OWNER);
     c.hello();
     o.hello();
-    c.ops(op(putPerson('p9'), CONTRIB));
+    c.ops(op(putPerson('p9', { createdBy: CONTRIB }), CONTRIB));
     const wrapperId = (server.log(TREE)[0] as SeqOp).opId;
     o.take();
     o.ops({ ...op(putPerson('p10')), opId: wrapperId } as Op);

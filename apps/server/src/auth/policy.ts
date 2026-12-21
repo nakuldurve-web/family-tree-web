@@ -8,6 +8,8 @@
  * sign-in; that trade-off is accepted (the limits reset hourly).
  */
 
+import { SESSION_MAX_AGE_DAYS } from '@ft/api-contract';
+
 /** A sign-in code lives 10 minutes. */
 export const CODE_TTL_MS = 10 * 60_000;
 /** Verify attempts per code (wrong or right); a new code starts over. */
@@ -17,8 +19,13 @@ export const CODE_DIGITS = 6;
 
 /** Sessions last 30 days … */
 export const SESSION_TTL_MS = 30 * 24 * 3600_000;
-/** … and are extended to a full lifetime when a request arrives with less than this left. */
+/** … and are extended to a full lifetime when a request arrives with less than this left … */
 export const SESSION_RENEW_BELOW_MS = SESSION_TTL_MS / 2;
+/**
+ * … but never beyond this long after the sign-in that created them (sessions.created_at),
+ * however often they are renewed: a stolen token stops working within 90 days whatever its use.
+ */
+export const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_DAYS * 24 * 3600_000;
 /** last_seen_at is written at most this often (it costs a D1 write). */
 export const LAST_SEEN_RESOLUTION_MS = 3600_000;
 

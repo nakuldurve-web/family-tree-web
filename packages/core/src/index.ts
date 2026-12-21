@@ -9,7 +9,7 @@ export { hlcTick, hlcReceive, compareHlc, parseHlc, formatHlc, type HlcParts } f
 
 // applying changes
 export { applyOp, applyOps, type ApplyContext } from './apply';
-export { authorize } from './authorize';
+export { authorize, type AuthorizeOptions } from './authorize';
 export { validateState, type StateIssue } from './validate';
 
 // selectors & graph

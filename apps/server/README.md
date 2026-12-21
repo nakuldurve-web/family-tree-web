@@ -63,6 +63,15 @@ The sync WebSocket is `ws://localhost:8787/trees/<treeId>/sync`, with subprotoco
 `ft.sync` and `ft.bearer.<token>` (or the session cookie plus an allowed Origin). Send a
 `hello` frame first. `@ft/sync`'s `WebSocketTransport` does all of this.
 
+Sessions last 30 days, are renewed while in use, and end 90 days after the sign-in
+whatever the renewals. `POST /auth/logout` ends one session and `POST /auth/logout-all`
+every session of the user; either closes the sync sockets those sessions opened, in every
+tree (each socket's attachment holds its session id, never the token). Each tree's alarm
+also closes sockets whose session expired or disappeared from D1. A new account is named
+"New member" unless the first `auth/email/verify` sends a `displayName` (the name is never
+taken from the email address); `POST /me` changes the display name and locale, and a new
+name reaches the user's member record in each of their trees as a server op.
+
 Browsers get the `__Host-ft_session` cookie (Secure, HttpOnly, SameSite=Lax).
 `http://localhost:5173` and `http://localhost:8787` are the same site, so the web app can
 call the API with `credentials: 'include'`. Current Chrome and Firefox accept Secure
@@ -91,10 +100,30 @@ environment, which also validates `wrangler.jsonc`. It then checks each bundle. 
 imports allowed are `cloudflare:*` (no Node built-ins). It may not contain exceljs, `eval`
 or `new Function` (workerd forbids them), or sources from `legacy/`. astronomy-engine and
 the culture packs must be bundled. The gzip size must stay under the 3 MiB Free plan
-limit. On 2026-12-20 the bundle was 919 KiB raw and 225 KiB gzip, and startup took about
-55-75 ms of CPU, measured locally (the platform limit is 1 s). Most of that is module
-evaluation and the India pack validating itself on import. `test/runtime.test.ts` runs
-astronomy-engine, Intl time zones and the pack loader inside workerd.
+limit. On 2026-12-21 the bundle was 977 KiB raw and 239 KiB gzip. Startup took about
+55-75 ms of CPU when last profiled (2026-12-20, at 919 KiB), measured locally (the
+platform limit is 1 s). Most of that is module evaluation and the India pack validating
+itself on import. `test/runtime.test.ts` runs astronomy-engine, Intl time zones and the
+pack loader inside workerd.
+
+## Scheduled work
+
+- **Worker cron** (`triggers.crons` in `wrangler.jsonc`, hourly; `src/scheduled.ts`): sweeps
+  D1 of expired sessions (sliding or absolute lifetime), expired sign-in codes, rate-limit
+  rows whose window has passed, and invites expired or revoked more than 30 days ago. Each
+  table is swept in bounded batches; what is left waits for the next run. Each run with
+  something to report writes a `cleanup.swept` audit row (counts only). Locally,
+  `wrangler dev --test-scheduled` exposes `/__scheduled` to trigger it.
+- **TreeDO alarm** (daily per tree, plus mirror retries): projection refresh, history
+  pruning (the free plan keeps 30 days of history and undo, the family plan all of it;
+  `PLAN_LIMITS.historyDays`), backup, media cleanup, the deleted-account check, and the
+  check of every open socket's session.
+
+Each TreeDO runs its engine with `ENGINE_LIMITS` (`src/tree/types.ts`): ops stamped more
+than 10 minutes ahead of the server clock are refused `clock-skew`, each socket may send
+600 ops and collect 60 new rejections a minute before it is closed (`rate-limited`, 4429),
+stored rejections are capped at 1000 per member, and the projection shadow check runs on a
+1% sample of projected ops.
 
 ## Environments
 
@@ -111,7 +140,7 @@ the same database or bucket.
 Wrangler environments do **not** inherit `vars`, `secrets`, `durable_objects`,
 `d1_databases` or `r2_buckets`, so every environment repeats them in full. Wrangler only
 warns when one is missing, but the Worker would then run without that binding, so
-`test/deploy-config.test.ts` fails instead. `compatibility_date`, the Durable Object
+`test/deploy-config.test.ts` fails instead. `compatibility_date`, `triggers` (the cron), the Durable Object
 `migrations`, `observability` and `upload_source_maps` are inherited from the top level.
 Always pass `--env` to `wrangler deploy`. The top level's placeholder database id is not
 meant to be deployed.
@@ -219,7 +248,8 @@ Never point this server at the legacy site's database or bucket.
   answers 'unavailable').
 - The real domain is not chosen yet (open decision 4 in the plan). `APP_ORIGIN` and
   `routes` hold placeholders.
-- No Worker cron yet. Each tree's daily work (projection refresh, backup, media cleanup,
-  a check for members whose account was deleted, mirror retries) runs on its Durable
-  Object alarm. Sweeps of expired sessions, codes and rate-limit rows in D1, and the
-  reminder emails, are still to come.
+- No reminder emails yet (plan §7.5); the cron only sweeps D1 (see Scheduled work).
+- A display-name change reaches each tree once (`POST /me`); a tree that cannot be
+  reached at that moment keeps the old member name until the user changes it again.
+- CI (`.github/workflows/ci.yml`) type-checks and tests every package and runs the bundle
+  check on each push and pull request; it does not deploy.

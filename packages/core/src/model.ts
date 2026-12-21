@@ -356,6 +356,7 @@ export interface Suggestion {
 /** A family's or a user's own term for a kinship path, e.g. "Akka" for F.Z. */
 export interface TermOverride {
   id: Id;
+  /** A personal scope is fixed at creation and names its author (see `AUTHORSHIP_FIELDS`). */
   scope: 'family' | { userId: UserId };
   /** Kinship path key as produced by @ft/kinship, e.g. "F.eB.W". */
   path: string;
@@ -589,6 +590,9 @@ export type OpType = OpBody['type'];
  * applied by the server and stored inverses (verbatim restores) keep the recorded authors.
  * `Attribute.consent.grantedBy` follows the same rule whenever a consent is written (put or
  * patch): consent is only ever recorded in the writer's own name; removing it is allowed.
+ * A personal `TermOverride.scope.userId` is its owner the same way: an override is created
+ * personal only for its author, and applyOp never changes a personal scope (nor makes a family
+ * override personal).
  */
 export const AUTHORSHIP_FIELDS: Readonly<Partial<Record<EntityKind, readonly string[]>>> = {
   person: ['createdBy'],

@@ -108,6 +108,23 @@ describe('yearly-tithi', () => {
     expect(occ[0]?.note).toBe('vriddhi-tithi');
   });
 
+  it('a skipped purnimanta krishna name right after an adhik month falls on the nija half, not the adhik one', () => {
+    // VS 2020 (1963): amanta Kartika is doubled (adhik then nija) and the nija Kartika
+    // absorbs Margashirsha (kshaya masa). Under purnimanta naming the krishna half of
+    // the adhik month is "adhik Kartika krishna"; the nija purnimanta month that
+    // absorbed Margashirsha has the krishna half before the adhik month.
+    const ctx: CalendarContext = { location: PUNE, observance: 'sunrise' };
+    const rule: RecurrenceRule = { kind: 'yearly-tithi', calendar: 'hindu-purnimanta', masa: 'margashirsha', paksha: 'krishna', tithi: 1, observance: 'sunrise', adhikPolicy: 'nija' };
+    const [occ] = nextOccurrences(rule, day('1963-01-01'), 1, ctx);
+    expect(occ).toBeDefined();
+    const h = hinduDateOf(occ!.date, 'hindu-purnimanta', ctx);
+    expect(h.adhik).toBe(false);
+    expect(h.paksha).toBe('krishna');
+    expect(h.tithi).toBe(1);
+    expect(occ!.source).toMatchObject({ adhik: false });
+    expect(compareDays(occ!.date, day('1963-10-17'))).toBeLessThan(0);
+  });
+
   it('every occurrence names its tithi or is a noted kshaya (property)', () => {
     const arb = fc.record({
       masa: fc.constantFrom<Masa>('chaitra', 'vaishakha', 'jyeshtha', 'ashadha', 'shravana', 'bhadrapada', 'ashvin', 'kartika', 'margashirsha', 'pausha', 'magha', 'phalguna'),
@@ -137,13 +154,16 @@ describe('yearly-tithi', () => {
           if (h.masa !== r.masa) {
             const info = hinduDayInfo(occ!.date, ctx);
             const following = lunarMonthAt(new Date(info.lunarMonthEnd!.getTime() + 60_000));
-            expect([info.kshayaMasa, following.kshayaMasa]).toContain(r.masa);
+            const candidates = [info.kshayaMasa, following.kshayaMasa];
+            // Purnimanta: an adhik month between the nija krishna half and its nija shukla half.
+            if (following.adhik) candidates.push(lunarMonthAt(new Date(following.end.getTime() + 60_000)).kshayaMasa);
+            expect(candidates).toContain(r.masa);
           }
         }
         expect(compareDays(occ!.date, { year, month: 1, day: 1 })).toBeGreaterThanOrEqual(0);
         expect(daysBetween({ year, month: 1, day: 1 }, occ!.date)).toBeLessThan(400);
       }),
-      { numRuns: 40 },
+      { numRuns: 40, examples: [[{ masa: 'margashirsha', paksha: 'krishna', tithi: 1, calendar: 'hindu-purnimanta', observance: 'sunrise', year: 1963 }]] },
     );
   });
 

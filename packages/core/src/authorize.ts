@@ -1,7 +1,7 @@
 /**
  * Who may apply which op.
  *
- * - owner: everything;
+ * - owner: everything (but governance.restore, below);
  * - admin: everything except creating/changing/removing an owner (including revoking the owner's
  *   claim) and blanking the tree name;
  * - editor: entity and structural ops, own claim requests and suggestions, deciding suggestions
@@ -21,13 +21,24 @@
  *
  * No blind writes: an editor may only patch, delete or restore a record their own projection holds
  * (projectState for the editor on the caller's day); a missing record is refused the same way unless
- * an earlier put of the same body creates it.
+ * an earlier put of the same body creates it. Deleting a person the editor sees still deletes the
+ * person's hidden records with it; the stored inverse of that deletion (an undo, judged with
+ * `storedInverse`) may restore them, and nothing else may.
+ *
+ * governance.restore (every role, owners included) is accepted only as a stored inverse from the
+ * host's log (`AuthorizeOptions.fromLog`, an undo): it writes member, claim, person and suggestion
+ * records verbatim, so a client could otherwise take over a claim or forge a suggestion's author.
+ *
+ * Personal term overrides (`TermOverride.scope.userId`) follow the authorship rule: created only for
+ * the author, and applyOp never changes a personal scope.
  *
  * Minors: an editor may not change the visibility-deciding fields of any minor (core isMinor on the
  * caller's day) unless they are the minor's 'self' (the minor's or a guardian's claimant), whether or
  * not the minor has a guardian or claimant: the fields listed below, plus any change of the people of
  * a media item showing a minor, the audience or person of any note about a minor (their own included),
- * deleting a minor's guardian (which drops the minor's managedBy) and merging a minor.
+ * re-pointing a name, event, attribute or note onto a minor, deleting a minor's guardian (which drops
+ * the minor's managedBy), merging a minor, and restoring a deleted minor without the birth event
+ * that makes them one (a restored person's deleted births no longer count).
  *
  * Hardening beyond the role table: an editor may not change what protects a person whose 'self'
  * is someone else (claimed by another member, or guarded by another member's claimed person, or
@@ -54,7 +65,8 @@
  * and no protected-field changes on other people). Other unmerges need an admin.
  */
 import type { GregorianDay } from '@ft/dates';
-import type { AuthDecision, EntityKind, Id, OpBody, Role, TreeState, UserId } from './model';
+import type { AuthDecision, EntityKind, Id, LifeEvent, OpBody, Role, TreeState, UserId } from './model';
+import { birthEventsByPerson, isMinorGiven } from './graph';
 import { AUTHORSHIP_FIELDS, RECORD_LIMITS } from './model';
 import { ENTITY_COLLECTION, getOwn, isActive, isEntityKind, strings, valuesOf } from './internal/collections';
 import { deepEqual, mapId } from './internal/equal';
@@ -91,23 +103,54 @@ interface Ctx {
   author: UserId;
   /** `${kind}\0${id}` of records an entity.put in the body being judged creates. */
   created: ReadonlySet<string>;
+  /** `${kind}\0${id}` of records an entity.restore in the body being judged restores. */
+  restored: ReadonlySet<string>;
+  /** The body is a stored inverse of the actor's own op, replayed by the host (see `AuthorizeOptions`). */
+  storedInverse: boolean;
+  /** The body is a stored inverse of any member's op, taken from the host's log (see `AuthorizeOptions`). */
+  fromLog: boolean;
   facts: Facts;
+}
+
+/** Host-supplied context for `authorize`. */
+export interface AuthorizeOptions {
+  /**
+   * Set only by a host judging a stored inverse (an undo) of an op the actor applied themselves,
+   * taken from its own log, never for a body a client sent. It lets an editor take back the
+   * records their own deletion of a person removed that are hidden from them (see the module doc);
+   * every other rule applies as usual.
+   */
+  storedInverse?: boolean;
+  /**
+   * Set only by a host judging a stored inverse (an undo) taken from its own log, of anyone's op
+   * (implied by `storedInverse`). governance.restore writes member, claim, person and suggestion
+   * records verbatim (claimants, authors, roles), so it is accepted only then: a client sending
+   * one could hand itself someone's claim or forge a suggestion in another member's name.
+   */
+  fromLog?: boolean;
 }
 
 /** Answers that need an index or the actor's projection, built on first use. */
 class Facts {
   private vis: Visibility | undefined;
   private wards: Map<Id, Id[]> | undefined;
+  private births: Map<Id, LifeEvent[]> | undefined;
 
   constructor(
     private readonly state: TreeState,
     private readonly actor: UserId,
-    private readonly today: GregorianDay,
+    readonly today: GregorianDay,
   ) {}
 
   get visibility(): Visibility {
     this.vis ??= createVisibility(this.state, this.actor, this.today);
     return this.vis;
+  }
+
+  /** Birth events of a person, deleted ones included. */
+  birthsOf(pid: Id): LifeEvent[] {
+    this.births ??= birthEventsByPerson(this.state);
+    return this.births.get(pid) ?? [];
   }
 
   /** Active persons that `pid` guards (managedBy). */
@@ -133,7 +176,7 @@ function utcToday(): GregorianDay {
  * Permission check for an actor proposing a body. `today` decides who is a minor and what the
  * actor's projection holds; pass the day the host projects with (defaults to the UTC day now).
  */
-export function authorize(state: TreeState, actor: UserId, body: OpBody, today?: GregorianDay): AuthDecision {
+export function authorize(state: TreeState, actor: UserId, body: OpBody, today?: GregorianDay, opts: AuthorizeOptions = {}): AuthDecision {
   const m = activeMember(state, actor);
   if (!m) return deny('not a member of this tree');
   const ctx: Ctx = {
@@ -142,19 +185,25 @@ export function authorize(state: TreeState, actor: UserId, body: OpBody, today?:
     role: m.role,
     self: selfSet(state, actor),
     author: actor,
-    created: createdBy(body),
+    created: touchedKeys(body),
+    restored: touchedKeys(body, new Set(), 0, 'entity.restore'),
+    storedInverse: opts.storedInverse === true,
+    fromLog: opts.fromLog === true || opts.storedInverse === true,
     facts: new Facts(state, actor, today ?? utcToday()),
   };
   return decide(ctx, body, 0);
 }
 
-/** Keys of the records entity.puts in `body` create (through batches, not into suggestions). */
-function createdBy(body: unknown, out = new Set<string>(), depth = 0): Set<string> {
+/**
+ * Keys of the records entity.puts in `body` create (through batches, not into suggestions), or
+ * with `type` 'entity.restore', of the records its entity.restores restore.
+ */
+function touchedKeys(body: unknown, out = new Set<string>(), depth = 0, type: 'entity.put' | 'entity.restore' = 'entity.put'): Set<string> {
   if (!isObj(body) || depth > RECORD_LIMITS.opDepth) return out;
-  if (body.type === 'batch') for (const op of arr(body.ops)) createdBy(op, out, depth + 1);
-  else if (body.type === 'entity.put' && isEntityKind(body.entity) && isObj(body.value) && typeof body.value.id === 'string') {
-    out.add(`${body.entity}\u0000${body.value.id}`);
-  }
+  if (body.type === 'batch') for (const op of arr(body.ops)) touchedKeys(op, out, depth + 1, type);
+  else if (body.type !== type || !isEntityKind(body.entity)) return out;
+  else if (type === 'entity.put' && isObj(body.value) && typeof body.value.id === 'string') out.add(`${body.entity}\u0000${body.value.id}`);
+  else if (type === 'entity.restore' && typeof body.id === 'string') out.add(`${body.entity}\u0000${body.id}`);
   return out;
 }
 
@@ -201,6 +250,8 @@ function decide(c: Ctx, body: OpBody, depth: number): AuthDecision {
     return deny('a suggestion with hidden ops is a projected copy and cannot be submitted');
   }
   if (body.type === 'governance.restore') {
+    // It writes governance records verbatim (Person.claimedBy, authors, roles): only undo may.
+    if (!c.fromLog) return deny('governance.restore is only applied as an undo (it writes member, claim, person and suggestion records verbatim)');
     // It writes suggestion records verbatim: a projected copy would replace the full suggestion
     // with its redaction, and an entity.forget inside one would wait to be approved.
     for (const sug of arr(body.suggestions)) {
@@ -247,6 +298,7 @@ function authorshipViolation(body: unknown, author: UserId): string | null {
     if (kind === 'attribute' && v.consent !== undefined && !(isObj(v.consent) && v.consent.grantedBy === author)) {
       return 'consent can only be recorded in your own name';
     }
+    if (kind === 'termOverride' && isObj(v.scope) && v.scope.userId !== author) return 'a personal term override can only be created for yourself';
     return null;
   }
   if (body.type === 'entity.patch') {
@@ -257,6 +309,7 @@ function authorshipViolation(body: unknown, author: UserId): string | null {
     if (kind === 'attribute' && isObj(p) && p.consent !== undefined && !(isObj(p.consent) && p.consent.grantedBy === author)) {
       return 'consent can only be recorded in your own name';
     }
+    if (kind === 'termOverride' && isObj(p) && isObj(p.scope) && p.scope.userId !== author) return 'a personal term override can only be created for yourself';
   }
   return null;
 }
@@ -292,8 +345,12 @@ function canApprove(c: Ctx, suggestionId: unknown, depth: number): AuthDecision 
   const s = typeof suggestionId === 'string' ? getOwn(c.state.suggestions, suggestionId) : undefined;
   if (!s) return ALLOW; // applyOp reports the missing suggestion
   const created = new Set(c.created);
-  for (const op of arr(s.ops)) createdBy(op, created, depth + 1);
-  const onBehalf: Ctx = { ...c, author: s.authorUserId, created };
+  const restored = new Set(c.restored);
+  for (const op of arr(s.ops)) {
+    touchedKeys(op, created, depth + 1);
+    touchedKeys(op, restored, depth + 1, 'entity.restore');
+  }
+  const onBehalf: Ctx = { ...c, author: s.authorUserId, created, restored };
   // The ops sit one level below the decide body, as applyOp counts them.
   const d = combine(arr(s.ops).map((op) => decide(onBehalf, op as OpBody, depth + 1)));
   return d.kind === 'allow' ? ALLOW : deny(`approving this suggestion requires permission for its ops${d.kind === 'deny' ? `: ${d.reason}` : ''}`);
@@ -459,7 +516,66 @@ function blindWrite(c: Ctx, body: Exclude<EntityBody, { type: 'entity.put' }>): 
   const id: unknown = body.id;
   if (!isEntityKind(body.entity) || typeof id !== 'string') return false; // applyOp rejects it
   if (c.created.has(`${body.entity}\u0000${id}`) && !currentRecord(c, body.entity, id)) return false;
-  return !c.facts.visibility.holds(body.entity, id);
+  if (c.facts.visibility.holds(body.entity, id)) return false;
+  return !(c.storedInverse && undoesPersonDeletion(c, body));
+}
+
+/**
+ * Whether a leaf of a stored inverse only takes back part of a person's deletion: deleting a
+ * person the editor sees also deletes (or unlinks) that person's records, hidden ones included,
+ * so the inverse of their own deletion must stay applicable. Accepted for a record hidden from the
+ * editor: restoring it while it is still deleted in the same instant as a person (or union) it
+ * belongs to, which is deleted and visible to the editor as a tombstone; and putting deleted
+ * people the editor sees back on a media item, changing nothing else. Only for stored inverses:
+ * a client can choose an op's time (its HLC, or `at`), so the instant alone does not prove which
+ * deletion removed a record, while a stored inverse lists exactly what its op removed.
+ */
+function undoesPersonDeletion(c: Ctx, body: Exclude<EntityBody, { type: 'entity.put' }>): boolean {
+  const kind = body.entity;
+  const cur = currentRecord(c, kind, body.id);
+  if (!cur) return false;
+  const deletedTombstone = (k: 'person' | 'union', pid: unknown): Record<string, unknown> | undefined => {
+    const r = currentRecord(c, k, pid);
+    return r && r.deletedAt !== undefined && c.facts.visibility.holds(k, String(pid)) ? r : undefined;
+  };
+  if (body.type === 'entity.restore') {
+    if (cur.deletedAt === undefined) return false;
+    const owners: Array<['person' | 'union', unknown]> = [];
+    for (const f of ['personId', 'childId', 'parentId', 'fromId', 'toId']) if (cur[f] !== undefined) owners.push(['person', cur[f]]);
+    for (const p of strings(cur.personIds)) owners.push(['person', p]);
+    if (kind === 'union') for (const p of arr(cur.partners)) owners.push(['person', p]);
+    if (cur.unionId !== undefined) owners.push(['union', cur.unionId]);
+    return owners.some(([k, pid]) => deletedTombstone(k, pid)?.deletedAt === cur.deletedAt);
+  }
+  if (body.type !== 'entity.patch' || kind !== 'media' || cur.deletedAt !== undefined || !isObj(body.patch)) return false;
+  if (Object.keys(body.patch).join() !== 'personIds' || strings(body.unset).length > 0) return false;
+  const before = strings(cur.personIds);
+  const after = arr(body.patch.personIds);
+  const added = after.filter((p) => !before.includes(p as string));
+  return (
+    after.length === new Set(after).size &&
+    before.every((p) => after.includes(p)) &&
+    added.length > 0 &&
+    added.every((p) => deletedTombstone('person', p) !== undefined)
+  );
+}
+
+/**
+ * Whether restoring a deleted minor (one the actor is not 'self' for) would end their minority:
+ * a deleted person's deleted birth events count (core isMinorGiven), a restored person's do not,
+ * so restoring the person without the birth that makes them a minor puts their data under adult
+ * defaults. Allowed when the same body restores such a birth, and for stored inverses (the undo of
+ * a person's deletion restores its births too).
+ */
+function restoreEndsMinority(c: Ctx, pid: unknown): boolean {
+  if (c.storedInverse || typeof pid !== 'string' || !minorFrom(c, pid)) return false;
+  const p = getOwn(c.state.persons, pid);
+  if (!p || p.deletedAt === undefined) return false;
+  const births = c.facts.birthsOf(pid);
+  const minorBy = (es: LifeEvent[]): boolean => isMinorGiven(c.state, pid, c.facts.today, es);
+  const kept = births.filter((e) => isActive(e) || c.restored.has(`event\u0000${e.id}`));
+  // isMinorGiven counts every given birth for a deleted person: give it only those that will be active.
+  return !minorBy(kept);
 }
 
 /** `selfClaimants` for a person record that is not (yet) in the state, e.g. one carried by an unmerge. */
@@ -570,6 +686,7 @@ function privacyControlViolation(c: Ctx, body: EntityBody): boolean {
     if (!isObj(v)) return false;
     return kind === 'media' && v.audience !== undefined && strings(v.personIds).some((p) => guarded(c, p));
   }
+  if (body.type === 'entity.restore') return kind === 'person' && restoreEndsMinority(c, body.id);
   if (body.type === 'entity.delete') {
     const cur = currentRecord(c, kind, body.id);
     // A birth event decides minor status; without it a minor falls under adult defaults.
@@ -589,6 +706,8 @@ function privacyControlViolation(c: Ctx, body: EntityBody): boolean {
   // Re-assigning a record to another person (or another field group) changes which audience governs it.
   const reassigning = REASSIGN_FIELDS[kind]?.some((f) => touched.has(f)) ?? false;
   if (reassigning && guarded(c, cur.personId)) return true;
+  // Re-pointing a record onto a minor puts it under the minor's audiences.
+  if ((reassigning || kind === 'note') && touched.has('personId') && minorFrom(c, (body.patch as Record<string, unknown>).personId)) return true;
   if (kind === 'media') {
     const before = strings(cur.personIds);
     const after = touched.has('personIds') ? strings(body.patch.personIds) : before;

@@ -62,17 +62,22 @@ describe('authorize: non-members', () => {
 });
 
 describe('authorize: owner', () => {
-  it('allows everything', () => {
+  it('allows everything but governance.restore, which only a stored inverse (an undo) may use', () => {
     const s = tree();
-    for (const body of Object.values(opsFor(OWNER))) expect(kind(s, OWNER, body)).toBe('allow');
+    const clientDenied = new Set(['govRestore', 'govRestoreOwner']);
+    for (const [k, body] of Object.entries(opsFor(OWNER))) expect(kind(s, OWNER, body), k).toBe(clientDenied.has(k) ? 'deny' : 'allow');
+    for (const k of clientDenied) expect(authorize(s, OWNER, opsFor(OWNER)[k as 'govRestore'], undefined, { fromLog: true }).kind, k).toBe('allow');
   });
 });
 
 describe('authorize: admin', () => {
   it('allows everything except owner changes and blanking the name', () => {
     const s = tree();
-    const denied = new Set(['memberPutOwner', 'promoteOwner', 'patchOwner', 'removeOwner', 'blankName', 'govRestoreOwner']);
+    const denied = new Set(['memberPutOwner', 'promoteOwner', 'patchOwner', 'removeOwner', 'blankName', 'govRestoreOwner', 'govRestore']);
     for (const [k, body] of Object.entries(opsFor('u-admin'))) expect(kind(s, 'u-admin', body), k).toBe(denied.has(k) ? 'deny' : 'allow');
+    // governance.restore only as a stored inverse (an undo), and still never touching the owner.
+    expect(authorize(s, 'u-admin', opsFor('u-admin').govRestore, undefined, { fromLog: true }).kind).toBe('allow');
+    expect(authorize(s, 'u-admin', opsFor('u-admin').govRestoreOwner, undefined, { fromLog: true }).kind).toBe('deny');
   });
 });
 

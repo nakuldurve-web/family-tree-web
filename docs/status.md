@@ -1,0 +1,201 @@
+# Status
+
+As of 21 December 2026. The plan is `docs/implementation-plan.md`; this file says what
+exists, how to run it, and what is still open.
+
+Phases 0, 1 and 2 of the plan are built: the shared packages, the India pack and the
+server. There is no web app, mobile app or payment integration yet. All 12 workspace
+packages type-check and their tests pass (3,434 tests, one opt-in benchmark skipped).
+
+## Packages
+
+Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 2026.
+
+| Package | Path | Tests |
+|---|---|---|
+| `@ft/dates` | `packages/dates` | 156 |
+| `@ft/core` | `packages/core` | 222 |
+| `@ft/api-contract` | `packages/api-contract` | 454 |
+| `@ft/kinship` | `packages/kinship` | 320 |
+| `@ft/layout` | `packages/layout` | 88 |
+| `@ft/names` | `packages/names` | 287 |
+| `@ft/packs` | `packages/packs` | 301 |
+| `@ft/tree-engine` | `packages/tree-engine` | 125 (+1 skipped benchmark) |
+| `@ft/sync` | `packages/sync` | 197 |
+| `@ft/pack-india` | `packs/india` | 827 |
+| `@ft/import-export` | `packages/import-export` | 184 |
+| `@ft/server` | `apps/server` | 273 |
+
+**`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
+original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
+purnimanta naming. Tithi comes from `astronomy-engine` sun and moon longitudes with Lahiri
+ayanamsa, at sunrise or aparahna, for a reference location. It handles adhik and kshaya
+months and kshaya and vriddhi tithis. Recurrence rules cover yearly Gregorian, yearly
+tithi, Nth anniversary and fixed observances (Pitru Paksha, Sarva Pitri Amavasya). Dates
+can be parsed and formatted. Hijri, Hebrew and East Asian lunar calendars are declared but
+throw `CalendarNotAvailableError`.
+
+**`@ft/core`.** The domain model: persons, names, unions, parent links, ties, events,
+attributes, places, media, notes, term overrides, members, claims, suggestions and
+settings. It provides the invariants (`validateState`), pure `applyOp` with inverses for
+undo, hybrid logical clocks, graph queries, and `authorize`, which applies an op, turns it
+into a suggestion or denies it according to role, authorship, blind-write, minors and
+claim rules. Per-viewer projection is `projectState` and `projectOp`. Property tests cover
+the model, authorization and projection closure.
+
+**`@ft/api-contract`.** zod schemas for every record, op, state snapshot and sync message,
+plus the REST `ROUTES` table (paths, auth, request and response schemas) and shared limits
+(sizes, rate limits, clock skew, session lifetime). The server's router and the clients
+both use it.
+
+**`@ft/kinship`.** Finds relationship paths (blood preferred, every path kept when there is
+pedigree collapse) and normalizes them into steps with sex, relative age, link kind and
+union kind/status. It matches ordered pack rules, applies family and personal overrides
+first, and falls back to a composed description in the viewer's language. It answers both
+directions. Rules can be marked `describe` to force a description. Engagements are a union
+kind with their own fallback words.
+
+**`@ft/names`.** Typed name parts in several scripts, display patterns with parts computed
+from links (for example the Marathi father's or husband's given name), transliteration
+between Indic scripts and Latin (`@indic-transliteration/sanscript`), and an in-memory
+cross-script person search.
+
+**`@ft/packs`.** The culture-pack schema (zod) and semantic checks (`checkPack`): every
+rule resolves, every variant can describe any path, and reminders only use declared
+calendars. Also a registry with variant resolution, field definitions with sensitivity,
+inheritance and region rules, privacy defaults, and `upcomingReminders`.
+
+**`@ft/pack-india`.** Variants `mr` (amanta), `hi` (purnimanta) and `en-IN`. There are 182
+kinship rules, each with review status and confidence per variant, including draft
+engagement rules. Fields are gotra, kuldevi, kuldevata and native place; caste is
+deliberately absent. It also has name patterns, privacy defaults and 7 reminders: birthdays by Gregorian
+date or tithi, shraddha, death and wedding anniversaries, Pitru Paksha and Sarva Pitri
+Amavasya. `REVIEW.md` lists every term for native
+speakers, with 16 open questions. Golden tests use fictional families.
+
+**`@ft/layout`.** Renderer-agnostic positions and edges for descendants, ancestors,
+hourglass and neighbourhood views. Couples are drawn as units, multiple unions side by
+side, non-birth parents as their own group, and a person reached twice is drawn once.
+
+**`@ft/tree-engine`.** The authoritative engine for one tree, with no platform
+dependencies. It handles authorization through `core`, the op log and outcomes,
+suggestions, server-side undo from stored inverses, per-viewer projection of ops and
+snapshots (chunked when large), catch-up on reconnect, and hibernation restore. Abuse
+limits are the clock-skew bound, per-connection op and rejection budgets carried across
+reconnects, a per-member cap on stored rejections, and history pruning with a floor.
+Storage is a port (`TreeStorePort`), with `MemoryTreeStore` for tests. The projection
+shadow check runs always, on a sample, or never.
+
+**`@ft/sync`.** The local-first client (`SyncClient`): optimistic local ops, a pending
+queue replayed on server state, acks and rejects, catch-up and snapshots, undo, and
+persistence through a `SyncStorage` adapter. Only `MemoryStorage` exists so far; IndexedDB
+or OPFS and expo-sqlite adapters come with the apps. `WebSocketTransport` speaks the
+server's sync endpoint with reconnect and backoff. `@ft/sync/testing` has a reference
+server built on `tree-engine` and a loopback transport. Property tests check convergence.
+
+**`@ft/import-export`.** A lossless JSON backup format, GEDCOM 7.0 and 5.5.1 import and
+GEDCOM 7.0 export (with extensions for tithi dates, ties and multi-script names), and the
+legacy family-site workbook importer with a review report. `migrate-legacy.ts` is the
+one-off command-line migration; it refuses to write personal data inside the git tree.
+`@ft/import-export/portable` is the exceljs-free subset that the Worker bundles.
+
+## Server (`apps/server`)
+
+A single Cloudflare Worker (Hono plus a router driven by the contract) with one `TreeDO`
+Durable Object per tree on SQLite storage, D1 for accounts and R2 for media and backups.
+Built so far:
+- **Accounts:** email one-time-code sign-in. Sessions last 30 days sliding and 90 days at
+  most, by cookie or bearer token. There is logout and logout everywhere (both close the
+  session's sync sockets), profile updates (`POST /me`), and account deletion with erasure
+  of self-only data.
+- **Trees:** trees, members and roles. Invites are stored as hashes, with an optional
+  person and auto-approve, and have landing pages with Open Graph tags.
+- **Sync and media:** the sync WebSocket with hibernation, the D1 membership mirror
+  (outbox with retries), and private media through short-lived signed upload and download
+  URLs.
+- **Requests and billing:** export (JSON or GEDCOM), the public removal-request form, and
+  a checkout route that answers 'unavailable'.
+- **Background work:** an hourly cron sweeps D1. A daily per-tree alarm writes a backup to
+  R2 (newest 30 kept), prunes history by plan, purges deleted media after 30 days and
+  checks socket sessions.
+- **Operations:** an audit log, rate limits, CSRF and CORS checks, and staging and
+  production Wrangler environments with config tests.
+
+`check:bundle` passes at 976.9 KiB raw and 238.8 KiB gzip. CI (`.github/workflows/ci.yml`)
+runs install, typecheck, tests and the bundle check on every push and pull request. Details
+are in `apps/server/README.md`.
+
+## Running it
+
+Prerequisites: Node 20 or later (CI uses 22) and pnpm 10 (`packageManager` in
+`package.json`).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm -r typecheck
+pnpm -r --workspace-concurrency=1 test     # = pnpm test; one package at a time
+```
+
+To work on one package, run `cd packages/<name> && npx vitest run && npx tsc --noEmit -p .`.
+The server's tests run inside workerd through `@cloudflare/vitest-plugin` (Vitest 4) and
+apply the D1 migrations themselves. Run them with `cd apps/server && npx vitest run`.
+Property tests take run counts from environment variables such as `FC_RUNS`, `AUTH_RUNS`,
+`MODEL_RUNS`, `ENGINE_RUNS`, `LEAK_RUNS` and `SYNC_RUNS`. The tree-engine benchmark runs
+only with `ENGINE_BENCH=1`.
+
+To run the server locally (no Cloudflare account needed; sign-in codes are printed to the
+console):
+
+```sh
+cd apps/server
+cp .dev.vars.example .dev.vars        # set SESSION_SECRET (32+ random characters)
+pnpm run db:migrate:local
+pnpm run dev                          # http://localhost:8787
+pnpm run check:bundle                 # deployability and bundle size
+```
+
+## Known limitations
+
+- No email provider: deployed sign-in answers 503. Locally, codes go to the console.
+- No payment provider: checkout answers 'unavailable'. Plan changes are not wired to webhooks.
+- No reminder emails or notifications. The cron only sweeps D1.
+- No Google or Apple sign-in, and no linked identities.
+- No full-text search on the server (FTS5). Search exists only client-side in `@ft/names`.
+- No public kinship finder (Phase 1b).
+- No route imports a migrated family backup into a tree, so the family has not been moved over yet.
+- Restoring a nightly backup is an operator RPC (`TreeDO.restoreBackup`) with no route or script. The op log is not in the backup.
+- Only Gregorian and Hindu calendars work. Other calendar ids throw `CalendarNotAvailableError`.
+- `@ft/sync` has only in-memory storage. There is no browser or mobile persistence adapter yet.
+- The `i18n` package has not been started. UI strings come with the web app.
+- A display-name change reaches each tree once. A tree that is unreachable at that moment keeps the old name.
+- Sockets stay open up to a day after logout if `closeSessions` failed or the D1 mirror had not yet listed the tree.
+- The sync client drops ops rejected 'clock-skew', so a device more than 10 minutes fast loses offline edits and stays ahead.
+- The server samples the projection shadow check at 1%. A missed divergence is never repaired, because no snapshot is forced.
+- Family term overrides are keyed by path, so an override for `H.M` also applies to a fiancé's mother.
+- India kinship terms are drafts awaiting native-speaker review (16 open questions in `packs/india/REVIEW.md`).
+- CI runs twice for pull requests from branches in the same repository (push and pull_request).
+
+## Open product decisions
+
+- **Released claims:** an admin with no claim can claim and self-approve a node released by `member.remove`, then see the former claimant's self-only data. Erase it on release, or refuse self-approval?
+- **`person.unmerge` from clients:** it carries claims, members and restore records verbatim for admins and owners. Restrict it like `governance.restore`, given that editor unmerges are allowed with checks?
+- **Editor privacy changes:** editors can loosen privacy or add guardians on an unclaimed adult, revealing data that §6.6 shows only to admins and the person. Should they be able to?
+- **Clock-skew recovery:** should the sync client re-stamp and resend rejected ops, and correct its stored HLC?
+- **Projection drift:** add a state hash or periodic re-snapshots to catch sampled-out divergences?
+- **Free-tier numbers, phone/WhatsApp OTP, reference location per tree or branch, brand and domain, term reviewers, company and payments setup:** still open (plan §13).
+
+## Next phases
+
+1. **Phase 3, web MVP (`apps/web`).** A React and Vite SPA served as Worker static assets:
+   onboarding wizard, tree views from `@ft/layout`, profiles and editing, invite sheet and
+   claim landing, review queue, history and undo, search, kinship lookup, privacy centre,
+   import and export, Hindi and Marathi UI (the `i18n` package), an IndexedDB or OPFS
+   adapter for `@ft/sync`, and Playwright end-to-end tests. Before the pilot it also needs
+   an email provider, the domain, reminder emails, the family migration route, and the
+   legal review from plan §11.
+2. **Phase 4, plans and billing.** Razorpay (UPI AutoPay) and Stripe checkout, webhooks into
+   `subscriptions`, the TreeDO plan snapshot refreshed over RPC, plan limits enforced, and
+   the plan UI.
+3. **Phase 5, mobile (`apps/mobile`).** An Expo app reusing the shared packages, an
+   expo-sqlite storage adapter, offline sync, push notifications, non-personalized ads with
+   UMP consent, RevenueCat, and store listings.

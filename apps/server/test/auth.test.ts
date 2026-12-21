@@ -3,7 +3,7 @@
  */
 import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CLIENT_KIND_HEADER, NATIVE_CLIENT_KIND, SESSION_COOKIE_NAME } from '@ft/api-contract';
+import { CLIENT_KIND_HEADER, DEFAULT_DISPLAY_NAME, NATIVE_CLIENT_KIND, SESSION_COOKIE_NAME } from '@ft/api-contract';
 import { CODE_MAX_ATTEMPTS, CODE_TTL_MS, RATE_LIMITS, SESSION_TTL_MS } from '../src/auth/policy';
 import {
   advanceTime,
@@ -47,7 +47,7 @@ describe('sign-in flow', () => {
     const verify = await call('authEmailVerify', { body: { email, code: code! }, headers: { 'Accept-Language': 'mr-IN,mr;q=0.9,en;q=0.8' }, cf: { country: 'IN' } });
     const body = verify.ok();
     expect(body.session).toBeUndefined();
-    expect(body.user).toEqual({ id: expect.any(String), email, displayName: email.slice(0, email.indexOf('@')), locale: 'mr-IN', country: 'IN' });
+    expect(body.user).toEqual({ id: expect.any(String), email, displayName: DEFAULT_DISPLAY_NAME, locale: 'mr-IN', country: 'IN' });
 
     const cookie = sessionCookieOf(verify.headers)!;
     expect(cookie).not.toBeNull();

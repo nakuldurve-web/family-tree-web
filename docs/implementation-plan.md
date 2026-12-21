@@ -1,6 +1,6 @@
 # Implementation plan: multi-family tree service with culture packs
 
-Status: draft for review · December 2026
+Status: Phases 0-2 are built (see `docs/status.md`). This plan was updated on 21 December 2026 where a decision changed during the build; those places say so.
 Inputs: `reports/Family tree app market India.md`, `reports/Global family tree culture markets.md`
 
 ## 1. Summary
@@ -30,20 +30,20 @@ What we keep is knowledge and data: the Excel format (as an importer), the famil
 | Concern | Choice | Notes |
 |---|---|---|
 | Language | TypeScript everywhere | Domain logic is shared by Worker, browser and React Native |
-| Monorepo | pnpm workspaces + Turborepo | |
-| API | Cloudflare Worker + **Hono** | One Worker for API, Durable Objects, cron, queue consumers and static assets |
+| Monorepo | pnpm workspaces | Changed: no Turborepo. `pnpm -r typecheck` and `pnpm -r --workspace-concurrency=1 test` were fast enough |
+| API | Cloudflare Worker + **Hono** | One Worker for API, Durable Objects and cron. Hono carries the middleware, health check, invite landing pages and media file route; REST handlers go through a small router driven by the `ROUTES` table in `api-contract`, which parses requests and checks responses against the contract |
 | Per-tree data | **One Durable Object per tree, with SQLite storage** | Isolation per family, strong consistency, WebSockets for live editing, easy per-tree export and delete |
 | Accounts, billing, directory | **D1** (central) | Users, sessions, tree directory, memberships, invites, subscriptions, consents |
 | Media | **R2** (private) + Cloudflare Images | Signed URLs; quotas per tree |
-| Background jobs | Queues + Cron Triggers | Imports, exports, reminder fan-out, email |
+| Background jobs | Cron Triggers + Durable Object alarms | Built: an hourly cron sweeps D1, and each TreeDO has a daily alarm (backup, history pruning, media purge, session checks). Queues are not used yet; they come with reminder fan-out, email and large imports |
 | Web app | React + Vite SPA, served as Worker static assets | The Worker server-renders invite landing pages so WhatsApp link previews work. This avoids running Next.js on Workers. |
 | Mobile (later) | Expo / React Native + expo-sqlite | Reuses `core`, `kinship`, `dates`, `packs`, `sync` |
 | Validation | zod | Shared schemas in `api-contract` |
-| Auth | Better Auth (D1 adapter): email OTP/magic link, Google, Apple | Phone/WhatsApp OTP is a later option for India (it has per-message costs) |
+| Auth | Built-in email one-time-code sign-in (D1) | Changed from Better Auth: a 6-digit code stored only as an HMAC, sessions in D1 (30 days sliding, 90 days absolute), cookie for browsers and bearer token for native clients. No email provider is wired yet. Google and Apple sign-in are not built. Phone/WhatsApp OTP is a later option for India (it has per-message costs) |
 | Payments | Razorpay (INR, UPI AutoPay) and Stripe (international) on the web; store purchases via RevenueCat in the apps | The single payer can upgrade on the web, avoiding most store fees |
 | Astronomy (for tithi) | `astronomy-engine` (MIT) | Sun/moon longitudes and sunrise |
 | Indic transliteration | `@indic-transliteration/sanscript` or equivalent | Cross-script name search |
-| Tests | Vitest, `@cloudflare/vitest-pool-workers`, fast-check, Playwright | |
+| Tests | Vitest, `@cloudflare/vitest-plugin`, fast-check, Playwright | Changed: the server's tests run in workerd through `@cloudflare/vitest-plugin` with Vitest 4 (packages use Vitest 3). Playwright arrives with the web app |
 
 ## 3. Architecture
 
@@ -58,21 +58,21 @@ What we keep is knowledge and data: the Excel format (as an importer), the famil
 │  ├─ TreeDO (Durable Object, SQLite)  one per tree: data · op log · members · WebSockets     │
 │  ├─ D1 "accounts": users · sessions · tree directory · invites · subscriptions · consents   │
 │  ├─ R2 "media": photos/documents (private, signed URLs)                                     │
-│  ├─ Queues: import/export · email · reminder fan-out          Cron: daily reminder scan    │
+│  ├─ Cron: hourly D1 sweep (later: reminder scan)   Queues (later): import/export · email    │
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
 Shared packages (pure TS, no platform deps): core · dates · kinship · names · packs · layout ·
-sync · api-contract · import-export · i18n
+tree-engine · sync · api-contract · import-export · i18n (not started)
 ```
 
-**Request path for tree data.** The client opens a WebSocket to `/trees/:id/sync`. The Worker checks the session, looks up membership in D1, and forwards the connection to that tree's TreeDO. The TreeDO is the only writer for its tree. It validates every operation against permissions and invariants, appends it to the op log, and sends each connected client **only what that viewer is allowed to see** (see §6.6).
+**Request path for tree data.** The client opens a WebSocket to `/trees/:id/sync`. The Worker checks the session, looks up membership in D1, and forwards the connection to that tree's TreeDO. The TreeDO is the only writer for its tree. It validates every operation against permissions and invariants, appends it to the op log, and sends each connected client **only what that viewer is allowed to see** (see §6.6). The validation, op log rules, projection and sync protocol live in the platform-free `tree-engine` package (§5.12); the TreeDO hosts it on SQLite storage and WebSockets.
 
 ## 4. Repository layout
 
 ```
 apps/
   server/            Worker: API, TreeDO, cron, queue consumers, static assets
-  web/               React SPA
-  mobile/            Expo app (Phase 5)
+  web/               React SPA (Phase 3, not started)
+  mobile/            Expo app (Phase 5, not started)
 packages/
   core/              domain model, invariants, operations, graph queries, privacy rules
   dates/             calendar-aware date type, calendar engines, recurrence
@@ -80,10 +80,11 @@ packages/
   names/             typed name model, formatting, parsing, transliteration
   packs/             pack schema + loader; packs live in packs/<id>/
   layout/            tree layout algorithms (pure positions, renderer-agnostic)
+  tree-engine/       authoritative engine for one tree: authorization, op log, projection, sync protocol
   sync/              client sync engine: local store adapter, op queue, socket
   api-contract/      zod schemas for REST + WebSocket messages
   import-export/     GEDCOM 7 / 5.5.1, legacy Excel, JSON backup
-  i18n/              UI strings (ICU MessageFormat), locale helpers, RTL support
+  i18n/              UI strings (ICU MessageFormat), locale helpers, RTL support (not started)
 packs/
   india/             base + mr + hi + en-IN (first pack)
 legacy/
@@ -104,7 +105,8 @@ Each module below lists its purpose, what it contains, and what the India pack a
   - every link points to an existing, non-deleted person
   - each union has two distinct partners
   - a person may be in several concurrent unions
-- **Operations:** every change is a typed op (`person.create`, `person.set`, `link.add`, `union.end`, `person.merge` …). Each op carries an `opId`, the actor, a hybrid logical clock timestamp and a payload. An op applies purely, as `(state, op) → state | error`, and has an inverse for undo.
+- **Operations:** every change is a typed op. Each op carries an `opId`, the actor, a hybrid logical clock timestamp and a payload. An op applies purely, as `(state, op) → state | error`, and has an inverse for undo. As built, the op set is generic rather than one op per field: `entity.put / patch / delete / restore` for every entity kind, plus `siblings.reorder`, `person.merge / unmerge`, `member.put / patch / remove`, `claim.request / decide`, `suggestion.create / decide`, `settings.patch`, `batch`, and two that only hosts send (`entity.forget` for projections, `governance.restore` for stored inverses).
+- **Authorization:** `authorize(state, actor, body, today, opts)` decides per op: apply, wrap as a suggestion (contributors), or deny. Decided during the build: authorship fields (`createdBy`, `authorUserId`, `uploadedBy`, a personal term override's user) must name the actor; editors cannot write records hidden from them ("blind writes"); editors cannot move records onto a minor they are not 'self' for (the person or their guardian); `governance.restore` is accepted only from the host's log.
 - **Graph queries:** parents, children, siblings with relative age, spouses, ancestors and descendants up to a depth, all paths between two people (for pedigree collapse), and generation number from a founding ancestor.
 - **Privacy evaluation:** `visibleFields(viewer, person) → FieldMask`. It is used by the server for enforcement and by clients for UI hints.
 - No platform dependencies, so it runs in the Worker, browser and React Native.
@@ -130,7 +132,7 @@ Each module below lists its purpose, what it contains, and what the India pack a
   - computed for the tree's **reference location**, default chosen by the family (e.g. Pune), because tithi at sunrise depends on place
   - shraddha uses the tithi prevailing in the afternoon (aparahna), set as a pack rule
 - **Correctness:** tested against published panchang dates for festivals across 10+ years and several cities. Families can correct a computed date by hand, and the correction is stored as an override, not an edit to the fact.
-- Gregorian and Hindu engines ship in Phase 1. Hijri, Hebrew and East Asian lunar engines plug into the same interface later.
+- Gregorian and Hindu engines ship in Phase 1. Hijri, Hebrew and East Asian lunar engines plug into the same interface later; until then, using one throws `CalendarNotAvailableError`. The calendar ids are already in the type, so packs can name them.
 
 ### 5.3 `kinship`: "what do I call them?"
 1. **Path:** find the shortest relationship path from viewer to person, preferring blood over marriage. With pedigree collapse there can be several paths; all are kept, and the pack picks the preferred one. The path is a list of steps, e.g. `F > eB > W` (father's elder brother's wife). Each step records sex, relative age (elder/younger/unknown, from sibling rank or birth dates) and link type (birth, adoptive, step …).
@@ -150,19 +152,27 @@ Each module below lists its purpose, what it contains, and what the India pack a
 ### 5.5 `packs`: culture packs as data
 A pack is a versioned, schema-validated JSON bundle:
 
+As built (`packages/packs/src/schema.ts`; the India pack is `packs/india/src/pack.json`):
+
 ```jsonc
 {
-  "id": "india", "version": "1.0.0",
-  "variants": { "mr": { "monthSystem": "amanta" }, "hi": { "monthSystem": "purnimanta" }, "en-IN": {} },
-  "kinshipRules": [ /* ordered path patterns → terms per variant */ ],
+  "id": "india", "version": "1.0.0", "name": {...}, "defaultVariant": "mr",
+  "variants": [
+    { "id": "mr", "locale": "mr-IN", "calendar": "hindu-amanta", "script": "Deva", "direction": "ltr", ... },
+    { "id": "hi", "locale": "hi-IN", "calendar": "hindu-purnimanta", "script": "Deva", "direction": "ltr", ... },
+    { "id": "en-IN", "locale": "en-IN", "calendar": "hindu-amanta", "script": "Latn", "direction": "ltr", ... }
+  ],
+  "kinship": { /* ordered rules: path pattern → term per variant, review status; fallback words */ },
   "fields": [ /* gotra, kuldevi/kuldevata, native place, … with sensitivity + inheritance rules */ ],
-  "names": { "parts": [...], "display": {...}, "computedParts": {...} },
-  "calendars": ["gregorian", "hindu-amanta"], /* CalendarId values; also list "hindu-purnimanta" when a variant counts months purnimanta (hi) */
+  "names": { /* parts, display patterns, computed parts */ },
+  "calendars": ["gregorian", "hindu-amanta", "hindu-purnimanta"],
   "reminders": [ /* shraddha by tithi, Pitru Paksha, birthdays */ ],
-  "privacyDefaults": { /* e.g. hide contact fields from viewers */ },
-  "linkTypes": ["birth", "adoptive", "step", "dattak"]
+  "privacyDefaults": { "livingAdult": {...}, "minor": {...}, "deceased": {...} },
+  "linkKinds": ["birth", "adoptive", "step", "foster", "dattak"], "tieKinds": ["sworn", "guardian", "godparent", "other"]
 }
 ```
+
+- **Calendars (changed):** each variant names its month system as a `calendar` id (amanta or purnimanta) instead of a `monthSystem` flag, and the pack's `calendars` list must declare every calendar a variant or reminder uses; `checkPack` enforces this.
 
 - **Selection:** packs are chosen per family (default) and per viewer (language/variant). A mixed-culture tree can enable several packs.
 - **Fields:** each pack field declares a `sensitivity` (`normal | special`) and an `inherit` rule (`patrilineal | matrilineal | none`). Fields marked `special` go through the consent and region rules in §8.
@@ -189,10 +199,10 @@ A pack is a versioned, schema-validated JSON bundle:
 - **Legacy Excel** (current `data.xlsx` format) → new model, including the migration rules in §10.
 - **GEDCOM:** import of 7.0 and 5.5.1; export of 7.0, with extensions for our types (tithi dates, ties, multi-script names) that degrade gracefully in other tools.
 - **JSON backup:** full and lossless, used for "download my tree" and account deletion.
-- **Processing:** runs in Queues for large files, and reports progress to the tree.
+- **Processing:** planned to run in Queues for large files. As built, imports run in process: the legacy migration is a command-line tool (`src/cli/migrate-legacy.ts`) that writes a JSON backup and a review report, and the server's export route uses only the parts that do not need exceljs (`@ft/import-export/portable`).
 
 ### 5.9 `apps/server` areas
-- **auth:** sign-up, sign-in, sessions, account deletion, linked identities.
+- **auth:** sign-up and sign-in with an email one-time code, sessions (logout, logout everywhere), profile (`POST /me`), account deletion. Linked identities (Google, Apple) are not built.
 - **trees:** create, settings (packs, reference location, privacy defaults), transfer ownership, delete.
 - **TreeDO:** storage schema (§6), op handling, permission checks, per-viewer projection, WebSocket hub, suggestion queue, history, search index (SQLite FTS5).
 - **invites and claims:** see flows in §7.
@@ -203,7 +213,7 @@ A pack is a versioned, schema-validated JSON bundle:
 - **public:** invite landing pages with Open Graph tags, a removal-request form for non-members, and the free kinship finder.
 - **admin:** our own support tools (abuse reports, removal requests, refunds). This is separate from tree admins.
 
-### 5.10 `apps/web`
+### 5.10 `apps/web` (not started)
 - Onboarding, then create a tree, then a "start with yourself, parents and grandparents" wizard.
 - Tree views (from `layout`), person profile, editing panels, search.
 - Invite sheet with a WhatsApp/share button. Claim flow on the invite landing page.
@@ -214,58 +224,62 @@ A pack is a versioned, schema-validated JSON bundle:
 - Import/export. Plans and billing for tree owners.
 - Responsive and phone-first. Hindi and Marathi UI strings from Phase 3.
 
-### 5.11 `apps/mobile` (Phase 5)
+### 5.11 `apps/mobile` (Phase 5, not started)
 - Expo app reusing the shared packages; local SQLite and offline editing.
 - Push notifications for reminders and activity.
 - Ads: non-personalized only, Google UMP consent in the EEA/UK, never on minors' profiles or for users who are minors or of unknown age.
 - Store purchases via RevenueCat alongside web checkout.
 
+### 5.12 `tree-engine` (added during the build)
+- The authoritative engine for one tree, with no platform dependencies: it applies and authorizes ops (through `core`), keeps the op log and outcomes, turns contributor ops into suggestions, runs undo from stored inverses, projects every op and snapshot per viewer, and speaks the sync protocol from `api-contract`.
+- Storage is a port (`TreeStorePort`); `MemoryTreeStore` is the in-memory version used by tests and by `@ft/sync`'s reference server. The TreeDO implements it on SQLite.
+- Abuse limits: ops stamped too far ahead of the server clock are refused (`clock-skew`), per-connection op and rejection budgets (`rate-limited`), a cap on stored rejections per member, and history pruning with a floor (plan history limits).
+- A shadow check re-projects the state and compares it with the projected op; it runs on a sample of ops (`verifyProjection`), because a full projection of a 5,000-person tree costs about 57 ms.
+
 ## 6. Data model
 
 ### 6.1 TreeDO (SQLite, one database per tree)
 
+The first draft listed one table per entity. Changed during the build: the entities are typed records defined in `core` (`packages/core/src/model.ts`) and validated by `api-contract`, and the TreeDO stores each one as JSON. The storage (`apps/server/src/tree/store.ts`) is:
+
 ```sql
-person(id, sex /* f|m|x|unknown */, is_living, deceased_at_json, privacy /* members|admins|self */,
-       claimed_by_user_id, created_by, created_at, deleted_at)
-name(id, person_id, kind /* birth|married|alias|religious */, script, parts_json, is_primary, sort_key)
-parent_link(child_id, parent_id, union_id NULL, kind /* birth|adoptive|step|foster|dattak */,
-            sibling_rank NULL /* order among this parent's children; NULL = unknown */)
-union_(id, partner_a, partner_b, kind /* marriage|partnership|unknown */, status /* current|divorced|widowed|ended */,
-       start_json, end_json, ord /* order among each partner's unions */)
-tie(id, from_id, to_id, kind /* godparent|kafala|milk|guardian|… */, occasion, data_json)  -- never changes lineage
-event(id, person_id, type /* birth|death|marriage|custom */, date_json, place_id, note)
-attribute(person_id, key, value_json, sensitivity, source /* own|inherited-override */, consent_ref)
-place(id, name_json, lat, lng)
-media(id, r2_key, kind, uploaded_by, visibility, bytes, created_at)
-media_person(media_id, person_id)
-note(id, person_id, body, author, visibility)
-member(user_id, role /* owner|admin|editor|contributor|viewer */, person_id NULL, joined_at)
-claim(id, person_id, user_id, status /* pending|approved|rejected */, decided_by, decided_at)
-suggestion(id, author, ops_json, status, reviewer, decided_at)
-term_override(scope /* family|user:<id> */, path, variant, term)
-op_log(seq INTEGER PRIMARY KEY, op_id UNIQUE, actor, hlc, type, payload_json, inverse_json)
-settings(key, value_json)  -- packs, variants, reference location, plan limits snapshot
--- FTS5 table over names (all scripts + transliterations)
+meta(id = 1, tree_id, seq, head_day, settings, plan, created_at, next_daily_at, status, history_floor)
+records(kind, id, json)                  -- person, name, union, parentLink, tie, event, attribute, place,
+                                         -- media, note, termOverride, member, claim, suggestion
+commits(seq PRIMARY KEY, op_id UNIQUE, actor, source, parts, json)   -- op log entry with its inverse
+commit_parts(seq, part, json)            -- large commits split into parts
+outcomes(op_id, json, actor, rejected, at)                           -- acks and rejections, per op
+outbox(id, kind, payload, attempts, next_attempt_at)                 -- D1 membership mirror, retried
+member_removals(user_id, removed_at)
+departed_users(user_id, departed_at)
 ```
 
+Search (SQLite FTS5) is not built; `names` has an in-memory search index for clients.
+
 Notes:
-- **Relative age** comes from `sibling_rank` when set, otherwise from birth dates, otherwise "unknown". The UI asks about sibling order when siblings are added, because so many kinship terms depend on it.
-- **Mothers:** every child links to its own birth mother and birth father. Concurrent unions are just several `union_` rows sharing a partner.
+- **Relative age** comes from the parent link's `siblingRank` when set, otherwise from birth dates, otherwise "unknown". The UI asks about sibling order when siblings are added, because so many kinship terms depend on it.
+- **Mothers:** every child links to its own birth mother and birth father. Concurrent unions are just several union records sharing a partner.
 - **Pedigree collapse:** a person exists once and is reachable by several paths. A merge tool (`person.merge`) fixes duplicates, and the op log records the merge so it can be undone.
 - **Inherited fields** like gotra are computed at read time, down the line the pack specifies. They are stored only when a person overrides them. Women keep their birth clan by default; packs can show a married-clan view if wanted.
 
 ### 6.2 D1 `accounts`
 
+As built (`apps/server/migrations/`). Changed: no `identity` table (email is the only sign-in method so far), no `birth_year` or tree `region` yet, sessions are our own, and sign-in codes, rate limits and an audit log have tables.
+
 ```sql
-user(id, email, display_name, locale, country, birth_year NULL, created_at, deleted_at)
-identity(user_id, provider, provider_user_id)          -- email, google, apple
-session(id, user_id, expires_at, …)                     -- managed by Better Auth
-tree(id, name, owner_user_id, region, plan, status, created_at, do_id)
-membership(tree_id, user_id, role)                      -- mirror of TreeDO.member for listing/routing
-invite(code, tree_id, person_id NULL, role, created_by, expires_at, max_uses, uses)
-subscription(id, tree_id, payer_user_id, provider, provider_ref, status, period_end)
-consent(user_id, purpose, version, granted, at)         -- ads, special fields, terms, marketing
-removal_request(id, tree_id, person_ref, requester_contact, reason, status, created_at)
+users(id, email, display_name, locale, country, created_at, deleted_at)
+email_codes(email, code_hash, expires_at, attempts, created_at)        -- one live sign-in code per address
+sessions(id, user_id, created_at, expires_at, last_seen_at, user_agent)
+trees(id, name, owner_user_id, plan /* free|family */, status, created_at, deleted_at, mirror_seq)
+memberships(tree_id, user_id, role, person_id, updated_seq, removed_at) -- mirror of the TreeDO's members
+invites(code_hash, id, tree_id, person_id NULL, role, created_by, expires_at, max_uses, uses,
+        auto_approve, created_at, revoked_at)                          -- only a hash of the code is stored
+subscriptions(id, tree_id, payer_user_id, provider /* razorpay|stripe */, provider_ref, status, period_end, …)
+consents(id, user_id, purpose, version, granted, tree_id, at)          -- ads, special fields, terms, marketing
+removal_requests(id, tree_hint, tree_id, person_description, requester_name, requester_contact,
+                 reason, status, created_at, due_at, updated_at)
+rate_limits(key, window_start, count)
+audit_log(id, at, actor_user_id, tree_id, action, detail_json, dedupe_key)
 ```
 
 ### 6.3 Roles and permissions
@@ -280,6 +294,13 @@ removal_request(id, tree_id, person_ref, requester_contact, reason, status, crea
 | Plan, billing, delete tree, transfer ownership | ✓ | — | — | — | — | — |
 
 A claimed person always controls their own visibility and can ask for their node to be removed. Children are profiles managed by a parent or guardian in the tree, never accounts.
+
+Rules settled during the build (enforced in `core`'s `authorize`):
+- A record's author fields must name the member who sends it; nobody can write a record or suggestion in someone else's name, and a personal term override belongs to its author only.
+- Editors cannot write, delete or restore records that are hidden from them, except when the server replays the stored inverse of their own op (undo).
+- Editors cannot move a name, event, attribute or note onto a minor they are not 'self' for (the person or their guardian), and cannot restore a deleted minor without the birth event that makes them one.
+- `member.remove` releases the member's approved claims, and its inverse restores them exactly.
+- Every claim refusal gives the same answer (`CLAIM_UNAVAILABLE`), so a claim cannot be used to probe who exists.
 
 ### 6.4 Free and paid limits (initial numbers, to be tuned)
 - **Free:**
@@ -308,20 +329,22 @@ Because trees sync to devices, **the server never sends data a viewer may not se
 - A person can hide their photos, e.g. show a silhouette to everyone except chosen relatives.
 - Non-members see nothing except the invite landing page, which shows the inviter's name, the tree name and the person being invited.
 
+As built, `core`'s `projectState` and `projectOp` do the filtering and `tree-engine` applies them to every snapshot, op, ack and rejection. Records that leave a viewer's view are sent as `entity.forget`. Property tests check that no message carries a value the viewer's projection never held.
+
 ## 7. Key flows
 
 1. **Create a tree:** sign up → name the tree → choose packs and variant (defaults from locale, e.g. `india/mr`) → add self, parents, grandparents (wizard asks sibling order) → invite.
 2. **Invite and claim:**
    - An admin picks a person node and taps "Invite". An invite code tied to that node is created, and the share sheet opens with a pre-filled WhatsApp message.
-   - The relative opens the link in a browser, with no app needed. The landing page shows who invited them and "Is this you?". They sign in with email OTP or Google.
+   - The relative opens the link in a browser, with no app needed. The landing page shows who invited them and "Is this you?". They sign in with an email code (Google sign-in is not built yet).
    - A claim request goes to the inviter or admins. Invites tied to a node can be set to auto-approve.
    - On approval the relative becomes a member with their own node, sees the tree in their language, and gets a notice explaining what data about them exists and how to change or remove it.
 3. **Edit and sync:** a local op is applied optimistically and sent to the TreeDO, which validates and appends it. Other clients receive it live. Contributors' ops become suggestions; when an admin approves, they are applied as one batch.
-4. **History and undo:** the history view groups ops by actor and time. Undo applies the inverse ops, and is itself an op.
+4. **History and undo:** the history view groups ops by actor and time. Undo applies the inverse ops, and is itself an op. As built, the server stores each op's inverse and runs undo itself; history older than the plan allows (30 days on the free plan) is pruned daily, and an op below the pruned floor can no longer be undone.
 5. **Reminders:** a daily cron enqueues each tree. The TreeDO computes upcoming birthdays, anniversaries, shraddha tithis and Pitru Paksha for the next 14 days, and members get emails based on their reminder settings.
 6. **Removal request by a non-member:** a public form identifies the tree via the invite link or our support team. Tree admins are notified and must act within a deadline; if they don't, our support handles it. Every step is logged.
 7. **Upgrade:** the owner opens Plans and pays by web checkout (Razorpay with UPI AutoPay in India, Stripe elsewhere). A webhook updates `subscription`, the TreeDO limits refresh, and members see "this tree is on the family plan, thanks to X".
-8. **Account deletion:** if the user owns trees, they must transfer or delete them first. Their authored content stays in the tree attributed to "former member". Their claimed node reverts to unclaimed, and their personal data is deleted. Stores require this to be available in-app and on the web.
+8. **Account deletion:** if the user owns trees, they must transfer or delete them first. Their authored content stays in the tree attributed to "former member". Their claimed node reverts to unclaimed, and their personal data is deleted. Stores require this to be available in-app and on the web. As built, deletion also erases the self-only data on nodes the user claimed, including claims already released by `member.remove`.
 
 ## 8. India pack (first pack)
 
@@ -366,6 +389,8 @@ Rows marked "(review)" are terms we are not confident about yet. The engine need
 ## 9. Phases and exit criteria
 
 Sizes are relative (S/M/L/XL) and to be refined once Phase 0 is done.
+
+Status on 21 December 2026: Phases 0, 1 and 2 are built and tested, with the gaps listed in `docs/status.md` (no email or payment provider, no reminder emails, no public kinship finder, family data not yet loaded into a tree). Phase 3 is next.
 
 | Phase | Scope | Exit criteria | Size |
 |---|---|---|---|
@@ -418,7 +443,7 @@ Each item is built in during the phase shown, not added at the end.
   - kinship fixture trees per variant, reviewed by native speakers
   - calendar vectors (festival and tithi dates across years and cities)
 - **Property tests:** sync convergence; undo restores state exactly; projection never leaks hidden fields.
-- **Integration tests:** TreeDO and the API via `@cloudflare/vitest-pool-workers`.
+- **Integration tests:** TreeDO and the API in workerd via `@cloudflare/vitest-plugin` (changed from `@cloudflare/vitest-pool-workers`).
 - **End-to-end tests:** Playwright covering onboarding, invite → claim, edit, review and undo.
 - **Migration test:** the real family export imports cleanly, and the review report is stable.
 
@@ -429,3 +454,4 @@ Each item is built in during the phase shown, not added at the end.
 4. **Brand and domain** for the service, separate from the family site.
 5. **Who reviews the Marathi and Hindi term tables:** family members first, then paid reviewers for other languages.
 6. **Company and payments setup** (Razorpay/Stripe accounts, GST registration) needed before Phase 4.
+7. **Decisions raised during the build** (released claims, `person.unmerge` from clients, clock-skew handling in the client, projection-check recovery, and others) are listed in `docs/status.md`.

@@ -87,13 +87,13 @@ describe('Suggestion.hiddenOps', () => {
     const restore = (sug: object): OpBody => ({ type: 'governance.restore', suggestions: [sug] }) as OpBody;
     for (const actor of [OWNER, 'u-adm']) {
       // The server's own inverse of a decision restores the full record: allowed.
-      expect(authorize(s, actor, restore(stored)).kind).toBe('allow');
+      expect(authorize(s, actor, restore(stored), undefined, { fromLog: true }).kind).toBe('allow');
       // A projected copy would replace the full suggestion with its redaction.
-      expect(authorize(s, actor, restore({ ...stored, ops: [], hiddenOps: 1 })).kind).toBe('deny');
-      expect(authorize(s, actor, { type: 'batch', ops: [restore({ ...stored, hiddenOps: 2 })] }).kind).toBe('deny');
+      expect(authorize(s, actor, restore({ ...stored, ops: [], hiddenOps: 1 }), undefined, { fromLog: true }).kind).toBe('deny');
+      expect(authorize(s, actor, { type: 'batch', ops: [restore({ ...stored, hiddenOps: 2 })] }, undefined, { fromLog: true }).kind).toBe('deny');
       // entity.forget is never applied on a server, so it may not wait inside a suggestion either.
-      expect(authorize(s, actor, restore({ ...stored, ops: [forget('tie', 't-1')] })).kind).toBe('deny');
-      expect(authorize(s, actor, restore({ ...stored, ops: [{ type: 'batch', ops: [forget('tie', 't-1')] }] })).kind).toBe('deny');
+      expect(authorize(s, actor, restore({ ...stored, ops: [forget('tie', 't-1')] }), undefined, { fromLog: true }).kind).toBe('deny');
+      expect(authorize(s, actor, restore({ ...stored, ops: [{ type: 'batch', ops: [forget('tie', 't-1')] }] }), undefined, { fromLog: true }).kind).toBe('deny');
     }
   });
 

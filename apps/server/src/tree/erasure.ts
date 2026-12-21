@@ -1,18 +1,25 @@
 /**
- * What an account deletion must erase so that it shows nobody anything new.
+ * What an account deletion must erase so that it shows nobody anything, now or later.
  *
  * A 'self' audience (and an `{ only }` list) means the person's claimant and
- * the claimants of their guardians; when none of those is claimed it falls
- * back to the tree's admins. Account deletion revokes the user's claims
- * (TreeDO.removeUser), so everything only they could see would otherwise
- * become visible to every admin at that moment: special-category fields
- * (default 'self'), field groups they set to 'self' on their node, notes and
- * media addressed to them, the special fields of children their node guards,
- * and tombstones of all of these.
+ * the claimants of their guardians. When none of those is claimed it falls
+ * back to the tree's admins, except for a *formerly claimed* node (an approved
+ * claim on it ended: revoked, the member removed or the account deleted; see
+ * Audience in @ft/core), whose 'self' data then admits nobody until a new claim
+ * on the node is approved, and the new claimant sees it. Account deletion
+ * releases the user's claims (TreeDO.removeUser), so everything only they
+ * could see - special-category fields (default 'self'), field groups they set
+ * to 'self' on their node, notes and media addressed to them, the special
+ * fields of children their node guards, and tombstones of all of these - would
+ * stay in the tree, hidden, and reach whoever claims the node next (an invite
+ * to a released node is allowed). It is their personal data, so it is erased.
  *
- * Only admins can gain from a revoked claim (a 'self' fallback never reaches
- * anyone else), so the exposure is exactly what an admin with no claim of
- * their own sees after the change but did not see before. Each exposed
+ * The exposure is measured as what a claimless admin would see if the nodes
+ * the user released had never been claimed (their ended claims set aside): the
+ * old fallback, and exactly what a future claimant, or a steward, could see.
+ * Nodes the user claimed and left earlier (a member removed before the account
+ * was deleted) count as released too. Other people's ended claims elsewhere in
+ * the tree are not touched. Each exposed
  * record is erased in the same batch: its free-text and value fields are
  * cleared and it is (re)deleted, so what remains is a bare tombstone (its
  * kind, the people it linked and when it was deleted). Fields that become
@@ -62,9 +69,35 @@ export interface Exposure {
   what: 'record' | string[];
 }
 
-function adminView(state: TreeState, today: Today): TreeState {
+/**
+ * The claimless admin's projection of `state`; with `released`, as if the ended claims on those
+ * persons had never existed (so their 'self' data falls back to admins, as for a never-claimed node).
+ */
+function adminView(state: TreeState, today: Today, released?: ReadonlySet<string>): TreeState {
   const viewer: Member = { userId: ERASURE_VIEWER, role: 'admin', joinedAt: 0 };
-  return projectState({ ...state, members: { ...state.members, [ERASURE_VIEWER]: viewer } }, ERASURE_VIEWER, today);
+  let claims = state.claims;
+  if (released && released.size > 0) {
+    claims = {};
+    for (const [id, c] of Object.entries(state.claims)) {
+      if (c.status === 'revoked' && released.has(c.personId)) continue;
+      Object.defineProperty(claims, id, { value: c, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return projectState({ ...state, claims, members: { ...state.members, [ERASURE_VIEWER]: viewer } }, ERASURE_VIEWER, today);
+}
+
+/**
+ * The persons `userId` released in `state`: they hold an ended (revoked) claim of the user and
+ * have no claimant now. Their 'self' data is the user's to take with them.
+ */
+export function releasedBy(state: TreeState, userId: UserId): Set<string> {
+  const out = new Set<string>();
+  for (const c of Object.values(state.claims)) {
+    if (c.userId !== userId || c.status !== 'revoked') continue;
+    const p = own(state.persons, c.personId) ? state.persons[c.personId] : undefined;
+    if (p && p.claimedBy === undefined) out.add(c.personId);
+  }
+  return out;
 }
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
@@ -72,10 +105,13 @@ const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
 /** A state's records of one kind, as plain objects. */
 const collectionOf = (state: TreeState, kind: EntityKind): Record<string, Rec> => state[COLLECTION[kind]] as unknown as Record<string, Rec>;
 
-/** Records and fields `after` shows a claimless admin that `before` did not. */
-export function exposure(before: TreeState, after: TreeState, today: Today): Exposure[] {
+/**
+ * Records and fields `after` shows a claimless admin that `before` did not, with the ended
+ * claims on `released` persons set aside in `after` (see adminView).
+ */
+export function exposure(before: TreeState, after: TreeState, today: Today, released?: ReadonlySet<string>): Exposure[] {
   const a = adminView(before, today);
-  const b = adminView(after, today);
+  const b = adminView(after, today, released);
   const out: Exposure[] = [];
   for (const kind of KINDS) {
     const was = collectionOf(a, kind);
@@ -153,10 +189,11 @@ export interface ErasurePlan {
 /**
  * Plans the erasure for a removal batch: `governance` are the ops that take
  * the user out (claims revoked or rejected, member record cleared and
- * removed), applied as `ctx`. Repeats until erasing exposes nothing more (an
- * erased event can leave its place visible, say), at most a few rounds. Each
- * record's ops are computed on the state the ops before them produce, and
- * kept in that order.
+ * removed; possibly none, for a user who already left), applied as `ctx`
+ * (`ctx.actor` is the departing user). Repeats until erasing exposes nothing
+ * more (an erased event can leave its place visible, say), at most a few
+ * rounds. Each record's ops are computed on the state the ops before them
+ * produce, and kept in that order.
  */
 export function planErasure(state: TreeState, governance: OpBody[], ctx: { actor: UserId; now: number }, today: Today): ErasurePlan {
   const ops: OpBody[] = [];
@@ -169,12 +206,12 @@ export function planErasure(state: TreeState, governance: OpBody[], ctx: { actor
     let after: TreeState;
     try {
       running = ops.length > 0 ? applyOp(state, { type: 'batch', ops }, ctx).state : state;
-      after = applyOp(running, { type: 'batch', ops: governance }, ctx).state;
+      after = governance.length > 0 ? applyOp(running, { type: 'batch', ops: governance }, ctx).state : running;
     } catch {
       break;
     }
     const fresh: Exposure[] = [];
-    for (const e of exposure(state, after, today)) {
+    for (const e of exposure(state, after, today, releasedBy(after, ctx.actor))) {
       const k = keyOf(e);
       const done = erased.get(k);
       if (failed.has(k) || done === 'record') continue;

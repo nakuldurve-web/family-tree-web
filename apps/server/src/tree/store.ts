@@ -11,7 +11,9 @@
  * - commits: every commit record (entry, inverse, changes, settings, day) by
  *   seq, with its op id (unique), actor and source. One larger than
  *   COMMIT_PART_CHARS is split across commit_parts rows;
- * - outcomes: the outcome stored under each op id (applied, suggested, rejected);
+ * - outcomes: the outcome stored under each op id (applied, suggested,
+ *   rejected), with its actor, whether it is a rejection and when it was
+ *   stored, so rejections can be capped per actor (pruneRejections);
  * - outbox: D1 mirror writes still to be made (see mirror.ts), written in the
  *   same transaction as the commit that caused them;
  * - media_uploads, media_purged, media_deletions: media upload bookkeeping
@@ -24,6 +26,10 @@
  *   member records and claims are frozen: only the server may change them
  *   (tree/policy.ts), so no undo or client op can bring back what the
  *   deletion erased.
+ *
+ * History: commits below the history floor (meta.history_floor, moved by
+ * TreeEngine.pruneHistory: the free plan keeps 30 days) are deleted; their
+ * outcomes stay, so resends still get their answers.
  *
  * Every write of a commit happens in one transactionSync: either all of it is
  * stored or none (and the engine then keeps its previous state).
@@ -161,6 +167,8 @@ export interface TreeMeta {
   createdAt: number;
   nextDailyAt: number;
   status: TreeStatus;
+  /** Commits below this seq were pruned (TreeEngineOptions.historyFloor). */
+  historyFloor: number;
 }
 
 interface MetaRow extends Record<string, SqlStorageValue> {
@@ -172,6 +180,7 @@ interface MetaRow extends Record<string, SqlStorageValue> {
   created_at: number;
   next_daily_at: number;
   status: string;
+  history_floor: number;
 }
 
 export interface OutboxRow {
@@ -227,6 +236,29 @@ const SCHEMA = [
   )`,
 ];
 
+/** Whether a table has a column. */
+function hasColumn(sql: SqlStorage, table: string, column: string): boolean {
+  return sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`).toArray().some((r) => r.name === column);
+}
+
+/**
+ * Columns added after the first schema, added on open (trees made by older code lack them):
+ * meta.history_floor, and outcomes.actor / rejected / at (backfilled from the stored JSON).
+ */
+function upgradeColumns(storage: DurableObjectStorage): void {
+  const sql = storage.sql;
+  if (!hasColumn(sql, 'meta', 'history_floor')) sql.exec('ALTER TABLE meta ADD COLUMN history_floor INTEGER NOT NULL DEFAULT 0');
+  if (!hasColumn(sql, 'outcomes', 'actor')) {
+    storage.transactionSync(() => {
+      sql.exec('ALTER TABLE outcomes ADD COLUMN actor TEXT');
+      sql.exec('ALTER TABLE outcomes ADD COLUMN rejected INTEGER NOT NULL DEFAULT 0');
+      sql.exec('ALTER TABLE outcomes ADD COLUMN at INTEGER NOT NULL DEFAULT 0');
+      sql.exec("UPDATE outcomes SET actor = json_extract(json, '$.actor'), rejected = (json_extract(json, '$.outcome.kind') = 'rejected')");
+    });
+  }
+  sql.exec('CREATE INDEX IF NOT EXISTS outcomes_rejections ON outcomes (actor, at) WHERE rejected = 1');
+}
+
 /** Tables added after the first schema (created on open, so older trees get them too). */
 const LATER_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS member_removals (
@@ -275,9 +307,10 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
     return storage.sql.exec<{ n: number }>("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'meta'").one().n > 0;
   }
 
-  /** Opens the store of an initialised tree (adding tables that trees made by older code lack). */
+  /** Opens the store of an initialised tree (adding tables and columns that trees made by older code lack). */
   static open(storage: DurableObjectStorage): SqlTreeStore {
     for (const s of [...MEDIA_SCHEMA, ...LATER_SCHEMA]) storage.sql.exec(s);
+    upgradeColumns(storage);
     const store = new SqlTreeStore(storage, 0);
     store.head = store.meta().seq;
     return store;
@@ -337,7 +370,7 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
   // ───────────── meta ─────────────
 
   meta(): TreeMeta {
-    const r = this.sql.exec<MetaRow>('SELECT tree_id, seq, head_day, settings, plan, created_at, next_daily_at, status FROM meta WHERE id = 1').one();
+    const r = this.sql.exec<MetaRow>('SELECT tree_id, seq, head_day, settings, plan, created_at, next_daily_at, status, history_floor FROM meta WHERE id = 1').one();
     return {
       treeId: r.tree_id,
       seq: r.seq,
@@ -347,6 +380,7 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
       createdAt: r.created_at,
       nextDailyAt: r.next_daily_at,
       status: r.status === 'deleting' ? 'deleting' : 'active',
+      historyFloor: r.history_floor,
     };
   }
 
@@ -406,7 +440,8 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
   /** The last `n` commit records, in seq order (not counted as loader reads). */
   lastCommits(n: number): CommitRecord[] {
     if (n <= 0 || this.head === 0) return [];
-    return this.readCommits(Math.max(0, this.head - n), this.head) ?? [];
+    const floor = this.meta().historyFloor;
+    return this.readCommits(Math.max(0, this.head - n, floor - 1), this.head) ?? [];
   }
 
   // ───────────── TreeStorePort ─────────────
@@ -439,7 +474,7 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
         parts ? '' : json,
       );
       parts?.forEach((p, i) => this.sql.exec('INSERT INTO commit_parts (seq, part, json) VALUES (?, ?, ?)', seq, i, p));
-      for (const o of c.outcomes) this.sql.exec('INSERT OR REPLACE INTO outcomes (op_id, json) VALUES (?, ?)', o.opId, JSON.stringify(o.record));
+      for (const o of c.outcomes) this.putOutcome(o.opId, o.record, now);
       this.sql.exec('UPDATE meta SET seq = ?, head_day = ? WHERE id = 1', seq, dayKey(c.day));
       if (payload) this.sql.exec("INSERT INTO outbox (kind, payload) VALUES ('mirror', ?)", JSON.stringify(payload));
       mediaCommitHook(this.sql, c.changes, now);
@@ -453,7 +488,57 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
   }
 
   recordOutcome(opId: string, record: OutcomeRecord): void {
-    this.sql.exec('INSERT OR REPLACE INTO outcomes (op_id, json) VALUES (?, ?)', opId, JSON.stringify(record));
+    this.putOutcome(opId, record, Date.now());
+  }
+
+  /** Last `at` given to an outcome: strictly increasing within this object's life. */
+  private lastOutcomeAt = 0;
+
+  /**
+   * Stores an outcome. `at` orders an actor's rejections for pruning: the time in microseconds,
+   * made strictly increasing so outcomes stored in the same millisecond keep their order.
+   */
+  private putOutcome(opId: string, record: OutcomeRecord, now: number): void {
+    const at = Math.max(now * 1000, this.lastOutcomeAt + 1);
+    this.lastOutcomeAt = at;
+    this.sql.exec(
+      'INSERT OR REPLACE INTO outcomes (op_id, json, actor, rejected, at) VALUES (?, ?, ?, ?, ?)',
+      opId,
+      JSON.stringify(record),
+      record.actor,
+      record.outcome.kind === 'rejected' ? 1 : 0,
+      at,
+    );
+  }
+
+  /** Keeps only the `keep` most recently stored rejections of `actor` (TreeStorePort.pruneRejections). */
+  pruneRejections(actor: string, keep: number): void {
+    if (!Number.isFinite(keep)) return;
+    this.sql.exec(
+      `DELETE FROM outcomes WHERE actor = ?1 AND rejected = 1 AND op_id NOT IN (
+         SELECT op_id FROM outcomes WHERE actor = ?1 AND rejected = 1 ORDER BY at DESC, op_id DESC LIMIT ?2)`,
+      actor,
+      Math.max(0, Math.floor(keep)),
+    );
+  }
+
+  /** Deletes the commit records below `floor` and stores the floor (TreeStorePort.pruneHistory), in one transaction. */
+  pruneHistory(floor: number): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec('DELETE FROM commit_parts WHERE seq < ?', floor);
+      this.sql.exec('DELETE FROM commits WHERE seq < ?', floor);
+      this.sql.exec('UPDATE meta SET history_floor = max(history_floor, ?) WHERE id = 1', floor);
+    });
+  }
+
+  /** Stored rejections of an actor (diagnostics, tests). */
+  rejectionCount(actor: string): number {
+    return this.sql.exec<{ n: number }>('SELECT count(*) AS n FROM outcomes WHERE actor = ? AND rejected = 1', actor).one().n;
+  }
+
+  /** Stored commit records (diagnostics, tests). */
+  commitCount(): number {
+    return this.sql.exec<{ n: number }>('SELECT count(*) AS n FROM commits').one().n;
   }
 
   // ───────────── TreeLoaderPort ─────────────

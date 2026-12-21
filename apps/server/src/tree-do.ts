@@ -24,6 +24,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { activeMember, authorize, emptyTree, type MediaItem, type Member, type OpBody, type Role, type TreeState } from '@ft/core';
 import { MAX_NAME, mediaStorageKey, PLANS, SYNC_PING_TEXT, SYNC_PONG_TEXT, syncCloseCode, type Plan, type WsErrorCode } from '@ft/api-contract';
 import { TreeEngine, type ConnectionMeta, type ConnectionSink, type EngineConnection, type Outcome, type Today } from '@ft/tree-engine';
+import { SESSION_MAX_AGE_MS } from './auth/policy';
 import type { Env } from './env';
 import { ApiError, errorResponse } from './http/errors';
 import { backupPrefix, deletePrefix, isRestorableBackup, mediaPrefix, writeBackup, type StoredBackup } from './tree/backup';
@@ -36,13 +37,16 @@ import {
   pendingSuggestionMedia,
   UPLOAD_URL_TTL_MS,
 } from './tree/media-store';
-import { planErasure, type ErasurePlan } from './tree/erasure';
+import { planErasure, releasedBy, type ErasurePlan } from './tree/erasure';
 import { deletedAccounts, initialPayload, writeMirrorPayload, type MirrorPayload } from './tree/mirror';
 import { nameRulesFor } from './tree/names';
 import { checkPolicy, EXTERNAL_KEY_PREFIX, mediaBytes, type PolicyRules } from './tree/policy';
 import { dayKey, SqlTreeStore, WAKE_HISTORY, type TreeMeta } from './tree/store';
 import {
   completeLimits,
+  ENGINE_LIMITS,
+  INTERNAL_SESSION_EXPIRES_HEADER,
+  INTERNAL_SESSION_HEADER,
   INTERNAL_USER_HEADER,
   PLAN_LIMITS,
   refusal,
@@ -104,6 +108,24 @@ const R2_DELETE_BATCH = 1000;
 
 const isAdmin = (m: Member | undefined): boolean => m !== undefined && (m.role === 'owner' || m.role === 'admin');
 
+/** The session a sync socket was opened with: its id (SHA-256 of the token) and when it expires. */
+interface SocketSession {
+  sid: string;
+  exp: number;
+}
+
+/** A socket's attachment: the engine's ConnectionMeta plus its session (sockets from older code lack it). */
+type SocketAttachment = ConnectionMeta & { sid?: string; sexp?: number };
+
+function sessionFromAttachment(a: unknown): SocketSession | undefined {
+  if (typeof a !== 'object' || a === null) return undefined;
+  const { sid, sexp } = a as { sid?: unknown; sexp?: unknown };
+  return typeof sid === 'string' && typeof sexp === 'number' && Number.isFinite(sexp) ? { sid, exp: sexp } : undefined;
+}
+
+/** Sockets per D1 lookup of their sessions at the alarm. */
+const SESSION_CHECK_BATCH = 100;
+
 function describe(o: Outcome): string {
   return o.kind === 'rejected' ? `${o.code}: ${o.message}` : o.kind;
 }
@@ -120,6 +142,8 @@ export class TreeDO extends DurableObject<Env> {
   private readonly sockets = new Map<WebSocket, EngineConnection>();
   /** The last error code sent on each socket: decides its close code. */
   private readonly lastError = new WeakMap<WebSocket, WsErrorCode>();
+  /** The session each socket was opened with (also in its attachment, to survive hibernation). */
+  private readonly socketSessions = new WeakMap<WebSocket, SocketSession>();
   private flushing: Promise<void> | null = null;
   /**
    * Members whose accounts D1 says were deleted though they are not recorded
@@ -178,7 +202,9 @@ export class TreeDO extends DurableObject<Env> {
       state: store.state(),
       seq: meta.seq,
       ...(meta.headDay ? { headDay: meta.headDay } : {}),
+      historyFloor: Math.min(meta.historyFloor, meta.seq),
       history: store.lastCommits(WAKE_HISTORY),
+      limits: { ...ENGINE_LIMITS },
       loader: store,
       store,
       // Read the clock at each call (never a captured Date.now), so a replaced Date is honoured.
@@ -201,7 +227,14 @@ export class TreeDO extends DurableObject<Env> {
     }
     let conn: EngineConnection;
     try {
-      conn = engine.restore(ws.deserializeAttachment() as ConnectionMeta, this.sinkFor(ws));
+      const attachment: unknown = ws.deserializeAttachment();
+      const session = sessionFromAttachment(attachment);
+      if (session) this.socketSessions.set(ws, session);
+      if (this.sessionEnded(ws)) {
+        this.signOut(ws, 'your session has ended; sign in again');
+        return undefined;
+      }
+      conn = engine.restore(attachment as ConnectionMeta, this.sinkFor(ws));
     } catch (err) {
       console.error(`[tree ${this.treeId}] could not restore a socket:`, err);
       this.refuse(ws, 'bad-message', 'the connection could not be restored; reconnect');
@@ -217,6 +250,11 @@ export class TreeDO extends DurableObject<Env> {
   private sinkFor(ws: WebSocket): ConnectionSink {
     return {
       send: (msg, raw) => {
+        if (msg.t !== 'error' && this.sessionEnded(ws)) {
+          // Nothing more reaches a socket whose session has expired.
+          this.signOut(ws, 'your session has expired; sign in again');
+          return;
+        }
         const text = raw ?? JSON.stringify(msg);
         if (text.length * 3 > MAX_FRAME_BYTES && encoder.encode(text).length > MAX_FRAME_BYTES) {
           console.error(`[tree ${this.treeId}] refused to send a ${msg.t} frame over ${MAX_FRAME_BYTES} bytes`);
@@ -244,12 +282,32 @@ export class TreeDO extends DurableObject<Env> {
       },
       meta: (m) => {
         try {
-          ws.serializeAttachment(m);
+          ws.serializeAttachment(this.attachmentOf(ws, m));
         } catch (err) {
           console.error(`[tree ${this.treeId}] could not store a socket's state:`, err);
         }
       },
     };
+  }
+
+  /** The attachment to store for a socket: the engine's metadata and the socket's session. */
+  private attachmentOf(ws: WebSocket, meta: ConnectionMeta): SocketAttachment {
+    const session = this.socketSessions.get(ws);
+    return session ? { ...meta, sid: session.sid, sexp: session.exp } : meta;
+  }
+
+  /** True when the socket's session has expired (by the expiry last known for it). */
+  private sessionEnded(ws: WebSocket): boolean {
+    const session = this.socketSessions.get(ws);
+    return session !== undefined && Date.now() >= session.exp;
+  }
+
+  /** Closes a socket whose session ended (logout, expiry, account deletion): `error` 'unauthorized' first. */
+  private signOut(ws: WebSocket, message: string): void {
+    const conn = this.sockets.get(ws);
+    this.sockets.delete(ws);
+    conn?.close();
+    this.refuse(ws, 'unauthorized', message);
   }
 
   /** Sends an error frame and closes the socket with its close code. */
@@ -292,18 +350,59 @@ export class TreeDO extends DurableObject<Env> {
       return errorResponse(new ApiError('rate-limited', `at most ${MAX_SOCKETS_PER_USER} open connections per member`, { headers: { 'Retry-After': '10' } }));
     }
     if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return errorResponse(new ApiError('unavailable', 'this tree has too many open connections', { headers: { 'Retry-After': '30' } }));
+    const sid = req.headers.get(INTERNAL_SESSION_HEADER);
+    const exp = Number(req.headers.get(INTERNAL_SESSION_EXPIRES_HEADER));
+    if (!sid || !Number.isFinite(exp)) return errorResponse(new ApiError('bad-request', 'the handshake carried no session'));
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [tag]);
+    this.socketSessions.set(server, { sid, exp });
     const conn = engine.connect(userId, this.sinkFor(server));
     this.sockets.set(server, conn);
-    server.serializeAttachment(conn.meta);
+    server.serializeAttachment(this.attachmentOf(server, conn.meta));
+    // The Worker authenticated the handshake, but a logout may have ended the session (and closed
+    // its sockets, none yet here) before this request arrived. The socket is registered first, so a
+    // closeSessions arriving during this lookup finds it, and a logout that ran before it is seen.
+    await this.checkNewSocketSession(server, sid);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * Looks a new socket's session up in D1 and closes the socket (error 'unauthorized') when it
+   * is gone or expired; otherwise records its current expiry. A failed lookup leaves the socket
+   * open (logged): the alarm checks every socket's session again.
+   */
+  private async checkNewSocketSession(ws: WebSocket, sid: string): Promise<void> {
+    let row: { expires_at: number; created_at: number } | null;
+    try {
+      row = await this.env.DB.prepare('SELECT expires_at, created_at FROM sessions WHERE id = ?1').bind(sid).first<{ expires_at: number; created_at: number }>();
+    } catch (err) {
+      console.error(`[tree ${this.treeId}] could not check a new socket's session:`, err);
+      return;
+    }
+    const exp = row ? Math.min(row.expires_at, row.created_at + SESSION_MAX_AGE_MS) : undefined;
+    if (exp === undefined || exp <= Date.now()) {
+      if (this.sockets.has(ws)) this.signOut(ws, 'your session has ended; sign in again');
+      return;
+    }
+    if (!this.sockets.has(ws) || this.socketSessions.get(ws)?.exp === exp) return;
+    this.socketSessions.set(ws, { sid, exp });
+    const conn = this.sockets.get(ws);
+    try {
+      if (conn) ws.serializeAttachment(this.attachmentOf(ws, conn.meta));
+    } catch (err) {
+      console.error(`[tree ${this.treeId}] could not store a socket's session expiry:`, err);
+    }
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const conn = this.connectionOf(ws);
     if (!conn) return;
+    if (this.sessionEnded(ws)) {
+      // The frame is not processed: the client signs in again and resends it.
+      this.signOut(ws, 'your session has expired; sign in again');
+      return;
+    }
     if (typeof message !== 'string') {
       this.sockets.delete(ws);
       conn.close();
@@ -466,6 +565,11 @@ export class TreeDO extends DurableObject<Env> {
       return;
     }
     try {
+      await this.checkSocketSessions();
+    } catch (err) {
+      console.error(`[tree ${meta.treeId}] socket session check failed:`, err);
+    }
+    try {
       const now = Date.now();
       if (now >= this.nextDailyAt) await this.daily(now);
       await this.flush(true);
@@ -474,6 +578,17 @@ export class TreeDO extends DurableObject<Env> {
     } finally {
       await this.scheduleAlarm();
     }
+  }
+
+  /**
+   * Keeps the history the plan allows (PlanLimits.historyDays; null keeps all): the engine's
+   * floor moves to the last commit made before that many days ago, older commits are deleted
+   * (SqlTreeStore.pruneHistory) and can no longer be undone.
+   */
+  private pruneHistory(engine: TreeEngine, now: number): void {
+    const days = this.plan.historyDays;
+    if (days === null) return;
+    engine.pruneHistory({ beforeDay: utcDay(now - days * DAY) });
   }
 
   /** True when the tree directory says the tree was deleted (a deletion whose cleanup did not finish). */
@@ -502,6 +617,11 @@ export class TreeDO extends DurableObject<Env> {
       engine.refreshDay();
     } catch (err) {
       console.error(`[tree ${treeId}] refreshDay failed:`, err);
+    }
+    try {
+      this.pruneHistory(engine, now);
+    } catch (err) {
+      console.error(`[tree ${treeId}] history pruning failed:`, err);
     }
     try {
       await writeBackup(this.env.MEDIA, { treeId, seq: engine.seq, takenAt: now, state: engine.state, server: store.serverRecords(this.plan) });
@@ -663,6 +783,84 @@ export class TreeDO extends DurableObject<Env> {
     return { id: this.treeId, name: engine.state.settings.name, role: m.role, plan: this.plan.plan, memberCount };
   }
 
+  /**
+   * Closes `userId`'s sync sockets that were opened by one of `sessionIds`
+   * (null: all of their sockets), with `error` 'unauthorized': the sessions
+   * ended (logout, logout-all, account deletion). A socket whose session is
+   * unknown is closed too. Returns the number of sockets closed.
+   */
+  async closeSessions(userId: string, sessionIds: string[] | null): Promise<number> {
+    const ids = sessionIds === null ? null : new Set(sessionIds);
+    let closed = 0;
+    for (const ws of this.ctx.getWebSockets(`u:${userId}`)) {
+      if (ids !== null) {
+        const session = this.sessionOfSocket(ws);
+        if (session && !ids.has(session.sid)) continue;
+      }
+      this.signOut(ws, 'you were signed out; sign in again');
+      closed++;
+    }
+    return closed;
+  }
+
+  /** The session of a socket, from memory or its attachment. */
+  private sessionOfSocket(ws: WebSocket): SocketSession | undefined {
+    let session = this.socketSessions.get(ws);
+    if (!session) {
+      try {
+        session = sessionFromAttachment(ws.deserializeAttachment());
+      } catch {
+        session = undefined;
+      }
+      if (session) this.socketSessions.set(ws, session);
+    }
+    return session;
+  }
+
+  /**
+   * At each alarm: looks up the session of every open socket in D1 and closes
+   * the sockets whose session is gone (logged out while the memberships mirror
+   * lagged, swept, the account deleted) or expired; a session renewed since the
+   * socket opened gets its new expiry. Sockets made by code older than session
+   * tracking have no session and are left alone (a deployment closes them anyway).
+   */
+  private async checkSocketSessions(): Promise<void> {
+    const now = Date.now();
+    const bySid = new Map<string, WebSocket[]>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const session = this.sessionOfSocket(ws);
+      if (!session) continue;
+      const list = bySid.get(session.sid);
+      if (list) list.push(ws);
+      else bySid.set(session.sid, [ws]);
+    }
+    const sids = [...bySid.keys()];
+    for (let i = 0; i < sids.length; i += SESSION_CHECK_BATCH) {
+      const batch = sids.slice(i, i + SESSION_CHECK_BATCH);
+      const rows = await this.env.DB.prepare('SELECT id, expires_at, created_at FROM sessions WHERE id IN (SELECT value FROM json_each(?1))')
+        .bind(JSON.stringify(batch))
+        .all<{ id: string; expires_at: number; created_at: number }>();
+      const found = new Map(rows.results.map((r) => [r.id, Math.min(r.expires_at, r.created_at + SESSION_MAX_AGE_MS)]));
+      for (const sid of batch) {
+        const exp = found.get(sid);
+        for (const ws of bySid.get(sid) ?? []) {
+          if (exp === undefined || exp <= now) {
+            this.signOut(ws, 'your session has ended; sign in again');
+            continue;
+          }
+          const known = this.socketSessions.get(ws);
+          if (known?.exp === exp) continue;
+          this.socketSessions.set(ws, { sid, exp });
+          try {
+            ws.serializeAttachment({ ...(ws.deserializeAttachment() as ConnectionMeta), sid, sexp: exp });
+          } catch (err) {
+            console.error(`[tree ${this.treeId}] could not store a socket's session expiry:`, err);
+          }
+        }
+      }
+    }
+  }
+
   async roleOf(userId: string): Promise<Role | null> {
     const engine = this.engine;
     return (engine && activeMember(engine.state, userId)?.role) ?? null;
@@ -686,6 +884,26 @@ export class TreeDO extends DurableObject<Env> {
     const engine = this.engine;
     if (!engine || !activeMember(engine.state, userId)) return null;
     return engine.projectedState(userId);
+  }
+
+  /**
+   * Gives an active member the display name of their account (updateMe): a
+   * member.patch server op attributed to them, which every member receives.
+   * Nothing happens when the name is already that, or for a former member
+   * (removed members and deleted accounts keep what they have). Not-found
+   * when there is no tree.
+   */
+  async renameMember(userId: string, displayName: string): Promise<RpcResult<{ changed: boolean }>> {
+    const engine = this.engine;
+    const store = this.store;
+    if (!engine || !store) return refusal('not-found', TREE_NOT_FOUND_MESSAGE);
+    const m = activeMember(engine.state, userId);
+    const name = displayName.trim().slice(0, MAX_NAME);
+    if (!m || name === '' || m.displayName === name || store.isDeparted(userId)) return { ok: true, changed: false };
+    const out = engine.submitServerOp({ type: 'member.patch', userId, patch: { displayName: name } }, { actor: userId });
+    if (out.kind === 'rejected') return refusal('conflict', `could not rename the member: ${out.message}`);
+    await this.flush();
+    return { ok: true, changed: true };
   }
 
   // ───────────── invites ─────────────
@@ -973,8 +1191,10 @@ export class TreeDO extends DurableObject<Env> {
    * the user: their approved claims are revoked (the node becomes unclaimed)
    * and pending ones rejected, their member record loses its display name and
    * node, and an active member is removed (their open sockets are closed).
-   * What they wrote stays, attributed to their (now former) user id. Refused
-   * for the owner. `changed` is false when there was nothing to do.
+   * What they wrote stays, attributed to their (now former) user id. What only
+   * they could see on the nodes they claimed (now released, or released
+   * earlier when they were removed) is erased in the same batch (tree/erasure.ts).
+   * Refused for the owner. `changed` is false when there was nothing to do.
    *
    * The user is then recorded as departed: the policy lets only the server
    * change their member record and claims from then on, so neither an undo of
@@ -984,6 +1204,8 @@ export class TreeDO extends DurableObject<Env> {
   async removeUser(userId: string): Promise<RpcResult<{ changed: boolean }>> {
     const r = this.takeOut(userId);
     if (!r.ok) return r;
+    // The account's sessions end with it: none of its sockets stays open (a removed member's already closed).
+    await this.closeSessions(userId, null);
     if (!r.changed) return { ok: true, changed: false };
     await this.purgeErasedMedia(r.media);
     await this.flush();
@@ -1018,21 +1240,26 @@ export class TreeDO extends DurableObject<Env> {
       if (m.removedAt === undefined) ops.push({ type: 'member.remove', userId });
     }
     let erasure: ErasurePlan = { ops: [], media: [], failed: [] };
-    if (ops.length > 0) {
+    // Also for a user who already left (their claims released by member.remove): what only they
+    // saw is still in the tree, hidden, and would reach whoever claims their node next.
+    if (ops.length > 0 || releasedBy(state, userId).size > 0) {
       // What only this user could see must not fall to the admins when their claim goes (tree/erasure.ts).
       const now = Date.now();
       erasure = planErasure(state, ops, { actor: userId, now }, utcDay(now));
       if (erasure.failed.length > 0) {
         console.error(`[tree ${this.treeId}] account removal: ${erasure.failed.length} record(s) only the user could see could not be erased: ${erasure.failed.map((e) => `${e.kind} ${e.id}`).join(', ')}`);
       }
-      const out = engine.submitServerOp({ type: 'batch', ops: [...erasure.ops, ...ops] }, { actor: userId });
-      if (out.kind === 'rejected') {
-        console.error(`[tree ${this.treeId}] could not remove a deleted account (${describe(out)})`);
-        return refusal('unavailable', 'the account could not be removed from a tree; try again');
+      const all = [...erasure.ops, ...ops];
+      if (all.length > 0) {
+        const out = engine.submitServerOp({ type: 'batch', ops: all }, { actor: userId });
+        if (out.kind === 'rejected') {
+          console.error(`[tree ${this.treeId}] could not remove a deleted account (${describe(out)})`);
+          return refusal('unavailable', 'the account could not be removed from a tree; try again');
+        }
       }
     }
     store.markDeparted(userId, Date.now());
-    if (ops.length === 0) return { ok: true, changed: false, media: [] };
+    if (ops.length === 0 && erasure.ops.length === 0) return { ok: true, changed: false, media: [] };
     this.projections.clear();
     return { ok: true, changed: true, media: [...erasure.media] };
   }

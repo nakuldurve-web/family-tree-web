@@ -36,6 +36,7 @@ import {
   type CollKey,
 } from './internal/collections';
 import { Draft } from './internal/draft';
+import { deepEqual } from './internal/equal';
 import {
   CLAIM_SHAPE,
   MEMBER_SHAPE,
@@ -300,6 +301,11 @@ function patchEntity(d: Draft, b: BodyOf<'entity.patch'>): OpBody[] {
     if (!locked.includes(k)) continue;
     const why = k === 'deletedAt' ? ' (use delete/restore)' : k === 'claimedBy' ? ' (use claims)' : authorship.includes(k) ? ' (authorship is fixed when the record is created)' : '';
     throw invalid(`"${k}" cannot be patched${why}`);
+  }
+  // A personal term override belongs to its user (like authorship): its scope never changes, and a
+  // family override never becomes someone's personal one.
+  if (kind === 'termOverride' && (hasOwn(patch, 'scope') || unset.includes('scope')) && !deepEqual(patch.scope, old.scope) && (isObj(old.scope) || isObj(patch.scope))) {
+    throw invalid('the scope of a personal term override cannot be patched (it is fixed when the override is created)');
   }
   const { next, invPatch, invUnset } = mergePatch(old, patch, unset);
   d.setRaw(coll, b.id, next);
@@ -878,6 +884,8 @@ function requestClaim(d: Draft, b: BodyOf<'claim.request'>): OpBody[] {
     throw invalid('a new claim must be pending and undecided');
   }
   if (d.get('claims', claim.id)) throw fail('already-exists', `claim ${claim.id} already exists`);
+  // Refusals about the requester come first, so they never depend on the person's state.
+  if (userHasApprovedClaim(d, claim.userId)) throw fail('conflict', `user ${claim.userId} has already claimed a person in this tree`);
   // The requester may not be able to see whether the person exists, is deleted or is claimed:
   // one message for all three (CLAIM_UNAVAILABLE). Placeholders are visible to every member.
   const raw = d.getRaw('persons', claim.personId);
@@ -886,7 +894,6 @@ function requestClaim(d: Draft, b: BodyOf<'claim.request'>): OpBody[] {
   const p = raw as unknown as Person;
   if (p.placeholder) throw invalid(`person ${p.id} is a placeholder and cannot be claimed`);
   if (p.claimedBy !== undefined) throw fail('conflict', CLAIM_UNAVAILABLE);
-  if (userHasApprovedClaim(d, claim.userId)) throw fail('conflict', `user ${claim.userId} has already claimed a person in this tree`);
   if (d.records('claimP', 'claims', claim.personId).some((x) => x.userId === claim.userId && x.status === 'pending')) {
     throw fail('conflict', `user ${claim.userId} already has a pending claim on ${claim.personId}`);
   }

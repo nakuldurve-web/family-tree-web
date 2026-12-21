@@ -1,5 +1,6 @@
 /** Types and constants shared by the Worker and the TreeDO. */
-import type { ApiErrorCode, Plan } from '@ft/api-contract';
+import { MAX_CLOCK_SKEW_MS, SYNC_MAX_OPS_PER_MINUTE, SYNC_MAX_REJECTED_PER_MINUTE, type ApiErrorCode, type Plan } from '@ft/api-contract';
+import type { EngineLimits } from '@ft/tree-engine';
 import type { MediaKind, Role, TreeSettings } from '@ft/core';
 
 /**
@@ -9,6 +10,16 @@ import type { MediaKind, Role, TreeSettings } from '@ft/core';
  * reachable from the internet.
  */
 export const INTERNAL_USER_HEADER = 'X-FT-Internal-User';
+
+/**
+ * Further headers of the Worker's request to the TreeDO's sync endpoint (built
+ * the same way): the id (SHA-256) of the session that authenticated the
+ * handshake and when it expires (epoch ms; renewals of it are seen at the
+ * tree's alarm), kept in the socket's attachment so that ending the session
+ * closes the socket (TreeDO.closeSessions).
+ */
+export const INTERNAL_SESSION_HEADER = 'X-FT-Internal-Session';
+export const INTERNAL_SESSION_EXPIRES_HEADER = 'X-FT-Internal-Session-Expires';
 
 /**
  * Message of the not-found answer for a tree the caller cannot see. The Worker
@@ -55,15 +66,43 @@ export interface PlanLimits {
   maxMediaBytes: number | null;
   /** Whether video may be uploaded. */
   video: boolean;
+  /**
+   * Days of history (and so of undo) kept; null = all. Each daily alarm moves the engine's
+   * history floor to the last commit made before that many days ago and deletes older commits.
+   */
+  historyDays: number | null;
 }
 
 const MB = 1_000_000;
 
 /** Initial numbers from the plan (§6.4); to be tuned after the pilot. */
 export const PLAN_LIMITS: { readonly [P in Plan]: PlanLimits } = {
-  free: { plan: 'free', maxEditors: 10, maxMediaBytes: 500 * MB, video: false },
-  family: { plan: 'family', maxEditors: null, maxMediaBytes: 20_000 * MB, video: true },
+  free: { plan: 'free', maxEditors: 10, maxMediaBytes: 500 * MB, video: false, historyDays: 30 },
+  family: { plan: 'family', maxEditors: null, maxMediaBytes: 20_000 * MB, video: true, historyDays: null },
 };
+
+/** Stored rejections kept per actor (older ones are deleted from SQLite; a pruned op sent again is decided afresh). */
+export const MAX_REJECTIONS_PER_ACTOR = 1000;
+
+/**
+ * The engine settings every TreeDO runs with (see EngineLimits in @ft/tree-engine):
+ * - ops stamped more than MAX_CLOCK_SKEW_MS ahead of the server clock are refused 'clock-skew';
+ * - per socket, SYNC_MAX_OPS_PER_MINUTE requests and SYNC_MAX_REJECTED_PER_MINUTE new
+ *   rejections a minute, beyond which the socket is closed ('rate-limited', 4429);
+ * - at most MAX_REJECTIONS_PER_ACTOR stored rejections per actor;
+ * - the projection shadow check on a 1% sample of projected ops (snapshots are always exact;
+ *   checking every op costs a full projection of the tree per viewer per commit, which a
+ *   Durable Object cannot afford on large trees).
+ * The history a plan keeps is PlanLimits.historyDays.
+ */
+export const ENGINE_LIMITS = {
+  maxClockSkewMs: MAX_CLOCK_SKEW_MS,
+  maxOpsPerMinute: SYNC_MAX_OPS_PER_MINUTE,
+  maxRejectedPerMinute: SYNC_MAX_REJECTED_PER_MINUTE,
+  maxRejectionsPerActor: MAX_REJECTIONS_PER_ACTOR,
+  verifyProjection: 'sample',
+  verifySampleRate: 0.01,
+} as const satisfies Partial<EngineLimits>;
 
 /** A stored limits snapshot with any field it lacks (snapshots made by older code) taken from its plan's current limits. */
 export function completeLimits(stored: Partial<PlanLimits> & { plan: Plan }): PlanLimits {

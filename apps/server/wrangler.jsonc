@@ -7,7 +7,7 @@
 //
 // Wrangler environments do NOT inherit vars, secrets, durable_objects, d1_databases or
 // r2_buckets: every environment repeats them in full (test/deploy-config.test.ts checks
-// this, and that no two environments share a database or bucket). compatibility_*,
+// this, and that no two environments share a database or bucket). compatibility_*, triggers,
 // migrations, observability and upload_source_maps are inherited.
 //
 // Secrets are never in this file. SESSION_SECRET (at least 32 random characters) comes
@@ -44,6 +44,9 @@
   ],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "family-tree-media-dev" }],
   "secrets": { "required": ["SESSION_SECRET"] },
+  // Hourly sweep of expired sessions, sign-in codes, rate-limit rows and old invites in D1
+  // (src/scheduled.ts). Inherited by every environment.
+  "triggers": { "crons": ["23 * * * *"] },
   // Local-development values:
   // - APP_ORIGIN: the web app's origin (the only CORS origin; also trusted by the CSRF check);
   // - EMAIL_MODE: "log" prints sign-in emails to the wrangler dev console. "log" and "test"

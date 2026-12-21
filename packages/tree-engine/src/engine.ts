@@ -21,11 +21,23 @@
  *   replaced by a projected snapshot; viewers who may not see an entry get an
  *   empty batch under its envelope so the seq stream has no holes; a projected
  *   op that outgrows one message is replaced by a snapshot;
- * - a shadow check: before sending a projected op the engine applies it to the
- *   projected state the client holds and compares the result with projectState,
- *   sending a snapshot on any difference. So every client holds exactly
- *   projectState(state at the seq it was last sent, viewer, day), which is what
- *   lets a connection be restored from a few fields after hibernation;
+ * - a shadow check (limits.verifyProjection: 'always', 'sample' by default, or
+ *   'never'): before sending a projected op the engine can apply it to the
+ *   projected state the client holds and compare the result with projectState,
+ *   sending a snapshot on any difference. Every client holds exactly
+ *   projectState(state at the seq it was last sent, viewer, day) (checked, or
+ *   resting on core's property-tested closure of projectOp under apply), which is
+ *   what lets a connection be restored from a few fields after hibernation. The
+ *   projected op, the check and snapshots are worked out once per (user, day) per
+ *   commit and shared by that user's sockets;
+ * - abuse limits: ops stamped more than limits.maxClockSkewMs ahead of the engine
+ *   clock are rejected 'clock-skew'; per connection, token buckets for requests
+ *   and for newly stored rejections close an abusive socket with 'rate-limited'
+ *   (a user's new connection starts from what their last closed one had left,
+ *   less a token for the reconnect, so reconnecting refills nothing);
+ *   stored rejections are capped per actor (TreeStorePort.pruneRejections);
+ * - a history floor the host moves with pruneHistory: clients behind it get a
+ *   snapshot, ops at or below it cannot be undone;
  * - catch-up for a client's lastSeq from the log entries after it (rewound from
  *   the head with the records each commit stored), or a snapshot when they are
  *   not available; snapshots too large for one message go out as
@@ -158,6 +170,8 @@ interface Conn {
   opBudget: Bucket;
   /** New rejections this connection may still cause now (limits.maxRejectedPerMinute). */
   rejectBudget: Bucket;
+  /** Whether its first hello is free: true unless it started from a closed connection's buckets (see `carried`). */
+  freeHello: boolean;
 }
 
 type Applied = { ok: true; state: TreeState; inverse: OpBody[] } | { ok: false; code: OpRejectCode; message: string };
@@ -188,8 +202,12 @@ const COUNT_LIMITS = ['maxCatchUp', 'historyWindow', 'maxMessageBytes', 'maxSnap
 /** Limits that may also be Infinity (no limit). */
 const OPEN_LIMITS = ['maxClockSkewMs', 'maxOpsPerMinute', 'maxRejectedPerMinute', 'maxRejectionsPerActor'] as const;
 const VERIFY_MODES: readonly VerifyMode[] = ['always', 'sample', 'never'];
-/** Most per-(user, day) projections of the head kept for reuse (they are dropped at every commit anyway). */
-const HEAD_VIEW_CACHE = 256;
+/**
+ * Most per-(user, day) projections of the head kept for reuse (they are dropped at every commit
+ * anyway). Connections hold theirs as shadows, so this only bounds the extra copies kept for users
+ * with no connection left (e.g. after a hello and a disconnect): each can be megabytes.
+ */
+const HEAD_VIEW_CACHE = 32;
 
 const clip = (s: string): string => (s.length > MAX_MESSAGE_TEXT ? s.slice(0, MAX_MESSAGE_TEXT) : s);
 const reject = (code: OpRejectCode, message: string): Outcome => ({ kind: 'rejected', code, message: clip(message) });
@@ -256,6 +274,8 @@ export class TreeEngine {
   private recent: Commit[] = [];
   private readonly outcomes = new Map<string, OutcomeRecord>();
   private readonly conns = new Map<string, Conn>();
+  /** Per user, what their last closed connection had left in its buckets, and when it closed (see startBudgets). */
+  private readonly carried = new Map<UserId, { opBudget: Bucket; rejectBudget: Bucket; closedAt: number }>();
   private readonly store: TreeStorePort | undefined;
   private readonly loader: TreeLoaderPort | undefined;
   private readonly hooks: EngineHooks;
@@ -369,7 +389,7 @@ export class TreeEngine {
       shadow: null,
       closed: false,
       sink,
-      ...this.freshBudgets(),
+      ...this.startBudgets(userId),
     };
     this.attach(conn);
     return this.handle(conn);
@@ -394,6 +414,7 @@ export class TreeEngine {
       closed: false,
       sink,
       ...this.freshBudgets(),
+      freeHello: false,
     };
     this.attach(conn);
     const handle = this.handle(conn);
@@ -411,6 +432,46 @@ export class TreeEngine {
     return { opBudget: { tokens: this.limits.maxOpsPerMinute, at }, rejectBudget: { tokens: this.limits.maxRejectedPerMinute, at } };
   }
 
+  /**
+   * The buckets a new connection of `userId` starts with: full ones, or, when a connection of
+   * the user closed within the last minute, what that one had left (refilled since), less one op
+   * token for the reconnect itself. So reconnecting neither refills a bucket nor makes a hello
+   * (which can cost a projection of the whole tree) free; connections open at the same time still
+   * have a bucket each.
+   */
+  private startBudgets(userId: UserId): Pick<Conn, 'opBudget' | 'rejectBudget' | 'freeHello'> {
+    const now = this.now();
+    const carry = this.carried.get(userId);
+    if (!carry || now - carry.closedAt >= 60_000) {
+      if (carry) this.carried.delete(userId);
+      return { ...this.freshBudgets(), freeHello: true };
+    }
+    this.refill(carry.opBudget, this.limits.maxOpsPerMinute);
+    this.refill(carry.rejectBudget, this.limits.maxRejectedPerMinute);
+    const start = { opBudget: { ...carry.opBudget }, rejectBudget: { ...carry.rejectBudget }, freeHello: false };
+    carry.opBudget.tokens -= 1;
+    return start;
+  }
+
+  /** Remembers what a closing connection had left in its buckets for the user's next connection (see startBudgets). */
+  private carryBudgets(conn: Conn): void {
+    const now = this.now();
+    this.refill(conn.opBudget, this.limits.maxOpsPerMinute);
+    this.refill(conn.rejectBudget, this.limits.maxRejectedPerMinute);
+    const carry = this.carried.get(conn.userId);
+    if (carry && now - carry.closedAt < 60_000) {
+      this.refill(carry.opBudget, this.limits.maxOpsPerMinute);
+      this.refill(carry.rejectBudget, this.limits.maxRejectedPerMinute);
+      carry.opBudget.tokens = Math.min(carry.opBudget.tokens, conn.opBudget.tokens);
+      carry.rejectBudget.tokens = Math.min(carry.rejectBudget.tokens, conn.rejectBudget.tokens);
+      carry.closedAt = now;
+      return;
+    }
+    this.carried.set(conn.userId, { opBudget: { ...conn.opBudget }, rejectBudget: { ...conn.rejectBudget }, closedAt: now });
+    // Entries older than a minute are as good as full buckets: drop them (bounded by the members anyway).
+    for (const [u, c] of this.carried) if (now - c.closedAt >= 60_000) this.carried.delete(u);
+  }
+
   /** Refills a bucket holding at most `perMinute` tokens by the time passed since it was last read. */
   private refill(bucket: Bucket, perMinute: number): void {
     const now = this.now();
@@ -420,7 +481,7 @@ export class TreeEngine {
   }
 
   /**
-   * Takes one op token for a request arriving on `conn`; without one the connection gets
+   * Takes one op token for a request (an op, an undo or a repeated hello) arriving on `conn`; without one the connection gets
    * `error` 'rate-limited' and is closed, and the request is not processed.
    */
   private admit(conn: Conn): boolean {
@@ -536,7 +597,10 @@ export class TreeEngine {
   private receive(conn: Conn, msg: ClientMessage): void {
     switch (msg.t) {
       case 'hello':
-        this.hello(conn, msg.protocol, msg.lastSeq, msg.clientId);
+        // A repeated hello is counted like an op: each can cost a projection (and encoding) of the
+        // whole tree. The first one is free, so a fresh connection can still send a full bucket of ops.
+        // A connection that started from a closed one's buckets (a reconnect) pays for its first hello too.
+        if ((conn.clientId === undefined && conn.freeHello) || this.admit(conn)) this.hello(conn, msg.protocol, msg.lastSeq, msg.clientId);
         return;
       case 'ops':
         if (conn.sentSeq === null) {
@@ -827,7 +891,9 @@ export class TreeEngine {
     const state = this._state;
     const body = bodyOf(op);
     const ctx = { actor: op.actor, now };
-    const decision = authorize(state, op.actor, body);
+    // Judged on the engine's projection day, like everything it sends.
+    const today = this.todayFn();
+    const decision = authorize(state, op.actor, body, today);
     if (decision.kind === 'deny') return reject('forbidden', decision.reason);
 
     if (decision.kind === 'suggest') {
@@ -840,7 +906,7 @@ export class TreeEngine {
         type: 'suggestion.create',
         suggestion: { id: suggestionId, authorUserId: op.actor, ops: [body], status: 'pending', createdAt: now },
       };
-      const check = authorize(state, op.actor, wrapped);
+      const check = authorize(state, op.actor, wrapped, today);
       if (check.kind !== 'allow') return reject('forbidden', check.kind === 'deny' ? check.reason : 'suggestions are not allowed');
       const res = this.tryApply(state, wrapped, ctx);
       if (!res.ok) return reject(res.code, res.message);
@@ -900,7 +966,7 @@ export class TreeEngine {
     if (conflicting(target.keys)) return reject('undo-conflict', 'a later op changed a record this undo would change');
     const [only] = target.inverse;
     const body: OpBody = target.inverse.length === 1 && only ? only : { type: 'batch', ops: target.inverse };
-    const auth = authorizeUndo(state, requester, body);
+    const auth = authorizeUndo(state, requester, body, this.todayFn(), target.entry.actor === requester);
     if (auth.kind !== 'allow') return reject('forbidden', auth.kind === 'deny' ? auth.reason : 'not allowed');
     const entry = { ...body, opId: undoOpId, actor: requester, hlc: this.tick() } as Op;
     const res = this.tryApply(state, body, contextOf(entry));
@@ -1252,6 +1318,7 @@ export class TreeEngine {
     if (conn.closed) return;
     conn.closed = true;
     if (this.conns.get(conn.id) === conn) this.conns.delete(conn.id);
+    this.carryBudgets(conn);
   }
 
   // ───────────── history, outcomes, clock ─────────────

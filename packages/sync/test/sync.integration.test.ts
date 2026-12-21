@@ -207,7 +207,7 @@ describe('suggestions', () => {
     const net = await network([CONTRIB, OWNER]);
     net.flush();
     const [c, o] = net.peers as [Net['peers'][0], Net['peers'][0]];
-    const op = c.client.submit(putPerson('p9'));
+    const op = c.client.submit(putPerson('p9', { createdBy: CONTRIB }));
     expect(c.client.state.persons.p9).toBeDefined();
     net.flush();
     const suggested = c.events.find((e) => e.type === 'suggested');
@@ -215,7 +215,7 @@ describe('suggestions', () => {
     const suggestionId = (suggested as { suggestionId: string }).suggestionId;
     // The contributor no longer sees the person, but sees their own pending suggestion.
     expect(c.client.state.persons.p9).toBeUndefined();
-    expect(c.client.state.suggestions[suggestionId]).toMatchObject({ authorUserId: CONTRIB, status: 'pending', ops: [putPerson('p9')] });
+    expect(c.client.state.suggestions[suggestionId]).toMatchObject({ authorUserId: CONTRIB, status: 'pending', ops: [putPerson('p9', { createdBy: CONTRIB })] });
     expect(o.client.state.suggestions[suggestionId]?.status).toBe('pending');
 
     o.client.submit({ type: 'suggestion.decide', id: suggestionId, status: 'approved' });
@@ -229,7 +229,7 @@ describe('suggestions', () => {
     const net = await network([CONTRIB, OWNER]);
     net.flush();
     const [c, o] = net.peers as [Net['peers'][0], Net['peers'][0]];
-    const person = c.client.submit(putPerson('p9'));
+    const person = c.client.submit(putPerson('p9', { createdBy: CONTRIB }));
     const nameOf = c.client.submit(putName('n9', 'p9', 'Nina')); // applies on top of the pending person
     net.flush();
     expect(c.events.filter((e) => e.type === 'rejected')).toEqual([]);
@@ -247,7 +247,7 @@ describe('suggestions', () => {
     const net = await network([CONTRIB, OWNER]);
     net.flush();
     const [c] = net.peers as [Net['peers'][0]];
-    const op = c.client.submit(putPerson('p9'));
+    const op = c.client.submit(putPerson('p9', { createdBy: CONTRIB }));
     c.transport.deliverToServer();
     c.transport.disconnect();
     net.flush();
@@ -385,7 +385,7 @@ describe('auto-flushing transports', () => {
     const [a, b] = net.peers as [Net['peers'][0], Net['peers'][0]];
     await new Promise((r) => setTimeout(r, 0));
     a.client.submit(putPerson('p9'));
-    b.client.submit(putPerson('p10'));
+    b.client.submit(putPerson('p10', { createdBy: EDITOR }));
     await new Promise((r) => setTimeout(r, 0));
     expectConverged(net);
     expect(a.client.state.persons.p10).toBeDefined();

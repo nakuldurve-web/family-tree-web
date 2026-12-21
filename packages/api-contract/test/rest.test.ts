@@ -345,6 +345,9 @@ describe('route table', () => {
         'DELETE /me',
         'GET /trees/:id/invites',
         'DELETE /trees/:id/invites/:inviteId',
+        // Profile and session additions.
+        'POST /me',
+        'POST /auth/logout-all',
       ].sort(),
     );
   });
@@ -441,7 +444,9 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   authEmailStart: { request: { email: 'asha@example.com' }, response: { ok: true } },
   authEmailVerify: { request: { email: 'asha@example.com', code: '123456' }, response: { user } },
   authLogout: { response: { ok: true } },
+  authLogoutAll: { response: { ok: true } },
   me: { response: { user, trees: [summary] } },
+  updateMe: { request: { displayName: 'Asha Joshi', locale: 'mr-IN' }, response: { user } },
   createTree: { request: { name: 'Joshi', packs: ['india'], defaultVariant: 'india/mr', referenceLocation: location }, response: { treeId: 't1' } },
   listTrees: { response: [summary] },
   getTree: { response: summary },

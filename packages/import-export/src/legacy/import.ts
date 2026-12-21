@@ -42,7 +42,7 @@ import {
 } from '../types';
 import { legacyParts, nameKey, parseLegacyName, sameWord, type ParsedLegacyName } from './names';
 import { classifyTooltip } from './tooltip';
-import { LEGACY_SHEETS } from './workbook';
+import { LEGACY_SHEETS } from './sheets';
 
 export function isGenerationPlaceholder(key: string): boolean {
   return /^generation[_ ]?\d+$/i.test(key.trim());

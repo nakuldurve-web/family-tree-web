@@ -11,12 +11,9 @@
 import ExcelJS from 'exceljs';
 import { ImportError, type LegacyData, type LegacyGdriveRow, type LegacyImageRow, type LegacyLinkRow, type LegacyMainRow } from '../types';
 
-export const LEGACY_SHEETS = {
-  main: 'Main',
-  images: 'images',
-  links: 'links',
-  gdrives: 'gdrives',
-} as const;
+import { LEGACY_SHEETS } from './sheets';
+
+export { LEGACY_SHEETS };
 
 const MAIN_COLUMNS = ['person', 'person_full', 'parent', 'tooltip', 'spouse', 'spouse_full'] as const;
 

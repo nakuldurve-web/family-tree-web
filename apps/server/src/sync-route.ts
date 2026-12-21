@@ -8,8 +8,8 @@
  * Authorization header, else the session cookie, which needs an Origin (403) -
  * that authenticate (401); a tree that exists and is not deleted (404). The
  * TreeDO then refuses non-members with the same 404. The request to the
- * TreeDO is built from scratch: only Upgrade and the authenticated user id
- * (INTERNAL_USER_HEADER) reach it, never a client's headers. A token is never
+ * TreeDO is built from scratch: only Upgrade, the authenticated user id
+ * (INTERNAL_USER_HEADER), and the session's id and expiry reach it, never a client's headers. A token is never
  * read from the URL, and never echoed: the response selects SYNC_PROTOCOL
  * when it was offered and no subprotocol otherwise.
  */
@@ -20,7 +20,7 @@ import type { AppContext, AppEnv } from './env';
 import { ApiError } from './http/errors';
 import { isTrustedOrigin } from './http/security';
 import { treeNotFound, treeStub } from './trees';
-import { DO_SYNC_URL, INTERNAL_USER_HEADER } from './tree/types';
+import { DO_SYNC_URL, INTERNAL_SESSION_EXPIRES_HEADER, INTERNAL_SESSION_HEADER, INTERNAL_USER_HEADER } from './tree/types';
 
 export async function handleSync(c: AppContext): Promise<Response> {
   const req = c.req.raw;
@@ -48,12 +48,19 @@ export async function handleSync(c: AppContext): Promise<Response> {
   if (!row) throw treeNotFound();
 
   const res = await treeStub(c.env, treeId).fetch(
-    new Request(DO_SYNC_URL, { headers: { Upgrade: 'websocket', [INTERNAL_USER_HEADER]: result.auth.user.id } }),
+    new Request(DO_SYNC_URL, {
+      headers: {
+        Upgrade: 'websocket',
+        [INTERNAL_USER_HEADER]: result.auth.user.id,
+        [INTERNAL_SESSION_HEADER]: result.auth.session.id,
+        [INTERNAL_SESSION_EXPIRES_HEADER]: String(result.auth.session.expiresAt),
+      },
+    }),
   );
   if (res.status !== 101 || !res.webSocket) return res;
   const headers = new Headers();
   if (protocols.offered) headers.set('Sec-WebSocket-Protocol', SYNC_PROTOCOL);
-  if (result.renewed && creds.via === 'cookie') headers.set('Set-Cookie', sessionCookie(creds.token));
+  if (result.renewed && creds.via === 'cookie') headers.set('Set-Cookie', sessionCookie(creds.token, result.auth.session.expiresAt - now));
   return new Response(null, { status: 101, webSocket: res.webSocket, headers });
 }
 

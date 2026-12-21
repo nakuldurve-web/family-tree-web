@@ -220,12 +220,16 @@ export interface EngineLimits {
    */
   maxClockSkewMs: number;
   /**
-   * Per connection: ops per minute (each op of an `ops` message, valid or not, and each `undo`),
+   * Per connection: ops per minute (each op of an `ops` message, valid or not, each `undo` and
+   * each `hello` after the first, since a hello can cost a projection of the whole tree),
    * as a token bucket that holds one minute's worth and refills continuously by the engine's
    * clock (default SYNC_MAX_OPS_PER_MINUTE, 600). The op that finds the bucket empty is not
-   * processed: the connection gets `error` 'rate-limited' and is closed. Each connection, a
-   * restored one included, starts with a full bucket, so hosts should also limit how often a
-   * user may (re)connect. `submit` is not limited (the host limits its own callers).
+   * processed: the connection gets `error` 'rate-limited' and is closed. A new connection starts
+   * with a full bucket unless a connection of the same user closed within the last minute: it
+   * then starts from what that one had left (refilled since), less one token for the reconnect,
+   * and pays for its first hello too, so a reconnect loop refills nothing (this bucket and the
+   * rejection bucket alike). Connections open at the same time each have their own bucket, and a
+   * restored one (rebuilt engine) starts full. `submit` is not limited (the host limits its own callers).
    * Infinity disables it.
    */
   maxOpsPerMinute: number;

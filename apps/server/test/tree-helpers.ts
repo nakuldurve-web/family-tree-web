@@ -158,6 +158,12 @@ export class RawSocket {
     return new RawSocket(res.webSocket, res);
   }
 
+  /** Wraps a 101 response (e.g. from the TreeDO's sync endpoint called directly). */
+  static fromResponse(res: Response): RawSocket {
+    if (res.status !== 101 || !res.webSocket) throw new Error(`upgrade refused: ${res.status}`);
+    return new RawSocket(res.webSocket, res);
+  }
+
   send(msg: ClientMessage): void {
     const enc = encodeMessage(msg);
     if (!enc.ok) throw new Error(enc.message);

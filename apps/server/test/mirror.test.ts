@@ -55,7 +55,9 @@ describe('membership mirror', () => {
     expect((await call('listTrees', { auth: owner.web })).ok()[0]?.memberCount).toBe(1);
 
     const audit = await env.DB.prepare('SELECT action, actor_user_id, detail_json FROM audit_log WHERE tree_id = ? ORDER BY id').bind(id).all<{ action: string; actor_user_id: string; detail_json: string }>();
-    expect(audit.results.map((a) => a.action)).toEqual(['tree.created', 'member.added', 'member.role', 'claim.pending', 'claim.approved', 'member.removed']);
+    // Removing the member also released their claim (core: member.remove revokes approved claims).
+    expect(audit.results.map((a) => a.action)).toEqual(['tree.created', 'member.added', 'member.role', 'claim.pending', 'claim.approved', 'member.removed', 'claim.revoked']);
+    expect(await membershipRow(id, relative.user.id)).toMatchObject({ person_id: null });
     expect(JSON.parse(audit.results[2]?.detail_json ?? '{}')).toMatchObject({ userId: relative.user.id, from: 'viewer', to: 'editor', seq: 2 });
     o.close();
     r.close();

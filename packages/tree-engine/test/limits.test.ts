@@ -120,6 +120,68 @@ describe('per-connection rate limits', () => {
     expect(h.engine.seq).toBe(13);
   });
 
+  it('counts repeated hellos as ops (each can cost a full projection of the tree), not the first', () => {
+    const h = harness({ limits: { maxOpsPerMinute: 3 } });
+    const c = new FakeClient(h.engine, EDITOR);
+    for (let i = 0; i < 4; i++) c.hello(null);
+    expect(c.closedByServer).toBe(false);
+    expect(c.take().filter((m) => m.t === 'snapshot')).toHaveLength(4);
+    c.hello(null);
+    expect(c.take()).toEqual([{ t: 'error', code: 'rate-limited', message: expect.stringMatching(/3 ops per minute/) }]);
+    expect(c.closedByServer).toBe(true);
+  });
+
+  it('a reconnect does not refill the buckets: the next connection of the user starts where the closed one stopped', () => {
+    const h = harness({ limits: { maxOpsPerMinute: 5 } });
+    const [a] = online(h, OWNER) as [FakeClient];
+    a.ops(...Array.from({ length: 7 }, (_, i) => op(putPerson(`r${i}`))));
+    expect(a.closedByServer).toBe(true);
+    expect(h.engine.seq).toBe(5);
+    // Reconnecting at once gets nothing through (the reconnect's hello already finds the bucket empty).
+    const b = new FakeClient(h.engine, OWNER);
+    b.hello();
+    const next = op(putPerson('r7'));
+    b.ops(next);
+    expect(b.result(next.opId)).toBeUndefined();
+    expect(b.closedByServer).toBe(true);
+    expect(h.engine.seq).toBe(5);
+    // Once the bucket has refilled, a new connection works again.
+    h.clock.now += 60_000;
+    const [c] = online(h, OWNER) as [FakeClient];
+    c.ops(next);
+    expect(c.result(next.opId)).toMatchObject({ t: 'ack' });
+    // Other users are not affected.
+    const [e] = online(h, EDITOR) as [FakeClient];
+    const theirs = op(putPerson('e1', { createdBy: EDITOR }), EDITOR);
+    e.ops(theirs);
+    expect(e.result(theirs.opId)).toMatchObject({ t: 'ack' });
+  });
+
+  it('a reconnect does not refill the rejection budget', () => {
+    const h = harness({ limits: { maxRejectedPerMinute: 3 } });
+    const [a] = online(h, OWNER) as [FakeClient];
+    a.ops(...Array.from({ length: 4 }, (_, i) => op(doomed(i))));
+    expect(a.closedByServer).toBe(true);
+    const [b] = online(h, OWNER) as [FakeClient];
+    const more = op(doomed(10));
+    b.ops(more);
+    expect(b.closedByServer).toBe(true);
+    expect(h.store.outcomes.has(more.opId)).toBe(false);
+  });
+
+  it('a reconnect loop pays for its hellos (each can cost a full projection of the tree)', () => {
+    const h = harness({ limits: { maxOpsPerMinute: 3 } });
+    let refused = -1;
+    for (let i = 0; i < 10 && refused < 0; i++) {
+      const c = new FakeClient(h.engine, EDITOR);
+      c.hello(null);
+      if (c.take().some((m) => m.t === 'error' && m.code === 'rate-limited')) refused = i;
+      c.conn.close();
+    }
+    expect(refused).toBeGreaterThan(0);
+    expect(refused).toBeLessThanOrEqual(4);
+  });
+
   it('counts undo requests as ops', () => {
     const h = harness({ limits: { maxOpsPerMinute: 2 } });
     const [owner] = online(h, OWNER) as [FakeClient];

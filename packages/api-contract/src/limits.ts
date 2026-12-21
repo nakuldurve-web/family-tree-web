@@ -30,8 +30,8 @@ export const PROTOCOL_VERSION = 2;
 export const MAX_CLOCK_SKEW_MS = 10 * 60_000;
 
 /**
- * Default per-connection budget of a sync socket: ops (each op in an `ops` message, and each
- * `undo`) per minute, as a token bucket holding one minute's worth, so a fresh connection may
+ * Default per-connection budget of a sync socket: ops (each op in an `ops` message, each `undo`
+ * and each `hello` after the first) per minute, as a token bucket holding one minute's worth, so a fresh connection may
  * send this many at once. Over it the server sends `error` 'rate-limited' and closes the socket
  * (the client reconnects with backoff). A client draining a long offline queue can pace itself by it.
  */

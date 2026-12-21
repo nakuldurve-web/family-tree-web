@@ -366,7 +366,16 @@ export function findLunation(
   }
   if (!adhik) {
     for (const m of months) {
-      if (halfSkippedName(m, paksha, calendar) === target) return { lunation: m, viaKshayaMasa: true };
+      if (halfSkippedName(m, paksha, calendar) !== target) continue;
+      // Purnimanta krishna of an adhik amanta month is the *adhik* half of the next
+      // month's name. The nija purnimanta month carrying that name (and its skipped
+      // name) has the krishna half before the adhik month: nija krishna, adhik shukla,
+      // adhik krishna, nija shukla.
+      if (monthEntry(m).adhik) {
+        if (calendar === 'hindu-purnimanta' && paksha === 'krishna' && !monthEntry(m - 1).adhik) return { lunation: m - 1, viaKshayaMasa: true };
+        continue;
+      }
+      return { lunation: m, viaKshayaMasa: true };
     }
   }
   return null;

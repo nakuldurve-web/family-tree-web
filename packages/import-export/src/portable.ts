@@ -1,11 +1,11 @@
 /*
  * PUBLIC API (portable): everything in the package index except the legacy
- * family-site workbook, so it runs anywhere (a Cloudflare Worker, a browser)
- * without bundling exceljs. Left out:
- * - parseLegacyWorkbook and LEGACY_SHEETS (legacy/workbook.ts imports exceljs);
- * - importLegacy and isGenerationPlaceholder (legacy/import.ts imports
- *   LEGACY_SHEETS from legacy/workbook.ts, so it would pull exceljs in too).
- * Import those from the package root ("@ft/import-export") in Node tools.
+ * family-site workbook reader, so it runs anywhere (a Cloudflare Worker, a
+ * browser) without bundling exceljs. Left out: parseLegacyWorkbook
+ * (legacy/workbook.ts imports exceljs); import it from the package root
+ * ("@ft/import-export") in Node tools. The legacy importer itself
+ * (importLegacy, isGenerationPlaceholder) and the sheet names (LEGACY_SHEETS,
+ * legacy/sheets.ts) are here: they never touch exceljs.
  */
 export * from './types';
 
@@ -17,6 +17,8 @@ export { parseGedcomDate, formatGedcomDate, encodeParts, decodeParts, type DateP
 export { parseGedcomLines, writeGedcom, type GedNode, type OutNode, type ParsedGedcom } from './gedcom/lines';
 export { PRODUCT_ID as GEDCOM_PRODUCT_ID, SCHEMA_BASE as GEDCOM_SCHEMA_BASE } from './gedcom/tags';
 
+export { LEGACY_SHEETS } from './legacy/sheets';
+export { importLegacy, isGenerationPlaceholder } from './legacy/import';
 export { parseLegacyName, type ParsedLegacyName } from './legacy/names';
 export { classifyTooltip, isTooltipPlaceholder, type TooltipParts } from './legacy/tooltip';
 

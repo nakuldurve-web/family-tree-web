@@ -334,7 +334,7 @@ describe('integration (protocol 2)', () => {
     expect(o.transport.sent.some((m) => m.t === 'undo')).toBe(true);
     expectConverged(net);
     // A contributor withdraws their own suggestion by undoing the op that became it.
-    const sop = c.client.submit(putPerson('p9'));
+    const sop = c.client.submit(putPerson('p9', { createdBy: CONTRIB }));
     net.flush();
     c.client.undo(sop.opId);
     net.flush();

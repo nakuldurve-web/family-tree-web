@@ -360,7 +360,15 @@ describe('engine privacy (property)', () => {
           }
         }
       }),
-      { numRuns: RUNS },
+      {
+        numRuns: RUNS,
+        // A fixed run that always reaches a non-editor's delete-then-forget, so the
+        // vacuity check below does not depend on the random runs finding one.
+        examples: [[[
+          { c: 'submit', who: 0, leaves: [{ k: 'note', id: 'no7', personId: 'p4' }] },
+          { c: 'submit', who: 0, leaves: [{ k: 'delete', entity: 'note', id: 'no7' }] },
+        ]]],
+      },
     );
     // The property must not hold vacuously: the channels it guards were exercised.
     expect(messagesChecked).toBeGreaterThan(RUNS * 20);

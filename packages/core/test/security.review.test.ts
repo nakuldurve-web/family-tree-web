@@ -413,3 +413,138 @@ describe('member.remove releases the member\'s approved claims', () => {
     expect(() => applyOp(s, { type: 'member.remove', userId: 'u-me' }, ctx(ADMIN))).not.toThrow(OpError);
   });
 });
+
+// ───────────── follow-ups (second pass) ─────────────
+
+describe('follow-ups', () => {
+  it("a personal term override is authored by its user: nobody creates one for someone else, and its scope never changes", () => {
+    const s = tree();
+    const mine = (u: string) => put('termOverride', { id: 'to-new', scope: { userId: u }, path: 'F', variant: 'india/mr', term: 'Baba' });
+    for (const actor of [OWNER, ADMIN, ED, 'u-me']) {
+      const other = actor === OWNER ? ED : OWNER;
+      expect(kind(s, actor, mine(other)), actor).toBe('deny');
+      expect(kind(s, actor, mine(actor)), actor).toBe('allow');
+    }
+    expect(kind(s, 'u-x', { type: 'suggestion.create', suggestion: { id: 's-to', authorUserId: 'u-x', ops: [mine(OWNER)], status: 'pending', createdAt: NOW } })).toBe('deny');
+    const t = apply(s, put('termOverride', { id: 'to-me', scope: { userId: 'u-me' }, path: 'F', variant: 'india/mr', term: 'Baba' }), put('termOverride', { id: 'to-fam', scope: 'family', path: 'M', variant: 'india/mr', term: 'Aai' }));
+    expectOpError(() => applyOp(t, patch('termOverride', 'to-me', { scope: 'family' }), ctx()), 'invalid');
+    expectOpError(() => applyOp(t, patch('termOverride', 'to-me', { scope: { userId: OWNER } }), ctx()), 'invalid');
+    expectOpError(() => applyOp(t, patch('termOverride', 'to-fam', { scope: { userId: OWNER } }), ctx()), 'invalid');
+    expect(applyOp(t, patch('termOverride', 'to-me', { term: 'Appa' }), ctx('u-me')).state.termOverrides['to-me']?.term).toBe('Appa');
+    expect(kind(t, OWNER, patch('termOverride', 'to-fam', { scope: { userId: ED } }))).toBe('deny');
+  });
+
+  it("an editor can undo their own deletion of a person, records hidden from them included", () => {
+    const s0 = apply(
+      tree(),
+      put('note', note('nt-loose', 'loose', 'LooseAdminsNote', { audience: 'admins' })),
+      put('media', photo('m-loose', ['loose', 'bro'], { audience: 'admins', caption: 'LooseAdminsPhoto' })),
+      put('attribute', attr('a-loose-gotra', 'loose', 'india.gotra', 'LooseGotra', { sensitivity: 'special' })),
+      put('attribute', attr('a-loose-old', 'loose', 'custom.old', 'LooseOld', { sensitivity: 'special' })),
+    );
+    // One hidden record was deleted on its own before (by an admin): it is not part of the person's deletion.
+    const s1 = applyOp(s0, del('attribute', 'a-loose-old'), ctx(ADMIN, NOW + 1)).state;
+    for (const secret of ['LooseAdminsNote', 'LooseAdminsPhoto', 'LooseGotra']) expect(seen(s1, ED)).not.toContain(secret);
+    expect(kind(s1, ED, del('person', 'loose'))).toBe('allow');
+    const r = applyOp(s1, del('person', 'loose'), ctx(ED, NOW + 2));
+    // Judged as a stored inverse, every leaf is allowed on its own (how hosts check an undo), and as one batch.
+    const undo = (b: OpBody): string => authorize(r.state, ED, b, TODAY, { storedInverse: true }).kind;
+    for (const leaf of r.inverse) expect(undo(leaf), JSON.stringify(leaf)).toBe('allow');
+    expect(undo({ type: 'batch', ops: r.inverse })).toBe('allow');
+    expect(applyOps(r.state, r.inverse, ctx(ED, NOW + 3)).state).toStrictEqual(s1);
+    // The same bodies from a client are blind writes.
+    expect(kind(r.state, ED, restore('attribute', 'a-loose-gotra'))).toBe('deny');
+    expect(kind(r.state, ED, { type: 'batch', ops: r.inverse })).toBe('deny');
+    // The attribute deleted on its own stays out of reach, before and after.
+    expect(undo(restore('attribute', 'a-loose-old'))).toBe('deny');
+    expect(kind(s1, ED, restore('attribute', 'a-loose-old'))).toBe('deny');
+    // Backdating a person's deletion to the instant of that earlier deletion does not unlock it for clients.
+    const forged = applyOp(s1, { type: 'entity.delete', entity: 'person', id: 'loose', at: NOW + 1 }, ctx(ED, NOW + 2)).state;
+    expect(kind(forged, ED, restore('attribute', 'a-loose-old'))).toBe('deny');
+    // Hidden records of a person who is still there cannot be restored or re-linked either.
+    const t = applyOp(s1, del('note', 'nt-loose'), ctx(ADMIN, NOW + 2)).state;
+    expect(kind(t, ED, restore('note', 'nt-loose'))).toBe('deny');
+    expect(kind(s1, ED, patch('media', 'm-loose', { personIds: ['loose', 'bro', 'gm'] }))).toBe('deny');
+  });
+
+  it("an editor cannot restore a deleted minor without the birth that makes them a minor", () => {
+    const s = tree();
+    expect(seen(s, ED)).toContain('OrphanNative');
+    const priv = apply(s, patch('person', 'orphan', {}, ['privacy']));
+    expect(seen(priv, ED)).not.toContain('OrphanNative');
+    const r = applyOp(priv, del('person', 'orphan'), ctx(ED, NOW + 1));
+    expect(r.state.events['e-orphan']?.deletedAt).toBe(NOW + 1);
+    // Restoring the person alone would leave the birth deleted: an adult under adult defaults.
+    expect(kind(r.state, ED, restore('person', 'orphan'))).toBe('deny');
+    expect(kind(r.state, ADMIN, restore('person', 'orphan'))).toBe('allow');
+    // The stored inverse brings the birth back too.
+    for (const leaf of r.inverse) expect(authorize(r.state, ED, leaf, TODAY, { storedInverse: true }).kind, JSON.stringify(leaf)).toBe('allow');
+    expect(seen(applyOps(r.state, r.inverse, ctx(ED, NOW + 2)).state, ED)).not.toContain('OrphanNative');
+    // A guardian-managed minor stays a minor when restored alone.
+    const w = applyOp(s, del('person', 'ward2'), ctx(ADMIN, NOW + 1)).state;
+    expect(kind(w, ED, restore('person', 'ward2'))).toBe('allow');
+  });
+
+  it('an editor cannot re-point a note or an attribute onto a minor they are not self for', () => {
+    const s = apply(tree(), put('note', note('nt-loose-ed', 'loose', 'x', { authorUserId: ED })));
+    expect(kind(s, ED, patch('note', 'nt-loose-ed', { personId: 'orphan' }))).toBe('deny');
+    expect(kind(s, ED, patch('attribute', 'a-bro-native', { personId: 'orphan' }))).toBe('deny');
+    expect(kind(s, ED, patch('note', 'nt-loose-ed', { personId: 'kid2' }))).toBe('allow');
+    expect(kind(s, ADMIN, patch('attribute', 'a-bro-native', { personId: 'orphan' }))).toBe('allow');
+  });
+
+  it('a requester who already has a node gets the same answer whatever the person', () => {
+    const s = apply(tree(), del('person', 'loose'));
+    const request = (personId: string): OpBody => ({ type: 'claim.request', claim: { id: 'c-new', personId, userId: 'u-me', status: 'pending', requestedAt: NOW } });
+    const messages = ['nobody', 'loose', 'dad', 'bro'].map((p) => expectOpError(() => applyOp(s, request(p), ctx('u-me')), 'conflict').message);
+    expect(new Set(messages).size).toBe(1);
+  });
+});
+
+// ───────────── governance.restore is for stored inverses only ─────────────
+
+describe('governance.restore writes governance records verbatim, so only a stored inverse may use it', () => {
+  it('an admin or the owner cannot take over a claimed person, or a released one, with it', () => {
+    const s = tree();
+    const { personId: _dropped, ...meMember } = s.members['u-me']!;
+    const takeOver = (who: string): OpBody =>
+      ({
+        type: 'governance.restore',
+        persons: [{ ...s.persons.me, claimedBy: who }],
+        members: [meMember, { ...s.members[who]!, personId: 'me' }],
+        claims: [{ ...s.claims['claim-u-me-me']!, userId: who }],
+      }) as OpBody;
+    for (const who of [ADMIN, OWNER]) {
+      expect(kind(s, who, takeOver(who)), who).toBe('deny');
+      // Applied anyway, it would show them what only 'me' sees.
+      expect(seen(apply(s, takeOver(who)), who)).toContain('MyGotra');
+    }
+    const released = apply(s, { type: 'member.remove', userId: 'u-me' });
+    const back = { type: 'governance.restore', persons: [{ ...released.persons.me, claimedBy: ADMIN }] } as OpBody;
+    expect(kind(released, ADMIN, back)).toBe('deny');
+  });
+
+  it('an admin cannot forge a suggestion by someone else (and approve it on their behalf) with it', () => {
+    const own: OpBody = {
+      type: 'suggestion.create',
+      suggestion: { id: 's-adm', authorUserId: ADMIN, ops: [put('note', note('nt-a', 'loose', 'mine', { authorUserId: ADMIN }))], status: 'pending', createdAt: NOW },
+    } as OpBody;
+    const s = apply(tree(), own);
+    const forged = {
+      type: 'governance.restore',
+      suggestions: [{ ...s.suggestions['s-adm'], authorUserId: 'u-me', ops: [put('note', note('nt-a', 'loose', 'forged', { authorUserId: 'u-me' }))] }],
+    } as OpBody;
+    expect(kind(s, ADMIN, forged)).toBe('deny');
+    expect(kind(s, OWNER, forged)).toBe('deny');
+    expect(kind(s, ADMIN, { type: 'batch', ops: [forged, { type: 'suggestion.decide', id: 's-adm', status: 'approved' }] } as OpBody)).toBe('deny');
+  });
+
+  it('the stored inverse of member.remove (an undo) is still accepted, for admins only', () => {
+    const r = applyOp(tree(), { type: 'member.remove', userId: 'u-me' }, ctx(ADMIN, NOW + 5));
+    const [inv] = r.inverse as [OpBody];
+    expect(kind(r.state, ADMIN, inv)).toBe('deny');
+    expect(authorize(r.state, ADMIN, inv, TODAY, { fromLog: true }).kind).toBe('allow');
+    expect(authorize(r.state, OWNER, inv, TODAY, { fromLog: true }).kind).toBe('allow');
+    expect(authorize(r.state, ED, inv, TODAY, { fromLog: true, storedInverse: true }).kind).toBe('deny');
+  });
+});

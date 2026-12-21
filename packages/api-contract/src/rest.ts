@@ -136,11 +136,36 @@ const RequiredNameSchema = z.string().trim().min(1, 'name is required').max(MAX_
 
 export const EmailStartRequestSchema = z.object({ email: EmailSchema }).strict();
 
+/**
+ * A display name a user gives themselves (updateMe, a first sign-in): trimmed, 1–MAX_NAME
+ * characters, without control characters or bidirectional overrides (which can disguise a name).
+ * Zero-width joiners stay allowed: Devanagari and Malayalam spelling needs them.
+ */
+export const ProfileNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'name is required')
+  .max(MAX_NAME, `name must be at most ${MAX_NAME} characters`)
+  .refine((s) => !/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u.test(s), 'name must not contain control characters or bidirectional overrides');
+
+/**
+ * The display name of a new account that gave none at its first sign-in. Servers never derive
+ * a name from the email address (its local part can be a phone number or a full name the user
+ * did not choose to show); clients can prompt for a name while it is this one.
+ */
+export const DEFAULT_DISPLAY_NAME = 'New member';
+
 export const EmailVerifyRequestSchema = z
   .object({
     email: EmailSchema,
     /** One-time code from the email. */
     code: z.string().trim().regex(/^[A-Za-z0-9]{4,10}$/, 'code must be 4–10 letters or digits'),
+    /**
+     * Optional (added later; older clients omit it): the display name of an account this
+     * sign-in creates. Ignored for an existing account (updateMe changes its name). Without it a
+     * new account is named DEFAULT_DISPLAY_NAME.
+     */
+    displayName: ProfileNameSchema.optional(),
   })
   .strict();
 
@@ -174,8 +199,15 @@ export type MeUser = z.infer<typeof MeUserSchema>;
  * see a token.
  *
  * Sessions last 30 days and are renewed (same token, later expiry) when a
- * request arrives with less than half of that left. A request that sends an
+ * request arrives with less than half of that left, but never beyond
+ * SESSION_MAX_AGE_DAYS after the sign-in that created them, however often they
+ * are renewed: then the user signs in again. A request that sends an
  * Authorization header is judged by it alone, never by a cookie it also sends.
+ *
+ * authLogout ends the session it is sent with; authLogoutAll ends every
+ * session of the user (on every device). Either closes the sync sockets those
+ * sessions opened (`error` 'unauthorized', close code 4401), as do the
+ * session's expiry and account deletion.
  */
 export const SESSION_COOKIE_NAME = '__Host-ft_session';
 /** Request header a native app sets on authEmailVerify to receive the session token in the body. */
@@ -185,6 +217,9 @@ export const NATIVE_CLIENT_KIND = 'native';
 
 /** An opaque session token: URL-safe base64 (the server sends 32 random bytes, 43 characters). */
 export const SessionTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{32,256}$/, 'session token must be 32–256 URL-safe base64 characters');
+
+/** Absolute session lifetime: a session ends this many days after its sign-in, whatever its renewals. */
+export const SESSION_MAX_AGE_DAYS = 90;
 
 export const SessionGrantSchema = z.object({ token: SessionTokenSchema, expiresAt: MillisSchema }).strict();
 export type SessionGrant = z.infer<typeof SessionGrantSchema>;
@@ -212,6 +247,21 @@ export const TreeSummarySchema = z
 export type TreeSummary = z.infer<typeof TreeSummarySchema>;
 
 export const MeResponseSchema = z.object({ user: MeUserSchema, trees: z.array(TreeSummarySchema) }).strict();
+
+/**
+ * updateMe: the caller's own profile fields, at least one. A new display name also becomes the
+ * caller's member name in every tree they belong to (members see it change).
+ */
+export const UpdateMeRequestSchema = z
+  .object({
+    displayName: ProfileNameSchema.optional(),
+    /** Preferred language (servers store it canonicalised, e.g. "hi-in" as "hi-IN"). */
+    locale: LocaleSchema.optional(),
+  })
+  .strict()
+  .refine((b) => b.displayName !== undefined || b.locale !== undefined, 'send a displayName, a locale or both');
+
+export const UpdateMeResponseSchema = z.object({ user: MeUserSchema }).strict();
 
 export const CreateTreeRequestSchema = z
   .object({
@@ -465,6 +515,17 @@ export const ROUTES = {
     response: OkResponseSchema,
     responseType: 'json',
   },
+  /** Ends every session of the caller, on every device (see SESSION_COOKIE_NAME). */
+  authLogoutAll: {
+    method: 'POST',
+    path: '/auth/logout-all',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
   me: {
     method: 'GET',
     path: '/me',
@@ -473,6 +534,17 @@ export const ROUTES = {
     query: null,
     request: null,
     response: MeResponseSchema,
+    responseType: 'json',
+  },
+  /** Changes the caller's display name and/or locale (UpdateMeRequestSchema). */
+  updateMe: {
+    method: 'POST',
+    path: '/me',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: UpdateMeRequestSchema,
+    response: UpdateMeResponseSchema,
     responseType: 'json',
   },
   /**
