@@ -171,6 +171,10 @@ meant to be deployed.
 
 ## First-time setup of an environment (staging shown; repeat with `production`)
 
+Staging can deploy automatically from GitHub on every push (`.github/workflows/deploy-staging.yml`
+running `scripts/ci-deploy.mjs`, which creates the D1 database and R2 bucket and fills in the
+database id and `APP_ORIGIN` itself); the secrets to add are listed in `docs/deploy-staging.md`.
+
 For a first try with no domain and no email provider, follow `docs/deploy-staging.md`, a
 step-by-step guide to the staging Worker on a free `*.workers.dev` URL with test sign-in
 (and optionally Google sign-in). The steps below are the reference.

@@ -19,6 +19,88 @@ Commands are typed in a terminal: Terminal on macOS, a shell on Linux, or PowerS
 Windows. Cloudflare's website changes from time to time, so menu names in this guide may
 differ slightly from what you see.
 
+## The easy way: automatic deploys from GitHub
+
+With this set up, every push to `main` (or to the `claude/vibrant-faraday-yboyab` branch
+until it is merged) type-checks and tests everything and then deploys the app. You do not
+install anything or type commands on your computer: you add a few **secrets** to the
+GitHub repository once. The first deploy creates the database (D1) and the media bucket
+(R2) and works out your `workers.dev` address by itself.
+
+The workflow is `.github/workflows/deploy-staging.yml`, and the steps it runs are in
+`apps/server/scripts/ci-deploy.mjs`. Until the secrets are added it skips the deploy and
+stays green.
+
+### A. Two things to do once in the Cloudflare dashboard
+
+1. Create a free account at https://dash.cloudflare.com/sign-up and verify your email.
+2. Open **Workers & Pages** once. If it asks you to choose a `workers.dev` subdomain, pick
+   one (for example your family name). Your app will be at
+   `https://family-tree-staging.<subdomain>.workers.dev`.
+3. Open **R2 Object Storage** once and enable it. Cloudflare may ask for a payment card even
+   though the free tier costs nothing at this size (it may not; this guide could not check).
+
+### B. Create the Cloudflare API token
+
+This is the key GitHub uses to deploy on your behalf.
+
+1. In the Cloudflare dashboard, open **My Profile** (top right) → **API Tokens** →
+   **Create Token**.
+2. Next to **Edit Cloudflare Workers**, click **Use template**.
+3. Under **Permissions**, click **+ Add more** and add **Account** → **D1** → **Edit**.
+   The template already has Workers Scripts and Workers R2 Storage.
+4. Under **Account Resources**, choose your account. Under **Zone Resources**, choose
+   **All zones** (you have none; this is fine).
+5. **Continue to summary** → **Create Token**, then copy the token. Cloudflare shows it
+   only once.
+
+Also copy your **Account ID**: it is shown on the right-hand side of the
+**Workers & Pages** overview page (and in the dashboard's address bar after `/`).
+
+### C. Add the secrets to the GitHub repository
+
+On GitHub, open the repository → **Settings** → **Secrets and variables** → **Actions** →
+**New repository secret**, and add each of these (name exactly as written):
+
+| Secret | Required? | What to put in it |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | yes | The token from step B. |
+| `CLOUDFLARE_ACCOUNT_ID` | yes | Your account ID from step B. |
+| `SESSION_SECRET` | yes | A long random value, at least 32 characters. Use a password manager's generator (48+ characters), or run `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Never reuse it anywhere else. |
+| `SCREEN_CODE_EMAILS` | for test sign-in | Your testers' email addresses, separated by commas, e.g. `you@gmail.com, cousin@gmail.com`. |
+| `SCREEN_CODE_KEY` | for test sign-in | The tester key you will give your family, at least 12 characters. Anyone with it can sign in as any listed address, so share it privately. |
+| `GOOGLE_CLIENT_ID` | optional | From Google Cloud, for "Sign in with Google" (see the Google section below). |
+| `GOOGLE_CLIENT_SECRET` | optional | From Google Cloud, with the client ID. |
+
+Without the two test sign-in secrets or the two Google secrets, the app deploys but nobody
+can sign in.
+
+Optional **variable** (same page, **Variables** tab): `APP_ORIGIN`, only if you want an
+address other than the automatic `https://family-tree-staging.<subdomain>.workers.dev`.
+
+GitHub never shows a secret again after you save it, and it hides secrets in the logs.
+The deploy passes them straight to Cloudflare as Worker secrets.
+
+### D. Run the first deploy
+
+Push any commit to the branch, or open the **Actions** tab → **Deploy staging** → the
+latest run → **Re-run all jobs**. It takes about 5–10 minutes (most of it is the tests).
+When it finishes, the run's summary shows the app's address. Open it on your phone and sign
+in with a listed email and the tester key.
+
+### E. Later
+
+- **New code** deploys by itself on every push. A failing test stops the deploy, and the
+  old version keeps running.
+- **Change the testers or the key:** edit the secret on GitHub, then re-run the latest
+  deploy. Deleting a secret on GitHub does not remove it from the Worker; to turn test
+  sign-in off, set `SCREEN_CODE_KEY` to a new value nobody has, or delete it in the
+  Cloudflare dashboard (Worker → Settings → Variables and Secrets).
+- **Logs:** Cloudflare dashboard → Workers & Pages → `family-tree-staging` → **Logs**.
+
+The rest of this guide is the manual way: deploying from your own computer with
+`wrangler`. Skip it if you use the GitHub deploy.
+
 ## 1. Create a free Cloudflare account
 
 Sign up at https://dash.cloudflare.com/sign-up and confirm your email address. The free plan
@@ -259,7 +341,9 @@ alongside it.
      `https://family-tree-staging.<your-subdomain>.workers.dev/auth/google/callback`.
      For local development, also add `http://localhost:5173/auth/google/callback`.
    - Create it, then copy the **Client ID** and the **Client secret**.
-5. Give them to the server, from `apps/server`. Each command asks for the value:
+5. Give them to the server. **If you deploy from GitHub:** add them as the repository
+   secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (step C above) and re-run the
+   latest deploy. **If you deploy by hand:** from `apps/server` (each command asks for the value):
    ```sh
    npx wrangler secret put GOOGLE_CLIENT_ID --env staging
    npx wrangler secret put GOOGLE_CLIENT_SECRET --env staging

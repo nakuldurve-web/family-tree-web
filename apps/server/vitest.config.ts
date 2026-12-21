@@ -19,6 +19,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ['./test/setup.ts'] },
+    // scripts/*.test.mjs are Node tests (node --test), not Worker tests.
+    test: { include: ['test/**/*.test.ts'], setupFiles: ['./test/setup.ts'] },
   };
 });

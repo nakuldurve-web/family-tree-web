@@ -5,3 +5,5 @@
 # Output of `wrangler types` (src/env.ts is the source of truth) and of `wrangler check startup`.
 worker-configuration.d.ts
 *.cpuprofile
+# Filled-in configuration written by scripts/ci-deploy.mjs (ids and origin, no secrets).
+.wrangler-deploy.json
