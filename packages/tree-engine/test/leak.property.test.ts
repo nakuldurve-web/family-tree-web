@@ -362,11 +362,19 @@ describe('engine privacy (property)', () => {
       }),
       {
         numRuns: RUNS,
-        // A fixed run that always reaches a non-editor's delete-then-forget, so the
-        // vacuity check below does not depend on the random runs finding one.
+        // Fixed runs that always reach each channel the vacuity check below counts
+        // (a forget, a place companion, a redacted suggestion), so it does not depend
+        // on the random runs finding them: companions were rare enough to flake in CI.
         examples: [[[
           { c: 'submit', who: 0, leaves: [{ k: 'note', id: 'no7', personId: 'p4' }] },
           { c: 'submit', who: 0, leaves: [{ k: 'delete', entity: 'note', id: 'no7' }] },
+        ]], [[
+          // A new place first reaches others as the companion put of the event that uses it.
+          { c: 'submit', who: 0, leaves: [{ k: 'place', id: 'pl7' }] },
+          { c: 'submit', who: 0, leaves: [{ k: 'event', id: 'e7', personId: 'p3', placeId: 'pl7' }] },
+        ]], [[
+          // A contributor's suggestion to patch a record that does not exist yet reaches reviewers redacted (hiddenOps).
+          { c: 'submit', who: 3, leaves: [{ k: 'patchName', id: 'n7' }] },
         ]]],
       },
     );
