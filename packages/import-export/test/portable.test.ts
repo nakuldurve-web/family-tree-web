@@ -49,7 +49,7 @@ describe('portable entry', () => {
     expect([...full.entries()].filter(([, bare]) => bare.includes('exceljs')).map(([f]) => path.relative(SRC, f))).toEqual([path.join('legacy', 'workbook.ts')]);
   });
 
-  it('keeps the package index exports unchanged (plus toImportRecords)', () => {
+  it('keeps the package index exports unchanged (plus toImportRecords and externalPhotos)', () => {
     expect(Object.keys(index).sort()).toEqual(
       [
         'BACKUP_FORMAT',
@@ -62,6 +62,7 @@ describe('portable entry', () => {
         'decodeParts',
         'encodeParts',
         'exportGedcom',
+        'externalPhotos',
         'exportJson',
         'formatGedcomDate',
         'formatImportReport',

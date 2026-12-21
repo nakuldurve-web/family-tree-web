@@ -6,7 +6,7 @@ exists, how to run it, and what is still open.
 Phases 0, 1 and 2 of the plan are built: the shared packages, the India pack and the
 server. A first web app (`apps/web`, Phase 3) is built too; how to deploy it to a free
 `workers.dev` address is in `docs/deploy-staging.md`. There is no mobile app or payment integration yet. All 13 workspace
-packages type-check and their tests pass (3,546 tests, one opt-in benchmark skipped).
+packages type-check and their tests pass (3,708 tests, one opt-in benchmark skipped).
 
 ## Packages
 
@@ -15,18 +15,18 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | Package | Path | Tests |
 |---|---|---|
 | `@ft/dates` | `packages/dates` | 156 |
-| `@ft/core` | `packages/core` | 222 |
-| `@ft/api-contract` | `packages/api-contract` | 466 |
+| `@ft/core` | `packages/core` | 234 |
+| `@ft/api-contract` | `packages/api-contract` | 515 |
 | `@ft/kinship` | `packages/kinship` | 320 |
-| `@ft/layout` | `packages/layout` | 88 |
+| `@ft/layout` | `packages/layout` | 98 |
 | `@ft/names` | `packages/names` | 287 |
 | `@ft/packs` | `packages/packs` | 301 |
 | `@ft/tree-engine` | `packages/tree-engine` | 125 (+1 skipped benchmark) |
 | `@ft/sync` | `packages/sync` | 197 |
 | `@ft/pack-india` | `packs/india` | 827 |
-| `@ft/import-export` | `packages/import-export` | 188 |
-| `@ft/server` | `apps/server` | 318 |
-| `@ft/web` | `apps/web` | 51 (+ manual browser tests: `pnpm --filter @ft/web e2e` and `pnpm --filter @ft/web e2e:import`) |
+| `@ft/import-export` | `packages/import-export` | 190 |
+| `@ft/server` | `apps/server` | 348 |
+| `@ft/web` | `apps/web` | 110 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer` and `e2e:photos`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -116,7 +116,14 @@ Built so far:
   person and auto-approve, and have landing pages with Open Graph tags.
 - **Sync and media:** the sync WebSocket with hibernation, the D1 membership mirror
   (outbox with retries), and private media through short-lived signed upload and download
-  URLs.
+  URLs. A photo can carry a thumbnail (`MediaItem.thumb`: a second upload bound to the
+  photo at commit, counted in the quota, purged and erased with it; `GET
+  …/media/:mediaId/url?variant=thumb`). `POST /trees/:id/media/fetch-remote` (owner and
+  admins, 600 an hour each) fetches one photo from the old family site's hosts for "Copy
+  photos from the old site": https only, an exact-host allowlist (the old R2 bucket,
+  `drive.google.com`, `drive.usercontent.google.com`) plus `lh<digit>.googleusercontent.com`
+  and `*.storage.live.com`, no credentials or ports, at most 3 redirects each checked
+  again, 20 s, 20 MB, image types by their first bytes, the address never logged.
 - **Requests and billing:** export (JSON or GEDCOM), import of a family file into a new,
   empty tree (`POST /trees/:id/import`, owner only, records converted in the browser, up to
   16 MB), the public removal-request form, and a checkout route that answers 'unavailable'.
@@ -126,7 +133,7 @@ Built so far:
 - **Operations:** an audit log, rate limits, CSRF and CORS checks, and staging and
   production Wrangler environments with config tests.
 
-`check:bundle` passes at 1012.7 KiB raw and 247.7 KiB gzip. CI (`.github/workflows/ci.yml`)
+`check:bundle` passes at 1029.1 KiB raw and 252.3 KiB gzip. CI (`.github/workflows/ci.yml`)
 runs install, typecheck, tests and the bundle check on every push and pull request. Details
 are in `apps/server/README.md`.
 
@@ -167,7 +174,9 @@ pnpm run check:bundle                 # deployability and bundle size
 - No Google or Apple sign-in, and no linked identities.
 - No full-text search on the server (FTS5). Search exists only client-side in `@ft/names`.
 - No public kinship finder (Phase 1b).
-- Imports bring no photos: media records are left out (the legacy site's photo links are counted in the preview and dropped). The family has not been moved over yet; `docs/deploy-staging.md` ("Importing your family") says how.
+- Imports bring no photos themselves; the old site's photos are copied afterwards with "Copy photos from the old site" (right after the import, or later from the Tree menu: the spreadsheet is read again and its people matched by names, parents, spouses and sex, with a review list). The family has not been moved over yet; `docs/deploy-staging.md` ("Importing your family" and "Copy photos from the old site") says how.
+- Photos: only photos (no documents or video in the app yet); every photo is re-encoded as a JPEG of at most 2048 px (a HEIC file only where the browser can decode it; otherwise an explanation); the copy runs only while its window is open; the default profile photo of a person whose photos were copied together is the one that finished first; reviewers of a contributor's suggested photo see the full file (no thumbnail).
+- `fetch-remote` also accepts `application/octet-stream` (and an empty type) from the old hosts, because Google Drive and OneDrive often send it; the first bytes must still be JPEG, PNG, GIF or WebP.
 - Restoring a nightly backup is an operator RPC (`TreeDO.restoreBackup`) with no route or script. The op log is not in the backup.
 - Only Gregorian and Hindu calendars work. Other calendar ids throw `CalendarNotAvailableError`.
 - `@ft/sync` has only in-memory storage. There is no browser or mobile persistence adapter yet.
@@ -198,7 +207,11 @@ pnpm run check:bundle                 # deployability and bundle size
    sheet) and joining, the review queue, undo of your own edits, IndexedDB storage for
    `@ft/sync`, import of a family file into a new tree (the old site's spreadsheet, GEDCOM
    or a JSON backup, parsed in the browser in a lazily loaded chunk), and Playwright smoke
-   and import tests. Still to do: history view, privacy centre, photos, export (download)
+   and import tests; photos (add from the camera or files, resized on the device, thumbnails,
+   profile photos as avatars on cards, in the panel and the People list, a full-screen viewer
+   with captions, download, delete and undo, who can see each photo), "Copy photos from the
+   old site", notes with clickable links and "Family notes & albums". Still to do: history
+   view, privacy centre, export (download)
    in the app, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
    Before the pilot it also needs an email provider, the domain, reminder emails, moving
    the family over (an import of the old site's spreadsheet), and the legal review from

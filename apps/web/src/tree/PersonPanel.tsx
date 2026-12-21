@@ -21,10 +21,14 @@ import {
   type PersonInput,
   type SiblingAge,
 } from '../domain/ops';
+import { profilePhotoOf } from '../domain/photos';
 import { canEditOthers, canPropose, isAdmin } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
 import { Field, Modal } from '../ui/common';
+import { Avatar } from '../ui/Avatar';
+import { NoteList, notesOf } from '../ui/NoteList';
 import { useToast } from '../ui/toast';
+import { PhotoStrip } from './PhotoStrip';
 import { emptyPerson, PersonForm } from './PersonForm';
 
 export type Relation = 'father' | 'mother' | 'spouse' | 'son' | 'daughter' | 'brother' | 'sister';
@@ -41,6 +45,7 @@ const RELATION_KEY: Record<Relation, MessageKey> = {
 };
 
 interface Props {
+  treeId: string;
   state: TreeState;
   personId: Id;
   userId: UserId;
@@ -83,6 +88,8 @@ export function PersonPanel(props: Props) {
   const hasFather = parents.some((x) => x && !x.placeholder && x.sex === 'male');
   const hasMother = parents.some((x) => x && !x.placeholder && x.sex === 'female');
   const fullParents = parents.filter((x) => x && !x.placeholder).length >= 2;
+  const profile = profilePhotoOf(state, personId);
+  const notes = notesOf(state.notes, personId);
 
   const ctx = (): OpCtx => ({ state, userId, now: Date.now() });
 
@@ -142,7 +149,8 @@ export function PersonPanel(props: Props) {
   return (
     <aside className="panel" aria-label={name}>
       <header className="panel-header">
-        <div>
+        {!p.placeholder && profile && <Avatar treeId={props.treeId} mediaId={profile.thumb ? profile.id : null} name={name} size={56} className="panel-avatar" />}
+        <div className="panel-title">
           <h2 className={p.placeholder ? 'muted' : ''}>{name}</h2>
           <p className="muted small">{lifeYears(state, personId)}</p>
         </div>
@@ -212,6 +220,27 @@ export function PersonPanel(props: Props) {
               </>
             )}
           </dl>
+        )}
+
+        {!p.placeholder && (
+          <PhotoStrip
+            treeId={props.treeId}
+            state={state}
+            personId={personId}
+            name={name}
+            userId={userId}
+            role={role}
+            viewerPersonId={viewerPersonId}
+            submit={submit}
+            undo={undo}
+          />
+        )}
+
+        {notes.length > 0 && (
+          <section className="notes">
+            <h3>{t('notes.person')}</h3>
+            <NoteList notes={notes} />
+          </section>
         )}
 
         {!p.placeholder && p.claimedBy && p.claimedBy !== userId && <p className="muted small">{t('person.claimedBy')}</p>}

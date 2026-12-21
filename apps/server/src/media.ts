@@ -163,13 +163,14 @@ export function registerMediaRoutes(api: ApiRouter): void {
     return { mediaId, uploadUrl: `${new URL(req.url).origin}${MEDIA_UPLOAD_PATH}${token}`, storageKey: r.storageKey, expiresAt: r.expiresAt };
   });
 
-  api.on('mediaUrl', async ({ env, auth, params, now, req }) => {
+  api.on('mediaUrl', async ({ env, auth, params, query, now, req }) => {
     await requireListedTree(env.DB, params.id);
-    const access = await treeStub(env, params.id).mediaFor(auth.user.id, params.mediaId);
+    const access = await treeStub(env, params.id).mediaFor(auth.user.id, params.mediaId, query.variant);
     if (access.status === 'no-tree') throw treeNotFound();
-    if (access.status === 'no-item') throw new ApiError('not-found', 'no such media item');
+    if (access.status === 'no-item') throw new ApiError('not-found', query.variant === 'thumb' ? 'no such media item or thumbnail' : 'no such media item');
     const expiresAt = now + DOWNLOAD_URL_TTL_MS;
-    const token = await signDownloadToken(sessionSecret(env), { t: params.id, m: params.mediaId, mime: access.mime, exp: expiresAt });
+    // The token names the file to serve: the item's own, or its thumbnail's (checked above against the caller's projection).
+    const token = await signDownloadToken(sessionSecret(env), { t: params.id, m: access.fileId, mime: access.mime, exp: expiresAt });
     return { url: `${new URL(req.url).origin}${MEDIA_FILE_PATH}${token}`, expiresAt };
   });
 }

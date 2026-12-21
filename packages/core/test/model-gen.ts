@@ -192,6 +192,9 @@ export const GENS: Record<string, (g: G) => OpBody | null> = {
       personIds: ps,
       ...(coin(g, 0.3) ? { audience: audience(g) } : {}),
       ...(coin(g) ? { caption: `c${g.step}` } : {}),
+      ...(coin(g, 0.3) ? { thumb: { storageKey: `k${g.step}t`, mime: 'image/jpeg', bytes: 2 } } : {}),
+      ...(ps.length > 0 && coin(g, 0.4) ? { profileFor: ps.slice(0, 1) } : {}),
+      ...(coin(g, 0.2) ? { sourceHash: `sha256:${'0'.repeat(63)}${g.step % 10}` } : {}),
       uploadedBy: choose(g, memberIds(g)) ?? OWNER,
       createdAt: g.now,
     });
@@ -244,7 +247,7 @@ export const GENS: Record<string, (g: G) => OpBody | null> = {
       case 'ties':
         return patch('tie', id, coin(g) ? { fromId: p } : { toId: p });
       case 'media':
-        return patch('media', id, { personIds: [p] });
+        return coin(g, 0.3) ? patch('media', id, { personIds: [p], profileFor: [p] }) : patch('media', id, { personIds: [p] }, ['profileFor']);
     }
     return null;
   },
@@ -291,8 +294,11 @@ export const GENS: Record<string, (g: G) => OpBody | null> = {
         return patch('attribute', id, { value: coin(g) ? null : `w${g.step}` });
       case 'places':
         return patch('place', id, { name: `Renamed ${g.step}` });
-      case 'media':
+      case 'media': {
+        const people = Array.isArray(rec.personIds) ? (rec.personIds as string[]) : [];
+        if (coin(g, 0.25)) return people.length > 0 && coin(g) ? patch('media', id, { profileFor: people.slice(-1) }) : patch('media', id, {}, ['profileFor']);
         return coin(g) ? patch('media', id, { caption: `C${g.step}` }) : patch('media', id, { audience: audience(g) });
+      }
       case 'notes':
         return coin(g) ? patch('note', id, { body: `B${g.step}` }) : patch('note', id, {}, ['audience']);
       case 'termOverrides':

@@ -18,3 +18,9 @@ SCREEN_CODE_KEY=
 # http://localhost:5173/auth/google/callback). Both must be set. See docs/deploy-staging.md.
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+
+# Not read from this file (not declared in wrangler.jsonc): local browser tests of "Copy photos
+# from the old site" pass it on the command line instead, e.g.
+#   pnpm dev --port 8787 --var EMAIL_MODE:screen --var REMOTE_MEDIA_TEST_ORIGINS:http://127.0.0.1:8899
+# It lets POST /trees/:id/media/fetch-remote fetch from those loopback origins, and only when
+# the request itself reaches the server at a loopback address. Never set it in a deployment.

@@ -9,6 +9,7 @@ import { registerInviteRoutes } from './invites';
 import { registerMediaRoutes } from './media';
 import { registerMeRoutes } from './me';
 import { registerPublicRoutes } from './public';
+import { registerRemoteMediaRoutes } from './remote-media';
 import { registerTreeRoutes } from './trees';
 
 export function buildApiRouter(): ApiRouter {
@@ -18,6 +19,7 @@ export function buildApiRouter(): ApiRouter {
   registerTreeRoutes(api);
   registerInviteRoutes(api);
   registerMediaRoutes(api);
+  registerRemoteMediaRoutes(api);
   registerExportRoutes(api);
   registerImportRoutes(api);
   registerPublicRoutes(api);

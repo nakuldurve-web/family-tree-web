@@ -119,3 +119,33 @@ export function toImportRecords(state: TreeState, owner: UserId): PreparedImport
     skipped: { media: Object.keys(state.media).length, deleted: all - sent, termOverrides: Object.keys(state.termOverrides).length },
   };
 }
+
+/** A photo of the old family site that still lives at its old address (a media item with an "external:" key). */
+export interface ExternalPhoto {
+  /** The media item in the imported state (not sent: photos are copied separately). */
+  mediaId: Id;
+  /** Its people, by id; an import keeps record ids, so these are the imported people's ids. */
+  personIds: Id[];
+  /** The old address (http or https). Personal data: show it to the importer only, never log it. */
+  url: string;
+  caption?: string;
+}
+
+/**
+ * The photos of an imported state that are links to the old site (storage key
+ * "external:<url>", http or https, not deleted, with at least one person who is
+ * imported), in a stable order. toImportRecords leaves media out; a client copies
+ * these into private storage afterwards (fetch-remote, then the upload protocol).
+ */
+export function externalPhotos(state: TreeState): ExternalPhoto[] {
+  const out: ExternalPhoto[] = [];
+  for (const m of Object.values(state.media)) {
+    if (m.deletedAt !== undefined || m.kind !== 'photo' || !m.storageKey.startsWith('external:')) continue;
+    const url = m.storageKey.slice('external:'.length).trim();
+    if (!/^https?:\/\//i.test(url)) continue;
+    const personIds = m.personIds.filter((p) => state.persons[p] !== undefined && state.persons[p].deletedAt === undefined);
+    if (personIds.length === 0) continue;
+    out.push({ mediaId: m.id, personIds, url, ...(m.caption !== undefined ? { caption: m.caption } : {}) });
+  }
+  return out.sort((a, b) => (a.mediaId < b.mediaId ? -1 : a.mediaId > b.mediaId ? 1 : 0));
+}

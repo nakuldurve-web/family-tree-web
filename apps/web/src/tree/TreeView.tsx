@@ -25,6 +25,7 @@ import type { Id, TreeState } from '@ft/core';
 import { visibleIn, type LayoutEdge, type LayoutNode, type LayoutResult } from '@ft/layout';
 import type { Kinship, Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
+import { useThumb } from '../media/cache';
 import { t } from '../i18n';
 import type { Chip, ChipAction, Chips } from './explorer';
 import {
@@ -88,6 +89,9 @@ export interface TreeViewHandle {
 
 interface Props {
   state: TreeState;
+  treeId: string;
+  /** Profile photo (media id) per person, drawn on cards at full detail. */
+  photos?: ReadonlyMap<Id, Id>;
   layout: LayoutResult | null;
   /** When this changes the view is framed again (saved view, else fit or focus). */
   viewKey: string;
@@ -119,7 +123,7 @@ const reducedMotion = (): boolean => typeof window !== 'undefined' && !!window.m
 const transformOf = (v: View): string => `translate(${v.x.toFixed(2)},${v.y.toFixed(2)}) scale(${v.k.toFixed(5)})`;
 
 export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(props, ref) {
-  const { state, layout, viewKey, namer, kinship, selectedId, viewerPersonId, line, chips, onSelect, panelOpen } = props;
+  const { state, treeId, photos, layout, viewKey, namer, kinship, selectedId, viewerPersonId, line, chips, onSelect, panelOpen } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const zoomLabel = useRef<HTMLSpanElement>(null);
@@ -563,6 +567,11 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
           aria-label={t('tree.canvasHelp')}
           tabIndex={0}
         >
+          <defs>
+            <clipPath id="ft-avatar-clip" clipPathUnits="objectBoundingBox">
+              <circle cx="0.5" cy="0.5" r="0.5" />
+            </clipPath>
+          </defs>
           <g ref={gRef} transform={transformOf(viewRef.current)}>
             {visible.edges.map((e) => (
               <polyline
@@ -579,6 +588,8 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
                   key={n.id}
                   node={n}
                   state={state}
+                  treeId={treeId}
+                  photoId={detail === 'full' && n.personId && n.kind !== 'hidden' ? (photos?.get(n.personId) ?? null) : null}
                   detail={detail}
                   name={n.personId ? namer(n.personId) : ''}
                   term={detail === 'full' && n.personId && n.personId !== viewerPersonId ? (kinship(n.personId)?.label ?? '') : ''}
@@ -691,9 +702,15 @@ function chipLabel(chip: Chip, dir: 'up' | 'down', name: string): string {
   return t(CHIP_KEY[chip.action], { n: chip.count, name });
 }
 
+/** Avatar on a full-detail card: a circle of AVATAR_R around (AVATAR_CX, middle of the card). */
+const AVATAR_R = 21;
+const AVATAR_CX = 35;
+
 const Card = memo(function Card({
   node,
   state,
+  treeId,
+  photoId,
   detail,
   name,
   term,
@@ -705,6 +722,9 @@ const Card = memo(function Card({
 }: {
   node: LayoutNode;
   state: TreeState;
+  treeId: string;
+  /** The person's profile photo, at full detail only (null: none, or not drawn at this zoom). */
+  photoId: Id | null;
   detail: Detail;
   name: string;
   term: string;
@@ -750,12 +770,14 @@ const Card = memo(function Card({
   };
   const a11y = [label, lifeYears(state, node.personId ?? ''), isViewer ? t('tree.you') : term].filter(Boolean).join(', ');
 
+  const { src: photoSrc } = useThumb(treeId, photoId);
+  const withPhoto = detail === 'full' && photoId !== null;
   const lines: Array<{ text: string; cls: string; y: number }> = [];
   let top = 0;
   if (detail === 'full') {
     // Name (one or two lines), years, term: stacked and centred vertically.
     let y = 0;
-    for (const part of wrapName(label, 19)) {
+    for (const part of wrapName(label, withPhoto ? 12 : 19)) {
       y += 17;
       lines.push({ text: part, cls: 'card-name', y });
     }
@@ -765,7 +787,7 @@ const Card = memo(function Card({
     }
     if (isViewer || term) {
       y += 18;
-      lines.push({ text: isViewer ? t('tree.you') : clip(term, 20), cls: isViewer ? 'card-you' : 'card-term', y });
+      lines.push({ text: isViewer ? t('tree.you') : clip(term, withPhoto ? 13 : 20), cls: isViewer ? 'card-you' : 'card-term', y });
     }
     top = (node.height - y) / 2 - 3;
   } else if (detail === 'name') {
@@ -787,8 +809,24 @@ const Card = memo(function Card({
       {flash && <rect className="card-flash-ring" x={-8} y={-8} width={node.width + 16} height={node.height + 16} rx={16} />}
       <rect className="card-bg" width={node.width} height={node.height} rx={10} />
       {!hidden && !placeholder && <rect className="card-accent" width={detail === 'box' ? node.width : 6} height={detail === 'box' ? 10 : node.height} rx={3} />}
+      {withPhoto && (
+        <g className="card-avatar">
+          <circle cx={AVATAR_CX} cy={node.height / 2} r={AVATAR_R} />
+          {photoSrc && (
+            <image
+              href={photoSrc}
+              x={AVATAR_CX - AVATAR_R}
+              y={node.height / 2 - AVATAR_R}
+              width={AVATAR_R * 2}
+              height={AVATAR_R * 2}
+              preserveAspectRatio="xMidYMid slice"
+              clipPath="url(#ft-avatar-clip)"
+            />
+          )}
+        </g>
+      )}
       {lines.map((l, i) => (
-        <text key={i} className={l.cls} x={detail === 'full' ? 14 : 12} y={top + l.y}>
+        <text key={i} className={l.cls} x={withPhoto ? AVATAR_CX + AVATAR_R + 8 : detail === 'full' ? 14 : 12} y={top + l.y}>
           {l.text}
         </text>
       ))}

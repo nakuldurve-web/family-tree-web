@@ -310,6 +310,17 @@ export const MimeTypeSchema = z
   .max(127)
   .regex(/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/, 'must be a MIME type such as "image/jpeg"');
 
+/** "sha256:" and 64 lower-case hex digits (core SOURCE_HASH_PATTERN; a test keeps them equal). */
+export const SourceHashSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+
+export const MediaThumbSchema = z
+  .object({
+    storageKey: z.string().min(1).max(MAX_STORAGE_KEY),
+    mime: MimeTypeSchema,
+    bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict();
+
 /**
  * Stored media keep any well-formed MIME type (legacy imports may carry types
  * outside today's upload allow-list); new uploads are checked against
@@ -326,6 +337,12 @@ export const MediaItemSchema = z
     personIds: uniqueArray(IdSchema),
     caption: FreeTextSchema.optional(),
     audience: AudienceSchema.optional(),
+    /** A small copy of the file (MediaThumb): shown exactly with the item. */
+    thumb: MediaThumbSchema.optional(),
+    /** People this item is the profile photo of (each also in personIds; core checks it). */
+    profileFor: uniqueArray(IdSchema).optional(),
+    /** "sha256:<hex>" of the URL the file was copied from (never the URL itself). */
+    sourceHash: SourceHashSchema.optional(),
     uploadedBy: UserRefSchema,
     createdAt: MillisSchema,
     deletedAt: MillisSchema.optional(),

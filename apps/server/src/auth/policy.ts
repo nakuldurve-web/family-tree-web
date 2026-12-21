@@ -59,8 +59,10 @@ export const RATE_LIMITS = {
   invitePreviewPerIp: { name: 'invite-preview-ip', limit: 60, windowMs: HOUR },
   /** Invite acceptances by one user. */
   acceptInvitePerUser: { name: 'invite-accept-user', limit: 30, windowMs: HOUR },
-  /** Upload URLs one user asks for. */
-  mediaUploadPerUser: { name: 'media-upload-user', limit: 300, windowMs: HOUR },
+  /** Upload URLs one user asks for (a photo takes two: the photo and its thumbnail). */
+  mediaUploadPerUser: { name: 'media-upload-user', limit: 1200, windowMs: HOUR },
+  /** Photos one user copies from the old family site (each is one outbound fetch of up to 20 MiB). */
+  fetchRemotePerUser: { name: 'media-fetch-remote-user', limit: 600, windowMs: HOUR },
   /** Exports one user makes (each projects the whole tree). */
   exportPerUser: { name: 'export-user', limit: 30, windowMs: HOUR },
   /** Imports one user attempts (each sends up to MAX_IMPORT_BODY_BYTES and is checked in full). */

@@ -115,6 +115,12 @@ export function recordChecks(d: Draft, kind: EntityKind, key: string, rec: unkno
     case 'person':
       if (strings(rec.managedBy).includes(id)) out.push(viol('self-link', 'self-link', `person ${id} cannot manage itself`, [id]));
       break;
+    case 'media': {
+      const people = strings(rec.personIds);
+      const stray = strings(rec.profileFor).filter((p) => !people.includes(p));
+      if (stray.length > 0) out.push(viol('invalid', 'profile-person', `media ${id}: profileFor names people who are not in personIds`, [id, ...stray]));
+      break;
+    }
     case 'name': {
       const vo = str(rec.variantOf);
       if (vo !== undefined) {

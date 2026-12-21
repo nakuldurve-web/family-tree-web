@@ -6,6 +6,7 @@ export * from './records';
 export * from './ops';
 export * from './state';
 export * from './media';
+export * from './remote-media';
 export * from './messages';
 export * from './snapshot';
 export * from './rest';

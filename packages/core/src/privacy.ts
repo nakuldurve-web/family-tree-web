@@ -52,7 +52,7 @@ const KEYS: Readonly<Record<EntityKind, readonly string[]>> = {
   event: ['id', 'personId', 'unionId', 'type', 'customType', 'date', 'description', 'observeBy', 'observedParts', 'deletedAt'],
   attribute: ['id', 'personId', 'key', 'value', 'sensitivity', 'group', 'consent', 'deletedAt'],
   place: ['id', 'name', 'names', 'location', 'deletedAt'],
-  media: ['id', 'kind', 'storageKey', 'mime', 'bytes', 'personIds', 'caption', 'audience', 'uploadedBy', 'createdAt', 'deletedAt'],
+  media: ['id', 'kind', 'storageKey', 'mime', 'bytes', 'personIds', 'caption', 'audience', 'thumb', 'profileFor', 'sourceHash', 'uploadedBy', 'createdAt', 'deletedAt'],
   note: ['id', 'personId', 'body', 'authorUserId', 'audience', 'createdAt', 'deletedAt'],
   termOverride: ['id', 'scope', 'path', 'variant', 'term', 'deletedAt'],
 };

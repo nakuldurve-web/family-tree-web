@@ -11,6 +11,7 @@ import { ApiError, api } from '../api/client';
 import { t, type MessageKey } from '../i18n';
 import { Modal } from '../ui/common';
 import { errorText } from '../ui/errors';
+import type { ExternalPhoto } from '@ft/import-export/portable';
 import { ImportProblem, type ParsedImport } from './types';
 
 export const IMPORT_ACCEPT = '.xlsx,.ged,.gedcom,.json';
@@ -21,7 +22,7 @@ type Step =
   | { name: 'reading'; fileName: string }
   | { name: 'preview'; parsed: ParsedImport; problem?: Problem }
   | { name: 'sending'; parsed: ParsedImport }
-  | { name: 'done'; people: number };
+  | { name: 'done'; people: number; photos: ExternalPhoto[] };
 
 const mb = (bytes: number): string => (bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0);
 
@@ -70,9 +71,11 @@ export interface ImportDialogProps {
   onClose(): void;
   /** After a successful import: 'people' to find oneself in the list, 'tree' to see the tree. */
   onFinished(view: 'people' | 'tree'): void;
+  /** After a successful import whose file links photos on the old site: copy them now. */
+  onCopyPhotos?(photos: ExternalPhoto[]): void;
 }
 
-export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished }: ImportDialogProps) {
+export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, onCopyPhotos }: ImportDialogProps) {
   const [step, setStep] = useState<Step>({ name: 'choose' });
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -96,7 +99,7 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished }:
     setStep({ name: 'sending', parsed });
     try {
       const res = await api.call('importTree', { params: { id: treeId }, body: { source: parsed.source, records: parsed.records } });
-      setStep({ name: 'done', people: res.counts.persons });
+      setStep({ name: 'done', people: res.counts.persons, photos: parsed.photos });
     } catch (err) {
       setStep({ name: 'preview', parsed, problem: problemOf(err) });
     }
@@ -155,6 +158,14 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished }:
         <div className="stack import-done">
           <p className="lead">{t('import.done.count', { n: step.people })}</p>
           <p>{t('import.done.body')}</p>
+          {onCopyPhotos && step.photos.length > 0 && (
+            <div className="card stack copy-offer">
+              <p>{t('copy.offerHelp', { n: step.photos.length })}</p>
+              <button type="button" className="button" onClick={() => onCopyPhotos(step.photos)}>
+                {t('copy.offer', { n: step.photos.length })}
+              </button>
+            </div>
+          )}
           <button type="button" className="button" onClick={() => onFinished('people')}>
             {t('import.done.findMe')}
           </button>

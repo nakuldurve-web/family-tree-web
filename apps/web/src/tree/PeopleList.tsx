@@ -4,8 +4,11 @@ import { createSearch, type Kinship, type Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { realPersons } from '../domain/roles';
 import { t } from '../i18n';
+import { Avatar } from '../ui/Avatar';
 
 export function PeopleList({
+  treeId,
+  photos,
   state,
   variant,
   namer,
@@ -13,6 +16,9 @@ export function PeopleList({
   viewerPersonId,
   onSelect,
 }: {
+  treeId: string;
+  /** Profile photo (media id) per person; rows get avatars when anyone has one. */
+  photos: ReadonlyMap<Id, Id>;
   state: TreeState;
   variant: string;
   namer: Namer;
@@ -35,6 +41,8 @@ export function PeopleList({
     return all.filter((x) => hits.has(x.pid));
   }, [q, all, search]);
 
+  const withAvatars = photos.size > 0;
+
   return (
     <div className="content narrow people">
       <div className="field">
@@ -51,10 +59,11 @@ export function PeopleList({
           const term = pid === viewerPersonId ? t('tree.you') : (kinship(pid)?.label ?? '');
           return (
             <li key={pid}>
-              <button type="button" className={`person-row sex-${p?.sex ?? 'unknown'}`} onClick={() => onSelect(pid)}>
-                <span className="person-row-name">{name || t('tree.noName')}</span>
-                <span className="person-row-meta">
-                  {[lifeYears(state, pid), term].filter(Boolean).join(' · ')}
+              <button type="button" className={`person-row sex-${p?.sex ?? 'unknown'}${withAvatars ? ' person-row-avatar' : ''}`} onClick={() => onSelect(pid)}>
+                {withAvatars && <Avatar treeId={treeId} mediaId={photos.get(pid) ?? null} name={name} size={40} lazy />}
+                <span className="person-row-text">
+                  <span className="person-row-name">{name || t('tree.noName')}</span>
+                  <span className="person-row-meta">{[lifeYears(state, pid), term].filter(Boolean).join(' · ')}</span>
                 </span>
               </button>
             </li>

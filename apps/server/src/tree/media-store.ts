@@ -141,6 +141,18 @@ export function insertUpload(sql: SqlStorage, r: UploadRow): void {
   );
 }
 
+/**
+ * The upload id of a media record's thumbnail: the last segment of its storage key
+ * ("trees/<tree>/media/<id>"; the policy only accepts this tree's own keys), or null.
+ */
+export function thumbIdOf(m: unknown): string | null {
+  if (typeof m !== 'object' || m === null) return null;
+  const key = (m as { thumb?: { storageKey?: unknown } }).thumb?.storageKey;
+  if (typeof key !== 'string' || !key.includes('/media/')) return null;
+  const id = key.slice(key.lastIndexOf('/') + 1);
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
+}
+
 const isDeleted = (m: unknown): boolean => typeof m === 'object' && m !== null && (m as { deletedAt?: unknown }).deletedAt !== undefined;
 
 /**
@@ -153,9 +165,13 @@ export function mediaCommitHook(sql: SqlStorage, changes: readonly RecordChange[
     if (ch.entity !== 'media') continue;
     if (ch.value !== null && ch.previous === null) {
       sql.exec("UPDATE media_uploads SET status = 'recorded' WHERE media_id = ? AND status = 'uploaded'", ch.id);
+      const thumb = thumbIdOf(ch.value);
+      if (thumb) sql.exec("UPDATE media_uploads SET status = 'recorded' WHERE media_id = ? AND status = 'uploaded'", thumb);
     } else if (ch.value === null && ch.previous !== null) {
       // Removed outright (an undone creation): the file is an unrecorded upload again, with a fresh orphan window.
       sql.exec("UPDATE media_uploads SET status = 'uploaded', uploaded_at = ? WHERE media_id = ? AND status = 'recorded'", now, ch.id);
+      const thumb = thumbIdOf(ch.previous);
+      if (thumb) sql.exec("UPDATE media_uploads SET status = 'uploaded', uploaded_at = ? WHERE media_id = ? AND status = 'recorded'", now, thumb);
     }
     if (isDeleted(ch.value)) {
       if (!isDeleted(ch.previous)) sql.exec('INSERT OR REPLACE INTO media_deletions (media_id, deleted_at) VALUES (?, ?)', ch.id, now);
@@ -329,9 +345,13 @@ export function pendingSuggestionMedia(state: TreeState): Map<string, Set<string
     else if (b.type === 'entity.put' && b.entity === 'media' && typeof b.value === 'object' && b.value !== null) {
       const { id, uploadedBy } = b.value as { id?: unknown; uploadedBy?: unknown };
       if (typeof id !== 'string' || uploadedBy !== author) return;
-      let authors = out.get(id);
-      if (!authors) out.set(id, (authors = new Set()));
-      authors.add(author);
+      // The record's thumbnail upload waits with it.
+      for (const mid of [id, thumbIdOf(b.value)]) {
+        if (mid === null) continue;
+        let authors = out.get(mid);
+        if (!authors) out.set(mid, (authors = new Set()));
+        authors.add(author);
+      }
     }
   };
   for (const s of Object.values(state.suggestions)) {

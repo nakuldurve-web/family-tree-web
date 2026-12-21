@@ -3,7 +3,7 @@ import type { Id } from '@ft/core';
 import { api } from '../api/client';
 import { createKinship, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp } from '../domain/ops';
-import { canPropose, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
+import { canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
 import { navigate, routePath } from '../router';
 import { useSession, type Me } from '../session';
@@ -19,11 +19,16 @@ import { ReviewPanel, pendingCounts } from './ReviewPanel';
 import { forgetExplorerPrefs, TreeExplorer } from './TreeExplorer';
 import { useTreeSync } from './useTreeSync';
 import { importBlocker, type ImportBlocker } from '../import/eligibility';
+import type { ExternalPhoto } from '@ft/import-export/portable';
+import { profilePhotoMap } from '../domain/photos';
 
 type Tab = 'tree' | 'people' | 'invite' | 'review';
 
 /** Loaded when first opened: the import flow is rare and stays out of the main bundle. */
 const ImportDialog = lazy(() => import('../import/ImportDialog').then((m) => ({ default: m.ImportDialog })));
+/** Loaded when first opened, like the import. */
+const CopyPhotos = lazy(() => import('../media/CopyPhotos').then((m) => ({ default: m.CopyPhotos })));
+const TreeNotes = lazy(() => import('./TreeNotes').then((m) => ({ default: m.TreeNotes })));
 
 const variantKey = (treeId: string, userId: string) => `ft.variant.${userId}.${treeId}`;
 
@@ -59,6 +64,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [invitePerson, setInvitePerson] = useState<Id | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
 
   const variant = supportedVariant(variantChoice ?? state?.settings.defaultVariant);
@@ -78,6 +85,12 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const namer = useMemo(() => (state ? createNamer(state, variant) : () => ''), [state, variant]);
   const kinship = useMemo(() => (state ? createKinship(state, viewerPersonId, variant, userId) : () => null), [state, viewerPersonId, variant, userId]);
   const people = useMemo(() => (state ? realPersons(state) : []), [state]);
+  /** Profile photo per person, for avatars (only photos with a thumbnail: avatars never load a full photo). */
+  const photos = useMemo(() => {
+    const out = new Map<Id, Id>();
+    if (state) for (const [pid, m] of profilePhotoMap(state)) if (m.thumb) out.set(pid, m.id);
+    return out;
+  }, [state]);
 
   const selectedId = personId && state?.persons[personId] && state.persons[personId].deletedAt === undefined ? personId : null;
 
@@ -183,6 +196,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
                   panelOpen={!!selectedId}
                   rootRequest={rootRequest}
                   importSeq={importSeq}
+                  photos={photos}
                 />
               ) : (
                 <p className="content muted">{t('tree.empty')}</p>
@@ -190,7 +204,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             </>
           )
         ) : tab === 'people' ? (
-          <PeopleList state={state} variant={variant} namer={namer} kinship={kinship} viewerPersonId={viewerPersonId} onSelect={select} />
+          <PeopleList treeId={treeId} photos={photos} state={state} variant={variant} namer={namer} kinship={kinship} viewerPersonId={viewerPersonId} onSelect={select} />
         ) : tab === 'invite' ? (
           <InvitePanel treeId={treeId} treeName={treeName} state={state} role={role} namer={namer} presetPersonId={invitePerson} />
         ) : (
@@ -201,10 +215,19 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
       {menuOpen && (
         <TreeMenu
           blocker={blocker}
+          canCopyPhotos={isAdmin(role)}
           onClose={() => setMenuOpen(false)}
           onImport={() => {
             setMenuOpen(false);
             setImportOpen(true);
+          }}
+          onCopyPhotos={() => {
+            setMenuOpen(false);
+            setCopyOpen({});
+          }}
+          onNotes={() => {
+            setMenuOpen(false);
+            setNotesOpen(true);
           }}
         />
       )}
@@ -221,13 +244,40 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setImportSeq((n) => n + 1);
             setTab(view === 'people' ? 'people' : 'tree');
           }}
+          onCopyPhotos={(list) => {
+            setImportOpen(false);
+            forgetExplorerPrefs(userId, treeId);
+            setImportSeq((n) => n + 1);
+            setTab('tree');
+            setCopyOpen({ photos: list });
+          }}
         />
+        </Suspense>
+      )}
+      {copyOpen && state && (
+        <Suspense fallback={null}>
+          <CopyPhotos
+            treeId={treeId}
+            treeName={treeName}
+            state={state}
+            userId={userId}
+            namer={namer}
+            submit={submit}
+            onClose={() => setCopyOpen(null)}
+            {...(copyOpen.photos ? { initial: copyOpen.photos } : {})}
+          />
+        </Suspense>
+      )}
+      {notesOpen && state && (
+        <Suspense fallback={null}>
+          <TreeNotes state={state} onClose={() => setNotesOpen(false)} />
         </Suspense>
       )}
 
       {state && selectedId && tab === 'tree' && (
         <PersonPanel
           key={selectedId}
+          treeId={treeId}
           state={state}
           personId={selectedId}
           userId={userId}
@@ -278,10 +328,35 @@ function Onboarding({ canAdd, onSubmit, onImport }: { canAdd: boolean; onSubmit(
 }
 
 /** Tree actions. Import is offered to the owner of an empty tree, and explained otherwise. */
-function TreeMenu({ blocker, onClose, onImport }: { blocker: ImportBlocker | null; onClose(): void; onImport(): void }) {
+function TreeMenu({
+  blocker,
+  canCopyPhotos,
+  onClose,
+  onImport,
+  onCopyPhotos,
+  onNotes,
+}: {
+  blocker: ImportBlocker | null;
+  canCopyPhotos: boolean;
+  onClose(): void;
+  onImport(): void;
+  onCopyPhotos(): void;
+  onNotes(): void;
+}) {
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
       <div className="stack">
+        <button type="button" className="button button-secondary" onClick={onNotes}>
+          {t('treeMenu.notes')}
+        </button>
+        <button type="button" className="button button-secondary" disabled={!canCopyPhotos} onClick={onCopyPhotos} aria-describedby={canCopyPhotos ? undefined : 'tree-menu-copy-why'}>
+          {t('treeMenu.copyPhotos')}
+        </button>
+        {!canCopyPhotos && (
+          <p id="tree-menu-copy-why" className="muted small">
+            {t('treeMenu.copyPhotosNotAdmin')}
+          </p>
+        )}
         <button type="button" className="button button-secondary" disabled={blocker !== null} onClick={onImport} aria-describedby={blocker ? 'tree-menu-import-why' : undefined}>
           {t('treeMenu.import')}
         </button>

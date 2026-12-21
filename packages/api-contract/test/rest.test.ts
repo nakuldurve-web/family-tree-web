@@ -351,6 +351,8 @@ describe('route table', () => {
         'POST /auth/logout-all',
         // Import.
         'POST /trees/:id/import',
+        // Copying photos from the old site.
+        'POST /trees/:id/media/fetch-remote',
       ].sort(),
     );
   });
@@ -460,6 +462,7 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   acceptInvite: { response: { treeId: 't1', claimId: 'c1' } },
   mediaUploadUrl: { request: { kind: 'photo', mime: 'image/jpeg', bytes: 10, personIds: ['p1'], caption: 'c' }, response: { mediaId: 'm1', uploadUrl: 'https://r2.example/put', storageKey: 'trees/t1/m1', expiresAt: NOW } },
   mediaUrl: { response: { url: 'https://r2.example/get', expiresAt: NOW } },
+  fetchRemoteMedia: { request: { url: 'https://lh3.googleusercontent.com/abc=s0' } },
   removalRequest: { request: { treeHint: 'Ab3dE6gh', personDescription: 'My grandmother', requesterName: 'Meera', requesterContact: 'meera@example.com', reason: 'No consent' }, response: { requestId: 'r1' } },
   exportTree: {},
   checkout: { request: { plan: 'family', provider: 'stripe', period: 'year' }, response: { url: 'https://checkout.stripe.com/c/pay/x' } },

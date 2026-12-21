@@ -20,6 +20,11 @@
  *   record's uploader, with the same kind, MIME type and byte size ('invalid'
  *   otherwise). storageKey, mime and bytes never change once stored, and an
  *   item whose file was purged cannot be restored or created again ('invalid').
+ *   A thumbnail (MediaItem.thumb) is a second upload of the same uploader: its
+ *   key must be this tree's key of another media id that was uploaded through
+ *   the protocol (as kind 'photo', an image type, the same size) and that no
+ *   record uses yet, neither as an item nor as a thumbnail; it is fixed when
+ *   the record is created (legacy "external:" records have none).
  * - Deleted accounts (when the TreeDO passes `departed`): account deletion
  *   takes the user out of the tree with one server batch (TreeDO.removeUser)
  *   that erases their display name and ends their claims. Only the server may
@@ -73,22 +78,62 @@ export function editorCount(state: TreeState): number {
   return n;
 }
 
-/** Bytes of the tree's media that are not deleted. */
+/** Bytes of the tree's media that are not deleted (thumbnails included). */
 export function mediaBytes(state: TreeState): number {
   let n = 0;
-  for (const m of Object.values(state.media)) if (m.deletedAt === undefined && Number.isFinite(m.bytes) && m.bytes > 0) n += m.bytes;
+  for (const m of Object.values(state.media)) {
+    if (m.deletedAt !== undefined) continue;
+    if (Number.isFinite(m.bytes) && m.bytes > 0) n += m.bytes;
+    const t = m.thumb?.bytes;
+    if (t !== undefined && Number.isFinite(t) && t > 0) n += t;
+  }
   return n;
 }
 
+/**
+ * The media id whose upload a storage key of this tree names ("trees/<tree>/media/<id>"),
+ * or null when the key is not one of this tree's own keys.
+ */
+export function ownMediaId(treeId: string, key: string): string | null {
+  const id = key.slice(key.lastIndexOf('/') + 1);
+  try {
+    return mediaStorageKey(treeId, id) === key ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+const sameThumb = (a: MediaItem['thumb'], b: MediaItem['thumb']): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.storageKey === b.storageKey && a.mime === b.mime && a.bytes === b.bytes);
+
 const MB = 1_000_000;
 
-function checkMediaChange(p: CommitProposal, ch: RecordChange, rules: MediaRules): PolicyRejection | null {
+function checkThumb(p: CommitProposal, ch: RecordChange, value: MediaItem, rules: MediaRules, thumbsInCommit: Set<string>): PolicyRejection | null {
+  const thumb = value.thumb;
+  if (thumb === undefined) return null;
+  const thumbId = ownMediaId(rules.treeId, thumb.storageKey);
+  if (thumbId === null || thumbId === ch.id) return { code: 'forbidden', message: "a thumbnail must be stored under this tree's own key for another upload" };
+  if (rules.purged(thumbId)) return { code: 'invalid', message: "this thumbnail's file was deleted permanently" };
+  if (Object.prototype.hasOwnProperty.call(p.after.media, thumbId) || thumbsInCommit.has(thumbId)) {
+    return { code: 'invalid', message: 'this thumbnail file is already used by another media item' };
+  }
+  thumbsInCommit.add(thumbId);
+  if (p.source === 'server') return null;
+  const up = rules.upload(thumbId);
+  if (!up || up.status !== 'uploaded') return { code: 'invalid', message: 'no uploaded file matches this thumbnail; upload it first (or it is already used)' };
+  if (up.kind !== 'photo' || !up.mime.startsWith('image/') || up.mime !== thumb.mime || up.bytes !== thumb.bytes || up.userId !== value.uploadedBy) {
+    return { code: 'invalid', message: "the thumbnail's type, size and uploader must match its upload (an image uploaded as a photo)" };
+  }
+  return null;
+}
+
+function checkMediaChange(p: CommitProposal, ch: RecordChange, rules: MediaRules, thumbsInCommit: Set<string>): PolicyRejection | null {
   const value = ch.value as MediaItem | null;
   const previous = ch.previous as MediaItem | null;
   if (value === null) return null;
   if (previous !== null) {
-    if (value.storageKey !== previous.storageKey || value.mime !== previous.mime || value.bytes !== previous.bytes) {
-      return { code: 'invalid', message: "a media item's file, type and size cannot change; upload a new item instead" };
+    if (value.storageKey !== previous.storageKey || value.mime !== previous.mime || value.bytes !== previous.bytes || !sameThumb(value.thumb, previous.thumb)) {
+      return { code: 'invalid', message: "a media item's file, thumbnail, type and size cannot change; upload a new item instead" };
     }
     if (previous.deletedAt !== undefined && value.deletedAt === undefined && rules.purged(ch.id)) {
       return { code: 'invalid', message: "this media item's file was deleted permanently; it cannot be restored" };
@@ -96,6 +141,7 @@ function checkMediaChange(p: CommitProposal, ch: RecordChange, rules: MediaRules
     return null;
   }
   if (value.storageKey.startsWith(EXTERNAL_KEY_PREFIX)) {
+    if (value.thumb !== undefined) return { code: 'invalid', message: 'an external media reference has no thumbnail' };
     if (p.source === 'server' || activeMember(p.before, p.actor)?.role === 'owner') return null;
     return { code: 'forbidden', message: 'only the owner can add external media references' };
   }
@@ -107,13 +153,15 @@ function checkMediaChange(p: CommitProposal, ch: RecordChange, rules: MediaRules
   }
   if (value.storageKey !== own) return { code: 'forbidden', message: "media must be stored under this tree's own key for the item (upload it first)" };
   if (rules.purged(ch.id)) return { code: 'invalid', message: "this media item's file was deleted permanently" };
-  if (p.source === 'server') return null;
-  const up = rules.upload(ch.id);
-  if (!up || up.status !== 'uploaded') return { code: 'invalid', message: 'no uploaded file matches this media item; upload it first' };
-  if (up.bytes !== value.bytes || up.mime !== value.mime || up.kind !== value.kind || up.userId !== value.uploadedBy) {
-    return { code: 'invalid', message: "the media item's kind, type, size and uploader must match its upload" };
+  if (thumbsInCommit.has(ch.id)) return { code: 'invalid', message: 'this file is already used as a thumbnail' };
+  if (p.source !== 'server') {
+    const up = rules.upload(ch.id);
+    if (!up || up.status !== 'uploaded') return { code: 'invalid', message: 'no uploaded file matches this media item; upload it first' };
+    if (up.bytes !== value.bytes || up.mime !== value.mime || up.kind !== value.kind || up.userId !== value.uploadedBy) {
+      return { code: 'invalid', message: "the media item's kind, type, size and uploader must match its upload" };
+    }
   }
-  return null;
+  return checkThumb(p, ch, value, rules, thumbsInCommit);
 }
 
 const DEPARTED: PolicyRejection = { code: 'forbidden', message: 'this account was deleted: its membership, name and claims cannot be brought back or changed' };
@@ -168,6 +216,8 @@ const MINOR: PolicyRejection = { code: 'forbidden', message: MINOR_NODE_MESSAGE 
 export function checkPolicy(p: CommitProposal, limits: PlanLimits, mediaRules?: PolicyRules): PolicyRejection | null {
   let members = false;
   let media = false;
+  /** Thumbnail uploads used by records this commit creates (one file serves one record). */
+  const thumbsInCommit = new Set<string>();
   const departed = p.source !== 'server' ? mediaRules?.departed?.bind(mediaRules) : undefined;
   const today = p.source !== 'server' ? mediaRules?.today?.() : undefined;
   for (const ch of p.changes) {
@@ -192,7 +242,7 @@ export function checkPolicy(p: CommitProposal, limits: PlanLimits, mediaRules?: 
       }
     } else if (ch.entity === 'media') {
       media = true;
-      const refusal = mediaRules ? checkMediaChange(p, ch, mediaRules) : null;
+      const refusal = mediaRules ? checkMediaChange(p, ch, mediaRules, thumbsInCommit) : null;
       if (refusal) return refusal;
     }
   }

@@ -62,7 +62,8 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
 
 type ParamsArg<N extends RouteName> = Routes[N]['path'] extends `${string}:${string}` ? { params: PathParams<Routes[N]['path']> } : { params?: undefined };
 type BodyArg<N extends RouteName> = Routes[N]['request'] extends null ? { body?: undefined } : { body: RouteRequest<N> };
-export type CallArgs<N extends RouteName> = ParamsArg<N> & BodyArg<N>;
+type QueryArg<N extends RouteName> = Routes[N]['query'] extends null ? { query?: undefined } : { query?: Record<string, string> };
+export type CallArgs<N extends RouteName> = ParamsArg<N> & BodyArg<N> & QueryArg<N> & { signal?: AbortSignal };
 
 export interface ApiClientOptions {
   fetch?: typeof fetch;
@@ -74,11 +75,13 @@ export function createApi(opts: ApiClientOptions = {}) {
   const doFetch: typeof fetch = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const base = opts.base ?? '';
 
-  async function call<N extends RouteName>(name: N, args: CallArgs<N>): Promise<RouteResponse<N>> {
+  /** Sends a request; answers the 2xx Response (body unread), throws ApiError otherwise. */
+  async function send<N extends RouteName>(name: N, args: CallArgs<N>): Promise<Response> {
     const route = ROUTES[name];
-    const a = args as { params?: Record<string, string>; body?: unknown };
-    const path = a.params ? buildPath(route.path, a.params as never) : route.path;
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const a = args as { params?: Record<string, string>; body?: unknown; query?: Record<string, string>; signal?: AbortSignal };
+    let path = a.params ? buildPath(route.path, a.params as never) : route.path;
+    if (a.query && Object.keys(a.query).length > 0) path += `?${new URLSearchParams(a.query).toString()}`;
+    const headers: Record<string, string> = { Accept: route.responseType === 'file' ? '*/*' : 'application/json' };
     let body: string | undefined;
     if (route.request !== null) {
       headers['Content-Type'] = 'application/json';
@@ -86,10 +89,12 @@ export function createApi(opts: ApiClientOptions = {}) {
     }
     let res: Response;
     try {
-      res = await doFetch(base + path, { method: route.method, headers, body, credentials: 'same-origin' });
+      res = await doFetch(base + path, { method: route.method, headers, body, credentials: 'same-origin', ...(a.signal ? { signal: a.signal } : {}) });
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
       throw new ApiError('network', err instanceof Error ? err.message : 'network error', 0);
     }
+    if (res.ok) return res;
     const retryAfter = parseRetryAfter(res.headers.get('Retry-After'));
     let json: unknown = undefined;
     const text = await res.text().catch(() => '');
@@ -100,14 +105,26 @@ export function createApi(opts: ApiClientOptions = {}) {
         json = undefined;
       }
     }
-    if (!res.ok) {
-      const parsed = ApiErrorBodySchema.safeParse(json);
-      if (parsed.success) {
-        const e = parsed.data.error;
-        throw new ApiError(e.code, e.message, res.status, retryAfter, e.issues);
+    const parsed = ApiErrorBodySchema.safeParse(json);
+    if (parsed.success) {
+      const e = parsed.data.error;
+      throw new ApiError(e.code, e.message, res.status, retryAfter, e.issues);
+    }
+    const code: ApiErrorCode = STATUS_CODES[res.status] ?? (res.status >= 500 ? 'internal' : 'bad-request');
+    throw new ApiError(code, `request failed (${res.status})`, res.status, retryAfter);
+  }
+
+  async function call<N extends RouteName>(name: N, args: CallArgs<N>): Promise<RouteResponse<N>> {
+    const route = ROUTES[name];
+    const res = await send(name, args);
+    let json: unknown = undefined;
+    const text = await res.text().catch(() => '');
+    if (text !== '') {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = undefined;
       }
-      const code: ApiErrorCode = STATUS_CODES[res.status] ?? (res.status >= 500 ? 'internal' : 'bad-request');
-      throw new ApiError(code, `request failed (${res.status})`, res.status, retryAfter);
     }
     if (route.response === null) return undefined as RouteResponse<N>;
     const parsed = route.response.safeParse(json);
@@ -117,6 +134,8 @@ export function createApi(opts: ApiClientOptions = {}) {
 
   return {
     call,
+    /** A file route (exports, fetch-remote): the 2xx Response with its body unread. */
+    file: send,
     /** Sign-in methods; an older server without the route offers email only. */
     async authMethods(): Promise<RouteResponse<'authMethods'>> {
       try {

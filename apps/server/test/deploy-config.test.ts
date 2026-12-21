@@ -21,8 +21,16 @@ const ENV_KEYS = ['TREE', 'DB', 'MEDIA', 'APP_ORIGIN', 'EMAIL_MODE', 'SESSION_SE
  * listed in .dev.vars.example.
  */
 const OPTIONAL_SECRETS = ['SCREEN_CODE_EMAILS', 'SCREEN_CODE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] as const satisfies readonly (keyof Env)[];
-// Compile-time check that the two lists cover all of Env (src/env.ts is the source of truth).
-const envKeysComplete: [Exclude<keyof Env, (typeof ENV_KEYS)[number] | (typeof OPTIONAL_SECRETS)[number]>] extends [never] ? true : never = true;
+/**
+ * Local test switches: never in wrangler.jsonc (any environment), passed on the `wrangler dev`
+ * command line by the e2e scripts. REMOTE_MEDIA_TEST_ORIGINS is also ignored on any request
+ * that did not arrive on a loopback host (src/remote-media.ts).
+ */
+const LOCAL_TEST_VARS = ['REMOTE_MEDIA_TEST_ORIGINS'] as const satisfies readonly (keyof Env)[];
+// Compile-time check that the lists cover all of Env (src/env.ts is the source of truth).
+const envKeysComplete: [Exclude<keyof Env, (typeof ENV_KEYS)[number] | (typeof OPTIONAL_SECRETS)[number] | (typeof LOCAL_TEST_VARS)[number]>] extends [never]
+  ? true
+  : never = true;
 
 /** Server paths that are not contract routes (src/app.ts and the modules it registers). */
 const NON_CONTRACT_PATHS = ['/health', '/invite/CODE', '/media/upload/TOKEN', '/media/file/TOKEN', '/trees/ID/sync', GOOGLE_START_PATH, GOOGLE_CALLBACK_PATH];
@@ -114,6 +122,15 @@ describe('wrangler.jsonc', () => {
       }
     }
     for (const key of OPTIONAL_SECRETS) expect(example).toMatch(new RegExp(`^${key}=$`, 'm'));
+  });
+
+  it('never sets the local test switches in any environment', () => {
+    for (const env of [config, ...DEPLOYED_ENVS.map(environment)]) {
+      for (const key of LOCAL_TEST_VARS) {
+        expect(env.vars ?? {}).not.toHaveProperty(key);
+        expect(env.secrets?.required ?? []).not.toContain(key);
+      }
+    }
   });
 
   it('serves the built web app from the same Worker, with every server path going to the Worker first', () => {

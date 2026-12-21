@@ -12,6 +12,7 @@ import type {
   Claim,
   EntityKind,
   Id,
+  MediaItem,
   Member,
   Millis,
   OpBody,
@@ -457,6 +458,13 @@ function deletePerson(d: Draft, id: Id, at: Millis): OpBody[] {
     if (rest.length === 0) {
       softDelete(d, 'media', m.id, at);
       inv.push(restoreBody('media', m.id));
+    } else if (m.profileFor?.includes(id)) {
+      // The profile choice goes with the person (profileFor stays within personIds).
+      const profileFor = m.profileFor.filter((x) => x !== id);
+      const next: MediaItem = { ...m, personIds: rest, profileFor };
+      if (profileFor.length === 0) delete next.profileFor;
+      d.set('media', m.id, next);
+      inv.push(patchBody('media', m.id, { personIds: m.personIds, profileFor: m.profileFor }));
     } else {
       d.set('media', m.id, { ...m, personIds: rest });
       inv.push(patchBody('media', m.id, { personIds: m.personIds }));
@@ -706,6 +714,7 @@ function mergePersons(d: Draft, b: BodyOf<'person.merge'>, ctx: ApplyContext): O
     if (!m || !isActive(m)) continue;
     const m2 = { ...m, personIds: swapIds(m.personIds) };
     if (m.audience !== undefined) m2.audience = swapAudience(m.audience);
+    if (m.profileFor !== undefined) m2.profileFor = swapIds(m.profileFor);
     t.set('media', mid, m2);
   }
 

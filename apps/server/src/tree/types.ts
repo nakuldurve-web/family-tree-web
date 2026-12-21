@@ -169,4 +169,8 @@ export interface MediaReserveRpc {
 }
 
 /** TreeDO.mediaFor's answer: whether the caller may download the item. */
-export type MediaAccessRpc = { status: 'no-tree' } | { status: 'no-item' } | { status: 'ok'; mime: string };
+export type MediaAccessRpc =
+  | { status: 'no-tree' }
+  | { status: 'no-item' }
+  /** `fileId`: the media id whose file to serve (the item's own, or its thumbnail's upload). */
+  | { status: 'ok'; mime: string; fileId: string };

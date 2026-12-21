@@ -3,7 +3,7 @@
  * Records are checked against a closed shape: unknown fields are rejected so
  * that nothing the privacy projection does not know about can be stored.
  */
-import { ATTRIBUTE_GROUPS, FIELD_GROUPS, RECORD_LIMITS } from '../model';
+import { ATTRIBUTE_GROUPS, FIELD_GROUPS, RECORD_LIMITS, SOURCE_HASH_PATTERN } from '../model';
 import type {
   AttributeGroup,
   Audience,
@@ -216,6 +216,9 @@ const isAttrValue = (v: unknown): boolean => v === null || isText(v) || isNum(v)
 const isTextRecord = (v: unknown): boolean => isObj(v) && Object.values(v).every(isText);
 const isNonEmptyToken = (v: unknown): boolean => isToken(v) && v.length > 0;
 const isStorageKey = (v: unknown): boolean => isStr(v) && v.length <= RECORD_LIMITS.storageKey;
+const isMediaThumb = (v: unknown): boolean =>
+  isObj(v) && Object.keys(v).length === 3 && isStorageKey(v.storageKey) && isToken(v.mime) && isNonNegInt(v.bytes);
+const isSourceHash = (v: unknown): boolean => isStr(v) && SOURCE_HASH_PATTERN.test(v);
 
 export const ENTITY_SHAPES: Readonly<Record<EntityKind, Shape>> = {
   person: {
@@ -307,6 +310,9 @@ export const ENTITY_SHAPES: Readonly<Record<EntityKind, Shape>> = {
     personIds: req(isUniqueIdArray),
     caption: opt(isText),
     audience: opt(isAudience),
+    thumb: opt(isMediaThumb),
+    profileFor: opt(isUniqueIdArray),
+    sourceHash: opt(isSourceHash),
     uploadedBy: req(isUserRef),
     createdAt: req(isMillis),
     deletedAt: opt(isMillis),

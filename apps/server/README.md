@@ -19,6 +19,7 @@ live in D1, and media in a private R2 bucket. The architecture is in
 | `SCREEN_CODE_EMAILS` | secret (optional) | Test sign-in: the invited testers' addresses, separated by commas or spaces |
 | `SCREEN_CODE_KEY` | secret (optional) | Test sign-in: the testers' shared key, at least 12 characters. Anyone with it can sign in as any listed address, so it is for private testing only |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets (optional) | "Sign in with Google" (`src/auth/google.ts`); off unless both are set |
+| `REMOTE_MEDIA_TEST_ORIGINS` | local `--var` only | Browser tests of "Copy photos from the old site": loopback origins `fetch-remote` may also fetch from, honoured only on requests to a loopback host (`src/remote-media.ts` `testOrigins`). A config test keeps it out of every environment in `wrangler.jsonc` |
 
 The optional secrets are never in `wrangler.jsonc` (so `wrangler deploy` does not demand
 them); set them with `npx wrangler secret put <NAME> --env <env>` where wanted, or in
@@ -272,6 +273,25 @@ pnpm run db:migrate:production && pnpm run deploy:production
   so use it only for debugging.
 
 ## Importing a family file
+
+`POST /trees/:id/media/fetch-remote` (contract route `fetchRemoteMedia`; `src/remote-media.ts`)
+fetches one photo from the old family site's hosts and answers its bytes, for the web app's
+"Copy photos from the old site" (the app then resizes and uploads it like any photo). Owner
+and admins only, 600 calls an hour per user. The URL must pass `checkRemoteMediaUrl`
+(`@ft/api-contract`): https, no credentials or port, and an allowlisted host (the old site's
+R2 bucket, `drive.google.com`, `drive.usercontent.google.com`, `lh<digit>.googleusercontent.com`,
+`*.storage.live.com`). Redirects are followed by hand, at most 3, each target checked again;
+20 s timeout; at most 20 MB (by Content-Length and while reading); the Content-Type must be
+an image or generic binary and the first bytes JPEG, PNG, GIF or WebP, which becomes the
+answer's type. Errors: 'bad-request' (address not allowed), 'gone' (the old host answered
+401/403/404/410), 'unsupported-media-type', 'payload-too-large', 'unavailable'. The URL is
+never logged.
+
+Photo thumbnails (`MediaItem.thumb`) are a second upload of kind photo, bound to the photo
+in the same record by `src/tree/policy.ts` (`checkThumb`: an own uploaded, unused key of
+the same uploader, mime and size) and served by `mediaUrl` with `?variant=thumb`. They count
+in the quota, are marked recorded and purged with the photo, erased with it, and copied by
+`restoreBackup`.
 
 `POST /trees/:id/import` (contract route `importTree`; `src/import.ts`, `TreeDO.importRecords`,
 `src/tree/import.ts`) loads the records of a family file into a new, empty tree. The web

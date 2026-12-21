@@ -86,3 +86,34 @@ describe('toImportRecords', () => {
     expect(toImportRecords(back, IMPORTER).counts.persons).toBe(Object.keys(back.persons).length);
   });
 });
+
+describe('externalPhotos', () => {
+  it("lists the old site's photo links by imported person, and nothing else", async () => {
+    const { importLegacy } = await import('../src');
+    const { syntheticData } = await import('./legacy-fixture');
+    const { state } = importLegacy(syntheticData(), { owner: OWNER, now: NOW, treeName: 'Fictional', variant: 'india/mr', newId: counterIds() });
+    const photos = (await import('../src')).externalPhotos(state);
+    expect(photos.length).toBeGreaterThan(0);
+    for (const p of photos) {
+      expect(p.url).toMatch(/^https:\/\/images\.example\.com\//);
+      expect(p.personIds.length).toBeGreaterThan(0);
+      for (const pid of p.personIds) expect(state.persons[pid]).toBeDefined();
+      expect(state.media[p.mediaId]?.storageKey).toBe(`external:${p.url}`);
+    }
+    // The records sent to the server keep the people's ids, so a photo's people are found in the new tree.
+    const sent = new Set(toImportRecords(state, OWNER).records.persons.map((x) => x.id));
+    for (const p of photos) for (const pid of p.personIds) expect(sent.has(pid)).toBe(true);
+    // The duplicate row and the row naming nobody are not photos of anyone.
+    expect(new Set(photos.map((p) => p.url)).size).toBe(photos.length);
+    expect(photos.some((p) => p.url.includes('nobody'))).toBe(false);
+  });
+
+  it('skips private-storage media, deleted items and non-web links', async () => {
+    const { externalPhotos } = await import('../src');
+    const s = richTree();
+    s.media.ext1 = { id: 'ext1', kind: 'photo', storageKey: 'external:https://images.example.com/a.jpg', mime: 'image/jpeg', bytes: 0, personIds: ['sita'], uploadedBy: OWNER, createdAt: NOW };
+    s.media.ext2 = { ...s.media.ext1, id: 'ext2', storageKey: 'external:javascript:alert(1)' };
+    s.media.ext3 = { ...s.media.ext1, id: 'ext3', deletedAt: NOW };
+    expect(externalPhotos(s)).toEqual([{ mediaId: 'ext1', personIds: ['sita'], url: 'https://images.example.com/a.jpg' }]);
+  });
+});

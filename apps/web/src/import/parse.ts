@@ -15,7 +15,7 @@
  */
 import { MAX_IMPORT_BODY_BYTES, type ImportSource } from '@ft/api-contract';
 import type { TreeState, UserId } from '@ft/core';
-import { ImportError, importGedcom, importJson, importLegacy, toImportRecords, type ImportReport } from '@ft/import-export/portable';
+import { externalPhotos, ImportError, importGedcom, importJson, importLegacy, toImportRecords, type ExternalPhoto, type ImportReport } from '@ft/import-export/portable';
 import { ImportProblem, type ParsedImport } from './types';
 
 /** Files larger than this are refused before they are read (a family file is far smaller). */
@@ -75,31 +75,35 @@ function rethrow(err: unknown): never {
   throw new ImportProblem('unreadable', err instanceof Error ? err.message : String(err));
 }
 
-/** Reads, converts and prepares a family file (see the module doc). Throws ImportProblem. */
-export async function parseImportFile(file: { name: string; bytes: Uint8Array }, ctx: ParseContext): Promise<ParsedImport> {
+/** Reads and converts a family file into a tree state (no limits on what it holds). Throws ImportProblem. */
+async function readState(file: { name: string; bytes: Uint8Array }, ctx: ParseContext): Promise<{ source: ImportSource; state: TreeState; report: ImportReport | null }> {
   if (file.bytes.length > MAX_FILE_BYTES) throw new ImportProblem('file-too-large', 'file too large');
   if (file.bytes.length === 0) throw new ImportProblem('empty', 'empty file');
   const source = detectSource(file.name, file.bytes);
   if (source === 'xls') throw new ImportProblem('xls', 'old Excel format');
   if (source === null) throw new ImportProblem('unsupported', 'unsupported file');
 
-  let state: TreeState;
-  let report: ImportReport | null = null;
   try {
     const base = { owner: ctx.owner, now: ctx.now, treeName: ctx.treeName || 'Family tree' };
     if (source === 'legacy-xlsx') {
       const { parseLegacyWorkbook } = await import('./workbook');
       const data = await parseLegacyWorkbook(file.bytes);
-      ({ state, report } = importLegacy(data, { ...base, variant: 'india/mr' }));
-    } else if (source === 'gedcom') {
-      ({ state, report } = importGedcom(decodeText(file.bytes), base));
-    } else {
-      state = importJson(decodeText(file.bytes));
+      const r = importLegacy(data, { ...base, variant: 'india/mr' });
+      return { source, state: r.state, report: r.report };
     }
+    if (source === 'gedcom') {
+      const r = importGedcom(decodeText(file.bytes), base);
+      return { source, state: r.state, report: r.report };
+    }
+    return { source, state: importJson(decodeText(file.bytes)), report: null };
   } catch (err) {
     rethrow(err);
   }
+}
 
+/** Reads, converts and prepares a family file (see the module doc). Throws ImportProblem. */
+export async function parseImportFile(file: { name: string; bytes: Uint8Array }, ctx: ParseContext): Promise<ParsedImport> {
+  const { source, state, report } = await readState(file, ctx);
   const prepared = toImportRecords(state, ctx.owner);
   if (prepared.counts.persons === 0) throw new ImportProblem('no-people', 'no people');
   const bodyBytes = new TextEncoder().encode(JSON.stringify({ source, records: prepared.records })).length;
@@ -112,7 +116,18 @@ export async function parseImportFile(file: { name: string; bytes: Uint8Array },
     report: reportFacts(report),
     warnings: report?.warnings ?? [],
     bodyBytes,
+    photos: externalPhotos(state),
   };
   if (bodyBytes > MAX_IMPORT_BODY_BYTES) throw new ImportProblem('too-large', `${bodyBytes} bytes`);
   return parsed;
+}
+
+/**
+ * The old site's photos in a family file, with the converted tree they refer
+ * to (its own ids: match them to an existing tree with media/matcher.ts).
+ * Throws ImportProblem.
+ */
+export async function readLegacyPhotos(file: { name: string; bytes: Uint8Array }, ctx: ParseContext): Promise<{ state: TreeState; photos: ExternalPhoto[] }> {
+  const { state } = await readState(file, ctx);
+  return { state, photos: externalPhotos(state) };
 }

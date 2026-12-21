@@ -33,6 +33,7 @@
  */
 import { applyOp, projectState, type EntityKind, type Member, type OpBody, type TreeState, type UserId } from '@ft/core';
 import type { Today } from '@ft/tree-engine';
+import { thumbIdOf } from './media-store';
 
 /** The claimless admin the exposure is measured for. Not a valid user id (users have UUIDs). */
 export const ERASURE_VIEWER: UserId = '~admin-view';
@@ -180,7 +181,7 @@ function erasureOpsFor(state: TreeState, e: Exposure): OpBody[] {
 export interface ErasurePlan {
   /** Ops to put before the governance ops in the account's removal batch. */
   ops: OpBody[];
-  /** Media items erased as whole records: their files are deleted at once. */
+  /** Media items erased as whole records (and their thumbnails' upload ids): their files are deleted at once. */
   media: string[];
   /** Exposures that could not be erased (logged by the caller). */
   failed: Exposure[];
@@ -241,6 +242,14 @@ export function planErasure(state: TreeState, governance: OpBody[], ctx: { actor
       }
     }
   }
-  const media = [...erased.entries()].filter(([k, w]) => w === 'record' && k.startsWith('media\u0000')).map(([k]) => k.slice('media\u0000'.length));
+  const media: string[] = [];
+  for (const [k, w] of erased) {
+    if (w !== 'record' || !k.startsWith('media\u0000')) continue;
+    const id = k.slice('media\u0000'.length);
+    media.push(id);
+    // The item's thumbnail is a file of its own (MediaItem.thumb) and goes with it.
+    const thumb = thumbIdOf(Object.prototype.hasOwnProperty.call(state.media, id) ? state.media[id] : undefined);
+    if (thumb !== null) media.push(thumb);
+  }
   return { ops, media, failed: [...failed.values()] };
 }

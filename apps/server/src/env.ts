@@ -43,6 +43,13 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   /** "Sign in with Google": the OAuth client secret. */
   GOOGLE_CLIENT_SECRET?: string;
+  /**
+   * Local end-to-end tests only (src/remote-media.ts): loopback origins photos may be copied
+   * from, comma-separated (e.g. "http://127.0.0.1:8899"). Honoured only for requests that
+   * arrive on a loopback host, so it can never take effect on a deployed Worker; never set it
+   * in wrangler.jsonc (a deploy-config test checks).
+   */
+  REMOTE_MEDIA_TEST_ORIGINS?: string;
 }
 
 /** Hono environment of the app. */

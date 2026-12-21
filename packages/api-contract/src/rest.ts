@@ -53,6 +53,7 @@ import {
   UnionSchema,
 } from './records';
 import { checkMediaUpload, MediaMimeSchema } from './media';
+import { FetchRemoteMediaRequestSchema } from './remote-media';
 
 // ───────────── errors ─────────────
 
@@ -487,6 +488,10 @@ export const MediaParamsSchema = z.object({ id: IdSchema, mediaId: IdSchema }).s
 
 export const MediaUrlResponseSchema = z.object({ url: HttpUrlSchema, expiresAt: MillisSchema }).strict();
 
+/** Which file of a media item mediaUrl links to: the item itself, or its thumbnail (MediaItem.thumb). */
+export const MEDIA_VARIANTS = ['full', 'thumb'] as const;
+export const MediaUrlQuerySchema = z.object({ variant: z.enum(MEDIA_VARIANTS).default('full') }).strip();
+
 // ───────────── public ─────────────
 
 export const RemovalRequestSchema = z
@@ -846,15 +851,42 @@ export const ROUTES = {
     response: MediaUploadResponseSchema,
     responseType: 'json',
   },
+  /**
+   * A short-lived download URL for a media item in the caller's projection.
+   * `?variant=thumb` links to its thumbnail instead ('not-found' when it has none).
+   */
   mediaUrl: {
     method: 'GET',
     path: '/trees/:id/media/:mediaId/url',
     auth: 'session',
     params: MediaParamsSchema,
-    query: null,
+    query: MediaUrlQuerySchema,
     request: null,
     response: MediaUrlResponseSchema,
     responseType: 'json',
+  },
+  /**
+   * Copying photos from the old family website: the server fetches one photo
+   * from an allow-listed address (remote-media.ts: https only, exact hosts and
+   * patterns, every redirect re-checked, at most MAX_REMOTE_REDIRECTS) and
+   * answers its bytes, typed by their first bytes (JPEG, PNG, WebP or GIF).
+   * Nothing is stored: the client resizes the photo and uploads it through
+   * the normal media protocol. Owner and admins only ('forbidden'); rate
+   * limited per user. Errors: 'bad-request' (address not allowed, or a
+   * redirect to one), 'gone' (the remote answered 401/403/404/410: an expired
+   * or private link), 'unsupported-media-type' (not an image),
+   * 'payload-too-large' (over MAX_REMOTE_MEDIA_BYTES), 'unavailable'
+   * (timeout, network or remote failure). The address is never logged.
+   */
+  fetchRemoteMedia: {
+    method: 'POST',
+    path: '/trees/:id/media/fetch-remote',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: FetchRemoteMediaRequestSchema,
+    response: null,
+    responseType: 'file',
   },
   removalRequest: {
     method: 'POST',

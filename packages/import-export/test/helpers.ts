@@ -160,7 +160,20 @@ export function richTree(): TreeState {
   s.notes.note3 = { id: 'note3', personId: 'sita', body: 'Only for two people.', authorUserId: OWNER, createdAt: NOW, audience: { only: ['vinayak', 'shobha'] } };
   s.notes.note4 = { id: 'note4', body: 'The family originally came from Ratnagiri. @handle in text.', authorUserId: OWNER, createdAt: NOW };
 
-  s.media.m1 = { id: 'm1', kind: 'photo', storageKey: 'trees/t1/photo-1.jpg', mime: 'image/jpeg', bytes: 1234, personIds: ['ramchandra', 'sita'], caption: 'Wedding', uploadedBy: OWNER, createdAt: NOW };
+  s.media.m1 = {
+    id: 'm1',
+    kind: 'photo',
+    storageKey: 'trees/t1/photo-1.jpg',
+    mime: 'image/jpeg',
+    bytes: 1234,
+    personIds: ['ramchandra', 'sita'],
+    caption: 'Wedding',
+    thumb: { storageKey: 'trees/t1/photo-1-thumb.jpg', mime: 'image/jpeg', bytes: 99 },
+    profileFor: ['sita'],
+    sourceHash: `sha256:${'5e'.repeat(32)}`,
+    uploadedBy: OWNER,
+    createdAt: NOW,
+  };
 
   s.settings.founderIds = ['ramchandra'];
   const problems = validateState(s);

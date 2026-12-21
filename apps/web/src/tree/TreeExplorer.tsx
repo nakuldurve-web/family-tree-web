@@ -68,6 +68,8 @@ interface Props {
   rootRequest: { personId: Id; seq: number } | null;
   /** A family file was just imported: show Everyone, fitted. */
   importSeq: number;
+  /** Profile photo (media id) per person, for the cards. */
+  photos?: ReadonlyMap<Id, Id>;
 }
 
 export function TreeExplorer(props: Props) {
@@ -207,6 +209,8 @@ export function TreeExplorer(props: Props) {
       <TreeView
         ref={tree}
         state={state}
+        treeId={treeId}
+        {...(props.photos ? { photos: props.photos } : {})}
         layout={view.layout}
         viewKey={viewKey}
         savedView={saved && saved.key === viewKey ? saved : undefined}

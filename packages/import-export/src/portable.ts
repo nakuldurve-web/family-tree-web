@@ -23,4 +23,4 @@ export { parseLegacyName, type ParsedLegacyName } from './legacy/names';
 export { classifyTooltip, isTooltipPlaceholder, type TooltipParts } from './legacy/tooltip';
 
 export { formatImportReport, type FormatReportOptions } from './report';
-export { toImportRecords, type PreparedImport } from './records';
+export { externalPhotos, toImportRecords, type ExternalPhoto, type PreparedImport } from './records';

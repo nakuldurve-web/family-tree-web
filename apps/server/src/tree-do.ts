@@ -35,13 +35,14 @@ import {
   MAX_OPEN_UPLOADS_PER_USER,
   MediaUploads,
   pendingSuggestionMedia,
+  thumbIdOf,
   UPLOAD_URL_TTL_MS,
 } from './tree/media-store';
 import { planErasure, releasedBy, type ErasurePlan } from './tree/erasure';
 import { planImport } from './tree/import';
 import { deletedAccounts, initialPayload, writeMirrorPayload, type MirrorPayload } from './tree/mirror';
 import { nameRulesFor } from './tree/names';
-import { checkPolicy, EXTERNAL_KEY_PREFIX, mediaBytes, type PolicyRules } from './tree/policy';
+import { checkPolicy, EXTERNAL_KEY_PREFIX, mediaBytes, ownMediaId, type PolicyRules } from './tree/policy';
 import { dayKey, SqlTreeStore, WAKE_HISTORY, type TreeMeta } from './tree/store';
 import {
   completeLimits,
@@ -738,7 +739,14 @@ export class TreeDO extends DurableObject<Env> {
       const media: TreeState['media'] = {};
       for (const [mediaId, m] of Object.entries(state.media)) {
         const own = oldKey(mediaId) === m.storageKey;
-        Object.defineProperty(media, mediaId, { value: own ? { ...m, storageKey: mediaStorageKey(target.treeId, mediaId) } : m, enumerable: true, writable: true, configurable: true });
+        let value = own ? { ...m, storageKey: mediaStorageKey(target.treeId, mediaId) } : m;
+        // A thumbnail is a file of its own under the old tree's folder: copied and re-pointed too.
+        const thumbId = m.thumb ? ownMediaId(backup.treeId, m.thumb.storageKey) : null;
+        if (m.thumb && thumbId) {
+          value = { ...value, thumb: { ...m.thumb, storageKey: mediaStorageKey(target.treeId, thumbId) } };
+          if (!purged.has(thumbId)) copy.add(thumbId);
+        }
+        Object.defineProperty(media, mediaId, { value, enumerable: true, writable: true, configurable: true });
         if (own && !purged.has(mediaId)) copy.add(mediaId);
       }
       for (const mediaId of copy) {
@@ -1145,17 +1153,21 @@ export class TreeDO extends DurableObject<Env> {
    * own uploader (so reviewers can see a contributor's photo before approving
    * it, but nobody can unlock someone else's upload by proposing a record for it).
    */
-  async mediaFor(userId: string, mediaId: string): Promise<MediaAccessRpc> {
+  async mediaFor(userId: string, mediaId: string, variant: 'full' | 'thumb' = 'full'): Promise<MediaAccessRpc> {
     const engine = this.engine;
     if (!engine || !activeMember(engine.state, userId)) return { status: 'no-tree' };
     const projected = this.projectionFor(engine, userId);
     const item = Object.prototype.hasOwnProperty.call(projected.media, mediaId) ? projected.media[mediaId] : undefined;
     if (item) {
       if (item.deletedAt !== undefined || item.storageKey.startsWith(EXTERNAL_KEY_PREFIX)) return { status: 'no-item' };
-      return { status: 'ok', mime: item.mime };
+      if (variant === 'full') return { status: 'ok', mime: item.mime, fileId: mediaId };
+      // The thumbnail is part of the item's record: whoever sees the item sees it, nobody else.
+      const thumbId = item.thumb && this.treeId ? ownMediaId(this.treeId, item.thumb.storageKey) : null;
+      return item.thumb && thumbId ? { status: 'ok', mime: item.thumb.mime, fileId: thumbId } : { status: 'no-item' };
     }
+    if (variant !== 'full') return { status: 'no-item' };
     const upload = this.media?.get(mediaId);
-    if (upload?.status === 'uploaded' && heldBySuggestion(pendingSuggestionMedia(projected), upload)) return { status: 'ok', mime: upload.mime };
+    if (upload?.status === 'uploaded' && heldBySuggestion(pendingSuggestionMedia(projected), upload)) return { status: 'ok', mime: upload.mime, fileId: mediaId };
     return { status: 'no-item' };
   }
 
@@ -1199,8 +1211,13 @@ export class TreeDO extends DurableObject<Env> {
       else media.drop(mediaId); // a reservation that never had a file
     }
     const pending = pendingSuggestionMedia(engine.state);
+    const thumbs = new Set<string>();
+    for (const m of Object.values(engine.state.media)) {
+      const t = thumbIdOf(m);
+      if (t !== null) thumbs.add(t);
+    }
     for (const id of media.orphans(now)) {
-      if (Object.prototype.hasOwnProperty.call(engine.state.media, id)) {
+      if (Object.prototype.hasOwnProperty.call(engine.state.media, id) || thumbs.has(id)) {
         media.markRecorded(id);
         continue;
       }
@@ -1213,6 +1230,9 @@ export class TreeDO extends DurableObject<Env> {
     for (const id of unseen) media.noteDeletion(id, now);
     for (const m of expired) {
       if (!media.isPurged(m.id)) targets.push({ key: m.storageKey, id: m.id, purge: true });
+      // The thumbnail's file goes with its item.
+      const thumbId = m.thumb ? ownMediaId(treeId, m.thumb.storageKey) : null;
+      if (m.thumb && thumbId && !media.isPurged(thumbId)) targets.push({ key: m.thumb.storageKey, id: thumbId, purge: true });
     }
     if (targets.length === 0) return;
     // Marked purged before the first await (see MediaUploads.markPurged): a record created or

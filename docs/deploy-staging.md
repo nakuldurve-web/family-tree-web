@@ -284,11 +284,12 @@ bring over the old family website's spreadsheet after deploying:
    in your clone of this repository). The file is read in your browser; only the family
    records are sent to the server, and nothing is written to the repository.
 4. Check the preview: how many people, couples, parent links and notes it found, the photos
-   it leaves out (photos are not imported yet), and the list of things to check after
+   it leaves out (they are copied in the next step), and the list of things to check after
    importing (guessed sexes, merged duplicates, odd names). The list names your relatives;
    it stays in your browser.
-5. Tap **Import N people**. When it is done, tap **Find myself in the list**, pick yourself
-   and tap **This is me**. The tree then shows what you call everyone.
+5. Tap **Import N people**. When it is done, the screen offers **Copy N photos from the old
+   site** if the spreadsheet links photos (see the next section), then **Find myself in the
+   list**: pick yourself and tap **This is me**. The tree then shows what you call everyone.
 
 The same button takes a GEDCOM file (`.ged`, exported from Ancestry, MyHeritage,
 FamilySearch, Gramps and most family tree programs) or a backup downloaded from this app
@@ -302,6 +303,46 @@ imports in well under a second of server time in local tests (2,000 people: abou
 25,000 people: about 4 s, measured locally). A very large file may exceed the Free plan's
 limit; if the import then fails with a server error, nothing was stored in most cases, but
 if the tree shows some of the people, delete it and import into a new tree on the Paid plan.
+
+## Copy photos from the old site
+
+The old website showed photos straight from Google Photos, OneDrive, Google Drive and its
+own public R2 bucket. The app keeps photos private, so they are copied into the tree's own
+storage, where each photo is seen only by people allowed to see that person's photos. Only
+the tree's owner and admins can do this.
+
+**Right after the import** (step 5 above):
+
+1. Tap **Copy N photos from the old site**, then **Copy N photos**.
+2. Keep the window open while it works. It copies three photos at a time and shows a
+   progress bar; **Pause** and **Stop** keep what was copied so far.
+3. When it says **Finished**, look at **Photos that could not be copied**: "no longer at its
+   old address" means the old link is dead (nothing to copy); "the old site did not answer"
+   is worth **Try the failed ones again** later.
+
+**For a tree imported earlier** (or to finish a copy that was stopped):
+
+1. Open the tree's **⋯** menu and tap **Copy photos from the old site**.
+2. Tap **Choose the old site's spreadsheet** and pick `legacy/family-site/data.xlsx` again.
+   It is read in your browser; nothing is sent but the photos.
+3. The app matches the spreadsheet's people to the tree's people by their names (in English
+   and Devanagari), parents, spouses and sex. Confident matches are taken (open "N people
+   were found in this tree" to check them); under **Who are these people?** pick the right
+   person for each remaining one, or leave **Skip**.
+4. Tap **Copy N photos**. Photos copied before are skipped automatically (each copy
+   remembers a fingerprint of its old address, never the address itself), so running it
+   again only copies what is missing.
+
+Afterwards each person's first photo is their profile photo (on the tree cards, in their
+panel and in the People list). Open a photo and tap **Use as profile photo** to choose
+another, and use **Who can see it** to restrict a photo to editors, admins or the person
+themselves. The old links themselves stay public until the old site and its bucket are
+taken down: do that once the copy is complete.
+
+Photos can also be added in the app: open a person and tap **Add photo** (on a phone this
+offers the camera too). Photos are resized on the device to at most 2048 pixels and saved as
+JPEG. An iPhone's photo picker normally hands over a JPEG; a HEIC file the browser cannot
+open gets a short explanation of how to share it as JPEG instead.
 
 ## 13. Later changes
 
@@ -376,3 +417,11 @@ Open http://localhost:5173. Sign-in codes are printed in the server's terminal (
 `[email:log]`). To try Google sign-in locally, put `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET` in `apps/server/.dev.vars`. The redirect URI
 `http://localhost:5173/auth/google/callback` must be in the Google client (step 4 above).
+
+To try "Copy photos from the old site" locally without touching the real photo hosts, the
+browser test `pnpm --filter @ft/web e2e:photos` serves generated photos from
+`http://127.0.0.1:8899`; start the server with
+`cd apps/server && pnpm dev --port 8787 --var EMAIL_MODE:screen --var REMOTE_MEDIA_TEST_ORIGINS:http://127.0.0.1:8899`
+(the test's header has the full steps).
+`REMOTE_MEDIA_TEST_ORIGINS` works only for loopback addresses on a server reached at a
+loopback address, and must never be set in `wrangler.jsonc` (a test checks this).

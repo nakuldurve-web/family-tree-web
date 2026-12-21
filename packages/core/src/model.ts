@@ -257,6 +257,21 @@ export interface Place {
 
 export type MediaKind = 'photo' | 'document' | 'audio' | 'video';
 
+/**
+ * A smaller copy of a media item's file (a photo's thumbnail), stored as a file of its own.
+ * It is part of the item's record, so it is shown exactly to whoever sees the item and never
+ * to anyone else. Hosts decide what the key may be (the server binds it to an upload).
+ */
+export interface MediaThumb {
+  /** Object key in private storage. Never a public URL. */
+  storageKey: string;
+  mime: string;
+  bytes: number;
+}
+
+/** Format of `MediaItem.sourceHash`: "sha256:" and 64 lower-case hex digits. */
+export const SOURCE_HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
+
 export interface MediaItem {
   id: Id;
   kind: MediaKind;
@@ -268,6 +283,21 @@ export interface MediaItem {
   caption?: string;
   /** Overrides the people's 'media' audience when set. */
   audience?: Audience;
+  /** A small copy of the file for lists and avatars (see `MediaThumb`). */
+  thumb?: MediaThumb;
+  /**
+   * The people this item is the profile photo of; each must also be in `personIds`
+   * (validateState). Kept on the item rather than on the person so that it is visible exactly
+   * when the item is: a viewer who cannot see the photo cannot learn it was chosen. When
+   * several visible items name a person, clients use the newest.
+   */
+  profileFor?: Id[];
+  /**
+   * Where the file was copied from, as "sha256:<hex>" of the source URL (see
+   * `SOURCE_HASH_PATTERN`), so a copy is never made twice. A hash, never the URL: the old
+   * address may still serve the file publicly.
+   */
+  sourceHash?: string;
   /** Authorship (see `AUTHORSHIP_FIELDS`); the uploader always sees the item. */
   uploadedBy: UserId;
   createdAt: Millis;
