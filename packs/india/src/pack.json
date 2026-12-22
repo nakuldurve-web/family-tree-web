@@ -287,6 +287,21 @@
           "H~engaged~former": "ex-fiancé", "W~engaged~former": "ex-fiancée", "Sp~engaged~former": "ex-fiancé(e)"
         }
       },
+      "compounds": {
+        "mr": {
+          "F.F": { "word": "आजोबा", "oblique": "आजोबां", "gender": "n" }, "M.F": { "word": "आजोबा", "oblique": "आजोबां", "gender": "n" }, "F.M": "आजी", "M.M": "आजी",
+          "F.F.F": { "word": "पणजोबा", "oblique": "पणजोबां", "gender": "n" }, "F.F.M": "पणजी",
+          "S.S": { "word": "नातू", "oblique": "नातवा" }, "D.S": { "word": "नातू", "oblique": "नातवा" }, "S.D": { "word": "नात", "oblique": "नाती" }, "D.D": { "word": "नात", "oblique": "नाती" }
+        },
+        "hi": {
+          "F.F": "दादा", "F.M": "दादी", "M.F": "नाना", "M.M": "नानी", "F.F.F": "परदादा", "F.F.M": "परदादी",
+          "S.S": { "word": "पोता", "oblique": "पोते" }, "S.D": "पोती", "D.S": "नाती", "D.D": "नातिन"
+        },
+        "en-IN": {
+          "F.F": "grandfather", "F.M": "grandmother", "M.F": "maternal grandfather", "M.M": "maternal grandmother", "F.F.F": "great-grandfather", "F.F.M": "great-grandmother",
+          "S.S": "grandson", "D.S": "grandson", "S.D": "granddaughter", "D.D": "granddaughter"
+        }
+      },
       "possessive": {
         "mr": { "m": "{owner}चा {thing}", "f": "{owner}ची {thing}", "n": "{owner}चे {thing}", "oblique": "{owner}च्या {thing}" },
         "hi": {

@@ -1,6 +1,6 @@
 import { Fragment, useId, useMemo, useState } from 'react';
 import type { Id, Op, OpBody, Role, Sex, TreeState, UserId } from '@ft/core';
-import { createKinship, VARIANTS, type Namer } from '../domain/culture';
+import { createKinship, type Namer } from '../domain/culture';
 import { eventOf, formatDate, lifeYears } from '../domain/dates';
 import {
   addChildOp,
@@ -30,6 +30,7 @@ import { Avatar } from '../ui/Avatar';
 import { NoteList, notesOf } from '../ui/NoteList';
 import { useToast } from '../ui/toast';
 import { useSession } from '../session';
+import { KinTerm } from './KinTerm';
 import { PhotoStrip } from './PhotoStrip';
 import { emptyPerson, PersonForm } from './PersonForm';
 import { Icon } from '../ui/Icon';
@@ -76,7 +77,6 @@ export function PersonPanel(props: Props) {
   const [form, setForm] = useState<{ kind: 'edit' } | { kind: 'add'; relation: Relation } | null>(null);
   const p = state.persons[personId];
   const kinship = useMemo(() => createKinship(state, viewerPersonId, variant, userId), [state, viewerPersonId, variant, userId]);
-  const varId = useId();
 
   if (!p || p.deletedAt !== undefined) return null;
   const name = p.placeholder ? (p.sex === 'male' ? t('tree.unknownFather') : p.sex === 'female' ? t('tree.unknownMother') : t('tree.unknownParent')) : namer(personId) || t('tree.noName');
@@ -196,33 +196,7 @@ export function PersonPanel(props: Props) {
         {p.placeholder ? (
           <p className="muted">{t('person.placeholder')}</p>
         ) : isSelf ? null : (
-          <section className="kin-box" aria-labelledby={`${varId}-kin`}>
-            <h3 id={`${varId}-kin`}>{t('person.callThem')}</h3>
-            {!viewerPersonId ? (
-              <p className="muted small">{t('person.noViewer')}</p>
-            ) : term ? (
-              <>
-                <p className="kin-term" lang={variant.endsWith('en-IN') ? 'en' : variant.endsWith('/hi') ? 'hi' : 'mr'}>
-                  {term.label}
-                </p>
-                {term.term && term.description && term.description !== term.label && <p className="muted small">{term.description}</p>}
-              </>
-            ) : (
-              <p className="muted small">—</p>
-            )}
-            <div className="kin-variant">
-              <label htmlFor={`${varId}-v`} className="small">
-                {t('person.callIn')}
-              </label>
-              <select id={`${varId}-v`} value={variant} onChange={(e) => props.onVariant(e.target.value)}>
-                {VARIANTS.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </section>
+          <KinTerm state={state} userId={userId} role={role} term={viewerPersonId ? term : undefined} variant={variant} onVariant={props.onVariant} submit={submit} undo={undo} />
         )}
 
         {!p.placeholder && (

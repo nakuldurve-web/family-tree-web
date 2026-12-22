@@ -265,7 +265,7 @@ function meaningOf(rule: KinshipRule, path: KinPath, fallback: CulturePack['kins
     notes.push(words.length === 1 ? gloss : `${words[i] ?? ''}: ${gloss}`);
   });
   if (wildcard !== undefined) notes.push(wildcard);
-  const description = describePath(path, fallback, english);
+  const description = describePath(path, fallback, english, { literal: true });
   return notes.length === 0 ? description : `${description} [${notes.join('; ')}]`;
 }
 

@@ -1897,6 +1897,7 @@ textarea:focus-visible {
   color: var(--md-sys-color-on-primary-container);
   border-radius: var(--md-sys-shape-corner-large);
   padding: 0.85rem 1rem 0.9rem;
+  scroll-margin-block: 0.5rem;
 }
 .kin-box h3 {
   font: var(--md-sys-typescale-label-large);
@@ -1910,6 +1911,31 @@ textarea:focus-visible {
 .kin-term {
   font: var(--md-sys-typescale-headline-medium);
   margin: 0 0 0.25rem;
+}
+/* Correcting the word, in the box itself. */
+.kin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0.15rem 0 0;
+}
+.kin-box .link-button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.kin-form {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.6rem 0;
+}
+.kin-form p {
+  margin: 0;
+}
+.kin-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 .kin-variant {
   display: flex;

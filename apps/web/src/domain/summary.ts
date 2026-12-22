@@ -1,6 +1,8 @@
 /** Readable one-line summaries of op bodies, for the review queue. */
 import type { Id, Name, OpBody, TreeState } from '@ft/core';
 import { formatParts } from '@ft/names';
+import { DEFAULT_VARIANT } from './culture';
+import { describeKey } from './terms';
 
 type Labeler = (personId: Id) => string;
 
@@ -57,9 +59,18 @@ export function summarizeOps(bodies: readonly OpBody[], state: TreeState, label:
         else if (b.entity === 'name') {
           if (!state.persons[b.value.personId] || newNames.get(b.value.personId)) break;
           add(`Add a name for ${who(b.value.personId)}`);
+        } else if (b.entity === 'termOverride') {
+          const relation = describeKey(b.value.path, DEFAULT_VARIANT);
+          add(relation ? `Use the word “${b.value.term}” for ${relation}` : `Use the word “${b.value.term}”`);
         } else add(`Add a ${ENTITY_WORDS[b.entity] ?? b.entity}`);
         break;
       case 'entity.patch': {
+        if (b.entity === 'termOverride' && typeof b.patch.term === 'string') {
+          const path = state.termOverrides[b.id]?.path;
+          const relation = path === undefined ? null : describeKey(path, DEFAULT_VARIANT);
+          add(relation ? `Use the word “${b.patch.term}” for ${relation}` : `Use the word “${b.patch.term}”`);
+          break;
+        }
         const rec = (state as unknown as Record<string, Record<string, { personId?: Id }>>)[collectionOf(b.entity)]?.[b.id];
         const personId = b.entity === 'person' ? b.id : rec?.personId;
         add(personId ? `Change details of ${who(personId)}` : `Change a ${ENTITY_WORDS[b.entity] ?? b.entity}`);

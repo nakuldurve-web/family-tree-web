@@ -14,6 +14,11 @@
  * word ("वडिलांच्या भावा" in "वडिलांच्या भावाचा मुलगा"). Plain string words and
  * templates have no oblique forms, so they compose exactly as before.
  *
+ * Runs of steps the pack has one word for (KinshipFallback.compounds: "F.F" →
+ * "grandfather") are said with that word inside a longer path: "grandfather's
+ * sister's son". The whole path is never one such word, so the description of a
+ * grandfather stays "father's father".
+ *
  * A spouse step whose union is an engagement is described with the pack's
  * engagement word ("H~engaged": fiancé), and a broken engagement with
  * "H~engaged~former" (ex-fiancé) first; a table without them uses its plain
@@ -96,6 +101,37 @@ function wordForms(path: KinPath, fallback: KinshipFallback, variant: string): W
   return path.steps.map((s) => wordFor(s, tables));
 }
 
+/** The compound tables of the variant; English ones only when the words themselves come from English (no mixed languages). */
+function compoundTables(fallback: KinshipFallback, variant: string): Record<string, KinshipWord>[] {
+  const own = lookupTable<Record<string, KinshipWord>>(fallback?.compounds, variant);
+  if (own.length > 0 || lookupTable<WordTable>(fallback?.words, variant).length > 0) return own;
+  return lookupTable<Record<string, KinshipWord>>(fallback?.compounds, FALLBACK_LANGUAGE);
+}
+
+/** The path's words with their agreement classes, runs of steps joined into one word where the pack has it. */
+function phrases(path: KinPath, fallback: KinshipFallback, variant: string, literal: boolean): Required<WordForms>[] {
+  const forms = wordForms(path, fallback, variant);
+  const tables = literal ? [] : compoundTables(fallback, variant);
+  const codes = path.steps.map((s) => s.code);
+  const out: Required<WordForms>[] = [];
+  for (let i = 0; i < codes.length; ) {
+    let len = tables.length === 0 ? 1 : codes.length - i;
+    let form = forms[i] as WordForms;
+    for (; len > 1; len--) {
+      if (len === codes.length) continue;
+      const key = codes.slice(i, i + len).join('.');
+      const w = tables.find((t) => hasOwn(t, key) && isFallbackWord(t[key]))?.[key];
+      if (w === undefined) continue;
+      form = formsOf(w);
+      break;
+    }
+    // Agreement with the possessed word: its own gender when the pack gives one, else its (last) step's sex.
+    out.push({ ...form, gender: form.gender ?? genderOf(codes[i + len - 1] as KinStep['code']) });
+    i += len;
+  }
+  return out;
+}
+
 const pick = (t: GenderedTemplates, g: Gender): string => (g === 'f' ? t.f : g === 'n' && isText(t.n) ? t.n : t.m);
 
 /** The direct and oblique templates for a possessed step of gender `g`. */
@@ -119,23 +155,23 @@ export function stepWords(path: KinPath, fallback: KinshipFallback, variant: str
 /**
  * Pure: composes the description left to right with the variant's possessive
  * template. A missing fallback (a rule set loaded without one) yields codes
- * joined with the English template rather than an error.
+ * joined with the English template rather than an error. `literal` spells out
+ * every step (no compounds).
  */
-export function describePath(path: KinPath, fallback: KinshipFallback, variant: string): string {
+export function describePath(path: KinPath, fallback: KinshipFallback, variant: string, opts: { literal?: boolean } = {}): string {
   if (path.steps.length === 0) {
     return lookupVariant(fallback?.self, variant) ?? lookupVariant(fallback?.self, FALLBACK_LANGUAGE) ?? DEFAULT_SELF;
   }
   const table = fallback?.possessive;
   const possessive =
     lookupUsable(table, variant, isPossessiveTemplate) ?? lookupUsable(table, FALLBACK_LANGUAGE, isPossessiveTemplate) ?? DEFAULT_POSSESSIVE;
-  const forms = wordForms(path, fallback, variant);
-  const first = forms[0] as WordForms;
+  const forms = phrases(path, fallback, variant, opts.literal === true);
+  const first = forms[0] as Required<WordForms>;
   let direct = first.word;
   let owner = first.oblique;
   for (let i = 1; i < forms.length; i++) {
-    const thing = forms[i] as WordForms;
-    // Agreement with the possessed word: its own gender when the pack gives one, else its step's sex.
-    const t = templatesFor(possessive, thing.gender ?? genderOf((path.steps[i] as KinStep).code));
+    const thing = forms[i] as Required<WordForms>;
+    const t = templatesFor(possessive, thing.gender);
     direct = possess(t.direct, owner, thing.word);
     owner = possess(t.oblique, owner, thing.oblique);
   }

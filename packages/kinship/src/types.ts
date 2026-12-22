@@ -194,6 +194,15 @@ export interface KinshipFallback {
    */
   words: Record<string, Partial<Record<FallbackWordKey, KinshipWord>>>;
   /**
+   * Optional single words for several plain steps in a row, per variant, keyed by the step
+   * codes joined with "." ("F.F": "grandfather"), so a longer path reads "grandfather's
+   * sister's son" rather than "father's father's sister's son". The longest run wins, left to
+   * right. A run that is the whole path is still spelled out ("father's father"): there the
+   * description explains the term. Only sibling-free, spouse-free runs make sense as keys
+   * (ages and engagements are not looked at). A missing gender means the last step's.
+   */
+  compounds?: Record<string, Record<string, KinshipWord>>;
+  /**
    * Possessive template per variant with {owner} and {thing} placeholders,
    * e.g. en: "{owner}'s {thing}", hi: "{owner} ke {thing}", or gendered
    * { m: "{owner} का {thing}", f: "{owner} की {thing}" } (see KinshipPossessive).

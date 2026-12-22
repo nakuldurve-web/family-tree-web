@@ -17,16 +17,16 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | `@ft/dates` | `packages/dates` | 156 |
 | `@ft/core` | `packages/core` | 234 |
 | `@ft/api-contract` | `packages/api-contract` | 517 |
-| `@ft/kinship` | `packages/kinship` | 320 |
+| `@ft/kinship` | `packages/kinship` | 332 |
 | `@ft/layout` | `packages/layout` | 98 |
 | `@ft/names` | `packages/names` | 287 |
 | `@ft/packs` | `packages/packs` | 301 |
 | `@ft/tree-engine` | `packages/tree-engine` | 125 (+1 skipped benchmark) |
 | `@ft/sync` | `packages/sync` | 197 |
-| `@ft/pack-india` | `packs/india` | 827 |
+| `@ft/pack-india` | `packs/india` | 837 |
 | `@ft/import-export` | `packages/import-export` | 190 |
 | `@ft/server` | `apps/server` | 354 |
-| `@ft/web` | `apps/web` | 214 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos`, `e2e:tidy` and `e2e:profile`) |
+| `@ft/web` | `apps/web` | 228 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos`, `e2e:tidy`, `e2e:profile` and `e2e:terms`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -175,6 +175,7 @@ pnpm run check:bundle                 # deployability and bundle size
 - No payment provider: checkout answers 'unavailable'. Plan changes are not wired to webhooks.
 - No reminder emails or notifications. The cron only sweeps D1.
 - No Apple sign-in.
+- Kinship words can be corrected on a person's card, for the whole tree (editors; a contributor's is reviewed) or for oneself, one relationship and one language at a time. There is no list of all corrections yet, and a correction does not depend on who is speaking (a brother and a sister get the same word). Elder and younger share a correction except where the pack's own words differ.
 - A Google photo appears only after a Google sign-in made since this was added (earlier sign-ins kept no picture), and the app never has one for relatives who have not signed in themselves. Someone who changes their picture at Google sees the new one after signing in with Google again; a copy already saved to a tree stays as it is. Google also names a picture for accounts without one (a coloured initial), which cannot be told apart.
 - No full-text search on the server (FTS5). Search exists only client-side in `@ft/names`.
 - No public kinship finder (Phase 1b).

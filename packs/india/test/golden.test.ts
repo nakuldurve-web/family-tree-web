@@ -141,7 +141,7 @@ const GOLDEN: Array<[string, string, string, Want, Want, Want]> = [
   ['ramchandra', 'sanjay', 'D.S', 'नातू', 'नाती', 'grandson'],
   ['vinayak', 'aarav', 'S.S.S', 'पणतू', 'परपोता', 'great-grandson'],
   ['vinayak', 'diya', 'S.S.D', 'पणती', 'परपोती', 'great-granddaughter'],
-  ['ramchandra', 'aarav', 'D.S.S', 'पणतू', { d: 'बेटी के बेटे का बेटा' }, 'great-grandson'],
+  ['ramchandra', 'aarav', 'D.S.S', 'पणतू', { d: 'नाती का बेटा' }, 'great-grandson'],
   // ── Uncles and aunts looking back at Sanjay (Marathi: काका → पुतण्या, आत्या/मामा/मावशी → भाचा)
   ['prakash', 'sanjay', 'yB.S', 'पुतण्या', 'भतीजा', "nephew (brother's son)"],
   ['dilip', 'sanjay', 'B.S', 'पुतण्या', 'भतीजा', "nephew (brother's son)"],
@@ -206,7 +206,7 @@ const GOLDEN: Array<[string, string, string, Want, Want, Want]> = [
   ['godavari', 'parvati', 'H.W', 'सवत', 'सौतन', 'co-wife'],
   ['parvati', 'godavari', 'H.W', 'सवत', 'सौतन', 'co-wife'],
   ['ramchandra', 'parvati', 'F.W', 'सावत्र आई', 'सौतेली माँ', 'stepmother'],
-  ['sanjay', 'parvati', 'M.F.F.W', { d: 'आईच्या वडिलांच्या वडिलांची पत्नी' }, { d: 'माँ के पिता के पिता की पत्नी' }, { d: "mother's father's father's wife" }],
+  ['sanjay', 'parvati', 'M.F.F.W', { d: 'आजोबांच्या वडिलांची पत्नी' }, { d: 'नाना के पिता की पत्नी' }, { d: "maternal grandfather's father's wife" }],
 ];
 
 const VARIANTS = ['mr', 'hi', 'en-IN'] as const;
@@ -291,9 +291,28 @@ describe('grammatical descriptions (Marathi and Hindi fallback)', () => {
     ['H.P', 'पतीचे पालक', 'पति के माता/पिता', "husband's parent"],
   ])('%s', (key, mr, hi, en) => {
     const path = codesPath(key);
-    expect(describePath(path, rules.fallback, 'mr')).toBe(mr);
-    expect(describePath(path, rules.fallback, 'hi')).toBe(hi);
-    expect(describePath(path, rules.fallback, 'en-IN')).toBe(en);
+    // Spelled out step by step: the grammar of every link.
+    expect(describePath(path, rules.fallback, 'mr', { literal: true })).toBe(mr);
+    expect(describePath(path, rules.fallback, 'hi', { literal: true })).toBe(hi);
+    expect(describePath(path, rules.fallback, 'en-IN', { literal: true })).toBe(en);
+  });
+
+  // As the app says it: grandparents and grandchildren by their own words.
+  it.each([
+    ['F.F.Z.S', 'आजोबांच्या बहिणीचा मुलगा', 'दादा की बहन का बेटा', "grandfather's sister's son"],
+    ['F.M.B.D', 'आजीच्या भावाची मुलगी', 'दादी के भाई की बेटी', "grandmother's brother's daughter"],
+    ['M.F.B', 'आजोबांचा भाऊ', 'नाना का भाई', "maternal grandfather's brother"],
+    ['M.M.Z.S.W', 'आजीच्या बहिणीच्या मुलाची पत्नी', 'नानी की बहन के बेटे की पत्नी', "maternal grandmother's sister's son's wife"],
+    ['F.F.F.Z.S', 'पणजोबांच्या बहिणीचा मुलगा', 'परदादा की बहन का बेटा', "great-grandfather's sister's son"],
+    ['W.F.F', 'पत्नीचे आजोबा', 'पत्नी का दादा', "wife's grandfather"],
+    ['D.S.S', 'नातवाचा मुलगा', 'नाती का बेटा', "grandson's son"],
+    ['B.S.D.H', 'भावाच्या नातीचा पती', 'भाई की पोती का पति', "brother's granddaughter's husband"],
+    ['F.Z.S', 'वडिलांच्या बहिणीचा मुलगा', 'पिता की बहन का बेटा', "father's sister's son"],
+    // A word that is the whole path is still explained step by step.
+    ['F.F', 'वडिलांचे वडील', 'पिता का पिता', "father's father"],
+  ])('%s, as said', (key, mr, hi, en) => {
+    const path = codesPath(key);
+    expect([describePath(path, rules.fallback, 'mr'), describePath(path, rules.fallback, 'hi'), describePath(path, rules.fallback, 'en-IN')]).toEqual([mr, hi, en]);
   });
 
   it('Marathi neuter चे for a child of unknown sex', () => {

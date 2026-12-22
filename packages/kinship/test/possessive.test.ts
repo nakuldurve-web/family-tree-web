@@ -156,3 +156,46 @@ describe('gender-aware possessives', () => {
     expect(isFallbackWord(['x'])).toBe(false);
   });
 });
+
+describe('one word for several steps (compounds)', () => {
+  const EN: KinshipFallback = {
+    words: { en: { F: 'father', M: 'mother', B: 'brother', Z: 'sister', S: 'son', D: 'daughter', W: 'wife' } },
+    compounds: { en: { 'F.F': 'grandfather', 'F.F.F': 'great-grandfather', 'S.S': 'grandson' } },
+    possessive: { en: "{owner}'s {thing}" },
+    self: { en: 'you' },
+  };
+
+  it.each([
+    ['F.F.Z.S', "grandfather's sister's son"],
+    ['F.F.F.B', "great-grandfather's brother"], // the longest run
+    ['F.F.F.F.B', "great-grandfather's father's brother"],
+    ['W.F.F', "wife's grandfather"],
+    ['B.S.S.W', "brother's grandson's wife"],
+    ['F.M.B', "father's mother's brother"], // no word given
+    ['F.B.S', "father's brother's son"],
+    ['F.F', "father's father"], // the whole path explains the term
+    ['F.F.F', "grandfather's father"],
+  ])('%s → %s', (key, en) => {
+    expect(describePath(path(key), EN, 'en')).toBe(en);
+  });
+
+  it('spells every step out when asked, and without a table', () => {
+    expect(describePath(path('F.F.Z.S'), EN, 'en', { literal: true })).toBe("father's father's sister's son");
+    const { compounds: _none, ...plain } = EN;
+    expect(describePath(path('F.F.Z.S'), plain, 'en')).toBe("father's father's sister's son");
+  });
+
+  it('takes the oblique form and agreement of the compound word, and never mixes languages', () => {
+    const mr: KinshipFallback = { ...MR, compounds: { mr: { 'F.F': { word: 'आजोबा', oblique: 'आजोबां', gender: 'n' }, 'S.D': { word: 'नात', oblique: 'नाती' } }, en: { 'F.M': 'grandmother' } } };
+    expect(describePath(path('F.F.Z.S'), mr, 'mr')).toBe('आजोबांच्या बहिणीचा मुलगा');
+    expect(describePath(path('M.F.F'), mr, 'mr')).toBe('आईचे आजोबा');
+    expect(describePath(path('B.S.D'), mr, 'mr')).toBe('भावाची नात'); // the last step's gender
+    expect(describePath(path('F.M.B'), mr, 'mr')).toBe('वडिलांच्या आईचा भाऊ');
+  });
+
+  it('ignores unusable entries and keys inherited from Object', () => {
+    const bad = { ...EN, compounds: { en: { 'F.F': ' ' } } } as KinshipFallback;
+    expect(describePath(path('F.F.Z'), bad, 'en')).toBe("father's father's sister");
+    expect(describePath(path('F.F.Z'), { ...EN, compounds: null } as never, 'en')).toBe("father's father's sister");
+  });
+});
