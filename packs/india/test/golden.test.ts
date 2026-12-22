@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applyOps, createGraph, type TermOverride } from '@ft/core';
-import { computeKinship, describePath, kinshipBothWays, overridesFromState, type KinPath, type KinStep, type KinshipResult, type StepCode } from '@ft/kinship';
+import { computeKinship, describePath, kinshipBothWays, overridesFromState, termForPath, type KinPath, type KinStep, type KinshipResult, type StepCode } from '@ft/kinship';
 import { indiaPack } from '../src/index';
 import { NOW, OWNER, joshiFamily } from './fixture';
 
@@ -46,7 +46,7 @@ const GOLDEN: Array<[string, string, string, Want, Want, Want]> = [
   ['sanjay', 'dilip', 'F.B', 'काका', 'ताऊ/चाचा', "uncle (father's brother)"],
   // ── Father's sister, mother's brother and sister, and their spouses
   ['sanjay', 'shobha', 'F.yZ', 'आत्या', 'बुआ', "aunt (father's sister)"],
-  ['sanjay', 'anil', 'F.yZ.H', 'मामा', 'फूफा', "uncle (father's sister's husband)"],
+  ['sanjay', 'anil', 'F.yZ.H', 'काका', 'फूफा', "uncle (father's sister's husband)"],
   ['sanjay', 'ravi', 'M.eB', 'मामा', 'मामा', "uncle (mother's brother)"],
   ['sanjay', 'meena', 'M.eB.W', 'मामी', 'मामी', "aunt (mother's brother's wife)"],
   ['sanjay', 'usha', 'M.yZ', 'मावशी', 'मौसी', "aunt (mother's sister)"],
@@ -130,7 +130,7 @@ const GOLDEN: Array<[string, string, string, Want, Want, Want]> = [
   ['suresh', 'madhuri', 'S.W', 'सून', 'बहू', 'daughter-in-law'],
   ['suresh', 'nitin', 'D.H', 'जावई', 'दामाद', 'son-in-law'],
   ['suresh', 'shrikant', 'S.W.F', 'व्याही', 'समधी', "child's father-in-law"],
-  ['asha', 'jyoti', 'S.W.M', 'व्याहीण', 'समधन', "child's mother-in-law"],
+  ['asha', 'jyoti', 'S.W.M', 'विहीण', 'समधन', "child's mother-in-law"],
   ['shrikant', 'suresh', 'D.H.F', 'व्याही', 'समधी', "child's father-in-law"],
   // ── Grandchildren via a son vs via a daughter
   ['suresh', 'aarav', 'S.S', 'नातू', 'पोता', 'grandson'],
@@ -153,10 +153,10 @@ const GOLDEN: Array<[string, string, string, Want, Want, Want]> = [
   ['vijay', 'sanjay', 'W.eZ.S', 'भाचा', 'भांजा', 'nephew'],
   ['anil', 'sanjay', 'W.eB.S', 'भाचा', 'भतीजा', 'nephew'],
   // ── The next generation: grand-uncles, and uncles and cousins seen from the children
-  ['arjun', 'prakash', 'F.F.eB', 'आजोबा', 'दादा', "grand-uncle (grandfather's brother)"],
-  ['arjun', 'sunanda', 'F.F.eB.W', 'आजी', 'दादी', "grand-aunt (grandfather's brother's wife)"],
+  ['arjun', 'prakash', 'F.F.eB', 'चुलत आजोबा', 'दादा', "grand-uncle (grandfather's brother)"],
+  ['arjun', 'sunanda', 'F.F.eB.W', 'चुलत आजी', 'दादी', "grand-aunt (grandfather's brother's wife)"],
   ['arjun', 'smita', 'F.yZ', 'आत्या', 'बुआ', "aunt (father's sister)"],
-  ['arjun', 'nitin', 'F.yZ.H', 'मामा', 'फूफा', "uncle (father's sister's husband)"],
+  ['arjun', 'nitin', 'F.yZ.H', 'काका', 'फूफा', "uncle (father's sister's husband)"],
   ['arjun', 'aarav', 'F.yB.S', 'चुलत भाऊ', 'चचेरा भाई', 'cousin brother'],
   ['tanvi', 'sanjay', 'M.yB', 'मामा', 'मामा', "uncle (mother's brother)"],
   ['tanvi', 'madhuri', 'M.yB.W', 'मामी', 'मामी', "aunt (mother's brother's wife)"],
@@ -259,6 +259,36 @@ function codesPath(key: string): KinPath {
   });
   return { viewerId: 'v', targetId: `p${steps.length - 1}`, viewerSex: 'unknown', targetSex: 'unknown', steps };
 }
+
+describe('Marathi words for wider relations', () => {
+  it.each([
+    ['F.F.yB', 'चुलत आजोबा'],
+    ['M.F.B', 'चुलत आजोबा'],
+    ['M.F.eB.W', 'चुलत आजी'],
+    ['F.F.eZ', 'आत्याआजी'],
+    ['M.F.Z', 'आत्याआजी'],
+    ['F.M.yB', 'मामेआजोबा'],
+    ['M.M.B', 'मामेआजोबा'],
+    ['F.M.Z', 'मावसआजी'],
+    ['M.M.eZ', 'मावसआजी'],
+    ['F.F.F.F', 'निपणजोबा'],
+    ['M.F.M.F', 'निपणजोबा'],
+    ['F.F.F.M', 'निपणजी'],
+    ['S.S.W', 'नातसून'],
+    ['D.S.W', 'नातसून'],
+    ['S.D.H', 'नातजावई'],
+    ['D.D.H', 'नातजावई'],
+    ['F.F.B.S.S', 'चुलत चुलत भाऊ'],
+    ['F.F.eB.S.D', 'चुलत चुलत बहीण'],
+    // Not through the paternal line of brothers: no single word, so described.
+    ['F.F.B.D.S', null],
+    ['M.F.B.S.S', null],
+    // One generation further up is described from the great-grandfather.
+    ['F.F.F.F.F', null],
+  ])('%s is %s', (key, term) => {
+    expect(termForPath(codesPath(key), rules, 'mr')?.term ?? null).toBe(term);
+  });
+});
 
 describe('grammatical descriptions (Marathi and Hindi fallback)', () => {
   // Marathi: the owner takes its oblique form and चा / ची / चे agree with the possessed word, which becomes

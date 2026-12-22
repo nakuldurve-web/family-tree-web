@@ -93,154 +93,163 @@ Because a plain `H` also matches an engagement, and `H~former` a broken one, the
 | 32 | `M.M.M` | mother's mother's mother | पणजी (via #34 `Par.Par.M`) | परनानी | maternal great-grandmother | high / medium / high | Hindi has no separate word for the mother's mother's mother; परनानी is assumed. |
 | 33 | `Par.Par.F` | parent's parent's father | पणजोबा | — *माता/पिता के माता/पिता का पिता* | great-grandfather | high / — / high |  |
 | 34 | `Par.Par.M` | parent's parent's mother | पणजी | — *माता/पिता के माता/पिता की माँ* | great-grandmother | high / — / high |  |
-| 35 | `F.F.B` | father's father's brother | आजोबा | दादा | grand-uncle (grandfather's brother) | medium / medium / medium | A grandfather's brother is usually called by the grandfather word, often qualified (बड़े/छोटे दादा, मोठे/धाकटे आजोबा). |
-| 36 | `F.F.B.W` | father's father's brother's wife | आजी | दादी | grand-aunt (grandfather's brother's wife) | medium / medium / medium | Usually called by the grandmother word, often qualified. |
-| 37 | `M.F.B` | mother's father's brother | आजोबा | नाना | grand-uncle (grandfather's brother) | medium / medium / medium | A maternal grandfather's brother is usually called by the grandfather word. |
-| 38 | `M.F.B.W` | mother's father's brother's wife | आजी | नानी | grand-aunt (grandfather's brother's wife) | medium / medium / medium | Usually called by the grandmother word. |
-| 39 | `F.eB` | father's elder brother | काका (via #41 `F.B`) | ताऊ | uncle (father's elder brother) | high / high / high |  |
-| 40 | `F.yB` | father's younger brother | काका (via #41 `F.B`) | चाचा | uncle (father's younger brother) | high / high / high |  |
-| 41 | `F.B` | father's brother | काका | ताऊ/चाचा | uncle (father's brother) | high / high / high | Used when the uncle's age relative to the father is unknown: Hindi shows both words until birth order is entered. Marathi uses काका for all of the father's brothers (families may qualify: मोठे काका, धाकटे काका). |
-| 42 | `F.eB.W` | father's elder brother's wife | काकू (via #44 `F.B.W`) | ताई | aunt (father's elder brother's wife) | high / high / high |  |
-| 43 | `F.yB.W` | father's younger brother's wife | काकू (via #44 `F.B.W`) | चाची | aunt (father's younger brother's wife) | high / high / high |  |
-| 44 | `F.B.W` | father's brother's wife | काकू | ताई/चाची | aunt (father's brother's wife) | high / high / high | Used when the uncle's age relative to the father is unknown: Hindi shows both words until birth order is entered. Marathi uses काकू for the wife of any of the father's brothers. |
-| 45 | `F.Z` | father's sister | आत्या | बुआ | aunt (father's sister) | high / high / high |  |
-| 46 | `F.Z.H` | father's sister's husband | मामा | फूफा | uncle (father's sister's husband) | low / high / high | Many Marathi families call the father's sister's husband मामा; आतोबा is also used. |
-| 47 | `M.B` | mother's brother | मामा | मामा | uncle (mother's brother) | high / high / high |  |
-| 48 | `M.B.W` | mother's brother's wife | मामी | मामी | aunt (mother's brother's wife) | high / high / high |  |
-| 49 | `M.Z` | mother's sister | मावशी | मौसी | aunt (mother's sister) | high / high / high |  |
-| 50 | `M.Z.H` | mother's sister's husband | काका | मौसा | uncle (mother's sister's husband) | low / high / high | काका is a common address for the mother's sister's husband; मावसा and मावसोबा are also used. |
-| 51 | `B~step` | brother [step link] | सावत्र भाऊ | सौतेला भाई | stepbrother | high / high / high | A brother through a step link to the shared parent (a step-parent's own son, or a parent's step-linked son), elder or younger. The same words as a stepbrother reached through the parents' marriage (Par.Spo.S). |
-| 52 | `Z~step` | sister [step link] | सावत्र बहीण | सौतेली बहन | stepsister | high / high / high | A sister through a step link to the shared parent, elder or younger. The same words as Par.Spo.D. |
-| 53 | `Sb~step` | sibling [step link] | सावत्र भावंड | सौतेले भाई/बहन | stepsibling | medium / low / high | A stepsibling through a step link whose sex is not recorded. |
-| 54 | `B~foster` | brother [foster link] | भाऊ (via #62 `B`) | भाई (via #62 `B`) | foster brother | high / high / high | A brother through a foster link. Marathi and Hindi keep the family words (दादा, भाऊ; भैया, भाई). |
-| 55 | `Z~foster` | sister [foster link] | बहीण (via #65 `Z`) | बहन (via #65 `Z`) | foster sister | high / high / high | A sister through a foster link. Marathi and Hindi keep the family words. |
-| 56 | `Sb~foster` | sibling [foster link] | भावंड (via #66 `Sb`) | — *भाई/बहन* | foster sibling | high / — / high | A sibling through a foster link whose sex is not recorded. |
-| 57 | `B~half` | brother [half] | सावत्र भाऊ | सौतेला भाई | half-brother | medium / medium / high | A brother through one shared birth parent, elder or younger. Marathi and Hindi use the stepbrother words; many families simply say भाऊ / भाई. |
-| 58 | `Z~half` | sister [half] | सावत्र बहीण | सौतेली बहन | half-sister | medium / medium / high | A sister through one shared birth parent, elder or younger. Marathi and Hindi use the stepsister words; many families simply say बहीण / बहन. |
-| 59 | `Sb~half` | sibling [half] | सावत्र भावंड | सौतेले भाई/बहन | half-sibling | medium / low / high | A half-sibling whose sex is not recorded. |
-| 60 | `eB` | elder brother | दादा | भैया | elder brother | high / high / high |  |
-| 61 | `yB` | younger brother | धाकटा भाऊ | छोटा भाई | younger brother | high / high / high |  |
-| 62 | `B` | brother | भाऊ | भाई | brother | high / high / high |  |
-| 63 | `eZ` | elder sister | ताई | दीदी | elder sister | high / high / high |  |
-| 64 | `yZ` | younger sister | धाकटी बहीण | छोटी बहन | younger sister | high / high / high |  |
-| 65 | `Z` | sister | बहीण | बहन | sister | high / high / high |  |
-| 66 | `Sb` | sibling | भावंड | — *भाई/बहन* | sibling | high / — / high |  |
-| 67 | `eB.W` | elder brother's wife | वहिनी | भाभी | sister-in-law (brother's wife) (via #69 `B.W`) | high / high / high |  |
-| 68 | `yB.W` (viewer male) | younger brother's wife | भावजय (via #69 `B.W`) | बहू | sister-in-law (brother's wife) (via #69 `B.W`) | medium / low / high | An elder brother traditionally treats his younger brother's wife as a बहू; regional words include भयहू and भावज, and many families use her name. |
-| 69 | `B.W` | brother's wife | भावजय | भाभी | sister-in-law (brother's wife) | medium / medium / high | भाभी is certain for an elder brother's wife and usual from sisters for any brother's wife; भावजय is the general Marathi word, वहिनी the usual address. |
-| 70 | `eZ.H` | elder sister's husband | — *मोठ्या बहिणीचा पती* | जीजा | brother-in-law (sister's husband) (via #74 `Z.H`) | — / high / high |  |
-| 71 | `yZ.H` | younger sister's husband | — *धाकट्या बहिणीचा पती* | बहनोई | brother-in-law (sister's husband) (via #74 `Z.H`) | — / medium / high | जीजा is mainly for an elder sister's husband; बहनोई is the general word. |
-| 72 | `Z.H` (viewer male) | sister's husband | मेहुणा | जीजा (via #74 `Z.H`) | brother-in-law (sister's husband) (via #74 `Z.H`) | medium / medium / high | मेहुणा is reciprocal between a man and his wife's brother; दाजी is a common address in some regions. |
-| 73 | `Z.H` (viewer female) | sister's husband | भाऊजी | जीजा (via #74 `Z.H`) | brother-in-law (sister's husband) (via #74 `Z.H`) | low / medium / high | Used for a woman's sister's husband; दाजी and जिजाजी are also used. |
-| 74 | `Z.H` | sister's husband | — *बहिणीचा पती* | जीजा | brother-in-law (sister's husband) | — / medium / high | Used when the sister's age is unknown. |
-| 75 | `H~former` | husband [former marriage] | माजी पती | पूर्व पति | ex-husband | high / high / high | A marriage that ended in divorce or annulment, or a union recorded as ended. |
-| 76 | `W~former` | wife [former marriage] | माजी पत्नी | पूर्व पत्नी | ex-wife | high / high / high | A marriage that ended in divorce or annulment, or a union recorded as ended. |
-| 77 | `Sp~former` | spouse [former marriage] | माजी जोडीदार | पूर्व जीवनसाथी | ex-spouse | medium / medium / high | A former spouse whose sex is not recorded. |
-| 78 | `H` | husband | पती | पति | husband | high / high / high | A marriage ended by death keeps its word: a late husband is still पती / पति. |
-| 79 | `W` | wife | पत्नी | पत्नी | wife | high / high / high | A marriage ended by death keeps its word: a late wife is still पत्नी. |
-| 80 | `Sp` | spouse | जोडीदार | जीवनसाथी | spouse | medium / medium / high | Neutral words for a spouse whose sex is not recorded. |
-| 81 | `H~current.W~current` (viewer female) | husband's wife [husband: current marriage; wife: current marriage] | सवत | सौतन | co-wife | high / high / high | Only when both marriages are recorded as current. A first marriage that ended by death or divorce must be recorded so, or the earlier wife is shown as a co-wife. |
-| 82 | `H~former.W~former` | husband's wife [husband: former marriage; wife: former marriage] | माजी पतीची माजी पत्नी | पूर्व पति की पूर्व पत्नी | ex-husband's ex-wife | medium / medium / high | Both marriages ended. Descriptive: Marathi and Hindi have no single word for this. |
-| 83 | `H~former.W` | husband's wife [husband: former marriage] | माजी पतीची पत्नी | पूर्व पति की पत्नी | ex-husband's wife | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
-| 84 | `H.W~former` | husband's wife [wife: former marriage] | पतीची माजी पत्नी | पति की पूर्व पत्नी | husband's ex-wife | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
-| 85 | `W~former.H~former` | wife's husband [wife: former marriage; husband: former marriage] | माजी पत्नीचा माजी पती | पूर्व पत्नी का पूर्व पति | ex-wife's ex-husband | medium / medium / high | Both marriages ended. Descriptive: Marathi and Hindi have no single word for this. |
-| 86 | `W~former.H` | wife's husband [wife: former marriage] | माजी पत्नीचा पती | पूर्व पत्नी का पति | ex-wife's husband | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
-| 87 | `W.H~former` | wife's husband [husband: former marriage] | पत्नीचा माजी पती | पत्नी का पूर्व पति | wife's ex-husband | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
-| 88 | `Spo.F` | spouse's father | सासरे | ससुर | father-in-law | high / high / high |  |
-| 89 | `Spo.M` | spouse's mother | सासू | सास | mother-in-law | high / high / high |  |
-| 90 | `W.B` (viewer male) | wife's brother | मेहुणा | साला | brother-in-law (via #96 `Spo.B`) | high / high / high | साला is the kinship word but is also a common insult; many families say साले साहब or use the name. |
-| 91 | `W.Z` (viewer male) | wife's sister | मेव्हणी | साली | sister-in-law (via #97 `Spo.Z`) | high / high / high | मेहुणी is an equally common Marathi spelling. |
-| 92 | `H.eB` (viewer female) | husband's elder brother | दीर (via #94 `H.B`) | जेठ | brother-in-law (via #96 `Spo.B`) | medium / high / high |  |
-| 93 | `H.yB` (viewer female) | husband's younger brother | दीर | देवर | brother-in-law (via #96 `Spo.B`) | high / high / high |  |
-| 94 | `H.B` (viewer female) | husband's brother | दीर | जेठ/देवर | brother-in-law (via #96 `Spo.B`) | medium / high / high | दीर is certain for the husband's younger brother; for an elder brother families also say मोठे दीर or भाऊजी. Hindi shows both words until birth order is entered. |
-| 95 | `H.Z` (viewer female) | husband's sister | नणंद | ननद | sister-in-law (via #97 `Spo.Z`) | high / high / high |  |
-| 96 | `Spo.B` | spouse's brother | — *जोडीदाराचा भाऊ* | — *जीवनसाथी का भाई* | brother-in-law | — / — / high |  |
-| 97 | `Spo.Z` | spouse's sister | — *जोडीदाराची बहीण* | — *जीवनसाथी की बहन* | sister-in-law | — / — / high |  |
-| 98 | `W.Z.H` (viewer male) | wife's sister's husband | साडू | साढ़ू | co-brother (via #104 `W.Z.H`) | high / high / high |  |
-| 99 | `W.B.W` (viewer male) | wife's brother's wife | — *पत्नीच्या भावाची पत्नी* | सलहज | sister-in-law (via #106 `Spo.B.W`) | — / medium / high | सलहज is the kinship word; many families address her as भाभी or by name. |
-| 100 | `H.eB.W` (viewer female) | husband's elder brother's wife | जाऊ (via #102 `H.B.W`) | जेठानी | co-sister (via #105 `H.B.W`) | high / high / high |  |
-| 101 | `H.yB.W` (viewer female) | husband's younger brother's wife | जाऊ (via #102 `H.B.W`) | देवरानी | co-sister (via #105 `H.B.W`) | high / high / high |  |
-| 102 | `H.B.W` (viewer female) | husband's brother's wife | जाऊ | जेठानी/देवरानी | co-sister (via #105 `H.B.W`) | high / high / high | Marathi uses जाऊ for the wife of an elder or younger brother of the husband; Hindi shows both words until birth order is entered. |
-| 103 | `H.Z.H` (viewer female) | husband's sister's husband | — *पतीच्या बहिणीचा पती* | ननदोई | brother-in-law (via #107 `Spo.Z.H`) | — / medium / high | ननदोई is the kinship word; many families address him as जीजाजी. |
-| 104 | `W.Z.H` (viewer male) | wife's sister's husband | साडू (via #98 `W.Z.H`) | साढ़ू (via #98 `W.Z.H`) | co-brother | high / high / high |  |
-| 105 | `H.B.W` (viewer female) | husband's brother's wife | जाऊ (via #102 `H.B.W`) | जेठानी/देवरानी (via #102 `H.B.W`) | co-sister | high / high / high |  |
-| 106 | `Spo.B.W` | spouse's brother's wife | — *जोडीदाराच्या भावाची पत्नी* | — *जीवनसाथी के भाई की पत्नी* | sister-in-law | — / — / high |  |
-| 107 | `Spo.Z.H` | spouse's sister's husband | — *जोडीदाराच्या बहिणीचा पती* | — *जीवनसाथी की बहन का पति* | brother-in-law | — / — / high |  |
-| 108 | `S~step` | son [step link] | सावत्र मुलगा | सौतेला बेटा | stepson | high / high / high | A son by a step link. A spouse's son who is not linked as a child is reached as Spo.S and has the same words. |
-| 109 | `D~step` | daughter [step link] | सावत्र मुलगी | सौतेली बेटी | stepdaughter | high / high / high | A daughter by a step link. A spouse's daughter who is not linked as a child is reached as Spo.D and has the same words. |
-| 110 | `C~step` | child [step link] | सावत्र अपत्य | सौतेली संतान | stepchild | medium / medium / high | A stepchild whose sex is not recorded. |
-| 111 | `S~foster` | son [foster link] | मुलगा (via #114 `S`) | बेटा (via #114 `S`) | foster son | high / high / high | Marathi and Hindi keep मुलगा and बेटा (see the foster father). |
-| 112 | `D~foster` | daughter [foster link] | मुलगी (via #115 `D`) | बेटी (via #115 `D`) | foster daughter | high / high / high | Marathi and Hindi keep मुलगी and बेटी (see the foster father). |
-| 113 | `C~foster` | child [foster link] | अपत्य (via #116 `C`) | संतान (via #116 `C`) | foster child | high / high / high | A foster child whose sex is not recorded. |
-| 114 | `S` | son | मुलगा | बेटा | son | high / high / high |  |
-| 115 | `D` | daughter | मुलगी | बेटी | daughter | high / high / high |  |
-| 116 | `C` | child | अपत्य | संतान | child | high / high / high |  |
-| 117 | `S.W` | son's wife | सून | बहू | daughter-in-law | high / high / high |  |
-| 118 | `D.H` | daughter's husband | जावई | दामाद | son-in-law | high / high / high |  |
-| 119 | `Ch.Spo.F` | child's spouse's father | व्याही | समधी | child's father-in-law | high / high / medium | Indian English often borrows samdhi / vyahi. |
-| 120 | `Ch.Spo.M` | child's spouse's mother | व्याहीण | समधन | child's mother-in-law | high / high / medium | Indian English often borrows samdhan / vyahin. |
-| 121 | `H~former.S` | husband's son [husband: former marriage] | माजी पतीचा मुलगा | पूर्व पति का बेटा | ex-husband's son | medium / medium / high | Not a stepson: the ex-husband's son by another partner. Descriptive. |
-| 122 | `H~former.D` | husband's daughter [husband: former marriage] | माजी पतीची मुलगी | पूर्व पति की बेटी | ex-husband's daughter | medium / medium / high | Not a stepdaughter: the ex-husband's daughter by another partner. Descriptive. |
-| 123 | `W~former.S` | wife's son [wife: former marriage] | माजी पत्नीचा मुलगा | पूर्व पत्नी का बेटा | ex-wife's son | medium / medium / high | Not a stepson: the ex-wife's son by another partner. Descriptive. |
-| 124 | `W~former.D` | wife's daughter [wife: former marriage] | माजी पत्नीची मुलगी | पूर्व पत्नी की बेटी | ex-wife's daughter | medium / medium / high | Not a stepdaughter: the ex-wife's daughter by another partner. Descriptive. |
-| 125 | `Sp~former.S` | spouse's son [spouse: former marriage] | माजी जोडीदाराचा मुलगा | पूर्व जीवनसाथी का बेटा | ex-spouse's son | medium / medium / high | Not a stepson: a former spouse's son by another partner. Descriptive. |
-| 126 | `Sp~former.D` | spouse's daughter [spouse: former marriage] | माजी जोडीदाराची मुलगी | पूर्व जीवनसाथी की बेटी | ex-spouse's daughter | medium / medium / high | Not a stepdaughter: a former spouse's daughter by another partner. Descriptive. |
-| 127 | `Spo.S` | spouse's son | सावत्र मुलगा | सौतेला बेटा | stepson | high / high / high |  |
-| 128 | `Spo.D` | spouse's daughter | सावत्र मुलगी | सौतेली बेटी | stepdaughter | high / high / high |  |
-| 129 | `S.S` | son's son | नातू (via #133 `Ch.S`) | पोता | grandson (via #133 `Ch.S`) | high / high / high |  |
-| 130 | `S.D` | son's daughter | नात (via #134 `Ch.D`) | पोती | granddaughter (via #134 `Ch.D`) | high / high / high |  |
-| 131 | `D.S` | daughter's son | नातू (via #133 `Ch.S`) | नाती | grandson (via #133 `Ch.S`) | high / high / high |  |
-| 132 | `D.D` | daughter's daughter | नात (via #134 `Ch.D`) | नातिन | granddaughter (via #134 `Ch.D`) | high / high / high |  |
-| 133 | `Ch.S` | child's son | नातू | — *संतान का बेटा* | grandson | high / — / high |  |
-| 134 | `Ch.D` | child's daughter | नात | — *संतान की बेटी* | granddaughter | high / — / high |  |
-| 135 | `Ch.C` | child's child | नातवंड | — *संतान की संतान* | grandchild | high / — / high |  |
-| 136 | `S.S.S` | son's son's son | पणतू (via #138 `Ch.Ch.S`) | परपोता | great-grandson (via #138 `Ch.Ch.S`) | high / high / high |  |
-| 137 | `S.S.D` | son's son's daughter | पणती (via #139 `Ch.Ch.D`) | परपोती | great-granddaughter (via #139 `Ch.Ch.D`) | high / high / high |  |
-| 138 | `Ch.Ch.S` | child's child's son | पणतू | — *संतान की संतान का बेटा* | great-grandson | high / — / high |  |
-| 139 | `Ch.Ch.D` | child's child's daughter | पणती | — *संतान की संतान की बेटी* | great-granddaughter | high / — / high |  |
-| 140 | `B.S` (viewer female) | brother's son | भाचा | भतीजा (via #144 `B.S`) | nephew (brother's son) (via #144 `B.S`) | medium / high / high | In Marathi a woman's brother's son is her भाचा (आत्या and भाचा); a man's is his पुतण्या (काका and पुतण्या). |
-| 141 | `B.D` (viewer female) | brother's daughter | भाची | भतीजी (via #145 `B.D`) | niece (brother's daughter) (via #145 `B.D`) | medium / high / high | In Marathi a woman's brother's daughter is her भाची; a man's is his पुतणी. |
-| 142 | `B.S` (viewer male) | brother's son | पुतण्या | भतीजा (via #144 `B.S`) | nephew (brother's son) (via #144 `B.S`) | high / high / high |  |
-| 143 | `B.D` (viewer male) | brother's daughter | पुतणी | भतीजी (via #145 `B.D`) | niece (brother's daughter) (via #145 `B.D`) | high / high / high |  |
-| 144 | `B.S` | brother's son | — *भावाचा मुलगा* | भतीजा | nephew (brother's son) | — / high / high |  |
-| 145 | `B.D` | brother's daughter | — *भावाची मुलगी* | भतीजी | niece (brother's daughter) | — / high / high |  |
-| 146 | `Z.S` | sister's son | भाचा | भांजा | nephew (sister's son) | high / high / high |  |
-| 147 | `Z.D` | sister's daughter | भाची | भांजी | niece (sister's daughter) | high / high / high |  |
-| 148 | `H.B.S` (viewer female) | husband's brother's son | पुतण्या | भतीजा | nephew (via #156 `Spo.Sib.S`) | high / high / high |  |
-| 149 | `H.B.D` (viewer female) | husband's brother's daughter | पुतणी | भतीजी | niece (via #157 `Spo.Sib.D`) | high / high / high |  |
-| 150 | `H.Z.S` (viewer female) | husband's sister's son | भाचा | भांजा | nephew (via #156 `Spo.Sib.S`) | high / high / high |  |
-| 151 | `H.Z.D` (viewer female) | husband's sister's daughter | भाची | भांजी | niece (via #157 `Spo.Sib.D`) | high / high / high |  |
-| 152 | `W.Z.S` (viewer male) | wife's sister's son | भाचा | भांजा | nephew (via #156 `Spo.Sib.S`) | low / medium / high | A husband usually uses his wife's word for her sister's son. |
-| 153 | `W.Z.D` (viewer male) | wife's sister's daughter | भाची | भांजी | niece (via #157 `Spo.Sib.D`) | low / medium / high | A husband usually uses his wife's word for her sister's daughter. |
-| 154 | `W.B.S` (viewer male) | wife's brother's son | भाचा | भतीजा | nephew (via #156 `Spo.Sib.S`) | low / medium / high | A husband usually uses his wife's word for her brother's son. |
-| 155 | `W.B.D` (viewer male) | wife's brother's daughter | भाची | भतीजी | niece (via #157 `Spo.Sib.D`) | low / medium / high | A husband usually uses his wife's word for her brother's daughter. |
-| 156 | `Spo.Sib.S` | spouse's sibling's son | — *जोडीदाराच्या भावंडाचा मुलगा* | — *जीवनसाथी के भाई/बहन का बेटा* | nephew | — / — / high |  |
-| 157 | `Spo.Sib.D` | spouse's sibling's daughter | — *जोडीदाराच्या भावंडाची मुलगी* | — *जीवनसाथी के भाई/बहन की बेटी* | niece | — / — / high |  |
-| 158 | `Sib.S` | sibling's son | — *भावंडाचा मुलगा* | — *भाई/बहन का बेटा* | nephew | — / — / high |  |
-| 159 | `Sib.D` | sibling's daughter | — *भावंडाची मुलगी* | — *भाई/बहन की बेटी* | niece | — / — / high |  |
-| 160 | `F.B.S` | father's brother's son | चुलत भाऊ | चचेरा भाई | cousin brother (via #168 `Par.Sib.S`) | high / high / high |  |
-| 161 | `F.B.D` | father's brother's daughter | चुलत बहीण | चचेरी बहन | cousin sister (via #169 `Par.Sib.D`) | high / high / high |  |
-| 162 | `F.Z.S` | father's sister's son | आतेभाऊ | फुफेरा भाई | cousin brother (via #168 `Par.Sib.S`) | high / high / high | आत्येभाऊ is an equally common Marathi spelling. |
-| 163 | `F.Z.D` | father's sister's daughter | आतेबहीण | फुफेरी बहन | cousin sister (via #169 `Par.Sib.D`) | high / high / high | आत्येबहीण is an equally common Marathi spelling. |
-| 164 | `M.B.S` | mother's brother's son | मामेभाऊ | ममेरा भाई | cousin brother (via #168 `Par.Sib.S`) | high / high / high |  |
-| 165 | `M.B.D` | mother's brother's daughter | मामेबहीण | ममेरी बहन | cousin sister (via #169 `Par.Sib.D`) | high / high / high |  |
-| 166 | `M.Z.S` | mother's sister's son | मावसभाऊ | मौसेरा भाई | cousin brother (via #168 `Par.Sib.S`) | high / high / high |  |
-| 167 | `M.Z.D` | mother's sister's daughter | मावसबहीण | मौसेरी बहन | cousin sister (via #169 `Par.Sib.D`) | high / high / high |  |
-| 168 | `Par.Sib.S` | parent's sibling's son | — *पालकांच्या भावंडाचा मुलगा* | — *माता/पिता के भाई/बहन का बेटा* | cousin brother | — / — / high |  |
-| 169 | `Par.Sib.D` | parent's sibling's daughter | — *पालकांच्या भावंडाची मुलगी* | — *माता/पिता के भाई/बहन की बेटी* | cousin sister | — / — / high |  |
-| 170 | `Par.Sib.C` | parent's sibling's child | — *पालकांच्या भावंडाचे अपत्य* | — *माता/पिता के भाई/बहन की संतान* | cousin | — / — / high |  |
-| 171 | `Par.Sib.S.W` | parent's sibling's son's wife | वहिनी | भाभी | sister-in-law (cousin brother's wife) | medium / medium / high | A cousin brother's wife is usually addressed like an elder brother's wife. |
-| 172 | `Par.Sib.D.H` | parent's sibling's daughter's husband | — *पालकांच्या भावंडाच्या मुलीचा पती* | जीजा | brother-in-law (cousin sister's husband) | — / medium / high | A cousin sister's husband is usually addressed like a sister's husband. |
-| 173 | `F.W~former` | father's wife [wife: former marriage] | वडिलांची माजी पत्नी | पिता की पूर्व पत्नी | father's ex-wife | medium / medium / high | Not a stepmother: the father's former wife. Descriptive. |
-| 174 | `M.H~former` | mother's husband [husband: former marriage] | आईचा माजी पती | माँ का पूर्व पति | mother's ex-husband | medium / medium / high | Not a stepfather: the mother's former husband. Descriptive. |
-| 175 | `F.W` | father's wife | सावत्र आई | सौतेली माँ | stepmother | high / high / high |  |
-| 176 | `M.H` | mother's husband | सावत्र वडील | सौतेले पिता | stepfather | high / high / high |  |
-| 177 | `F.W~former.S` | father's wife's son [wife: former marriage] | वडिलांच्या माजी पत्नीचा मुलगा | पिता की पूर्व पत्नी का बेटा | father's ex-wife's son | medium / medium / high | Not a stepbrother: the son of the father's former wife by another partner. Descriptive. |
-| 178 | `F.W~former.D` | father's wife's daughter [wife: former marriage] | वडिलांच्या माजी पत्नीची मुलगी | पिता की पूर्व पत्नी की बेटी | father's ex-wife's daughter | medium / medium / high | Not a stepsister: the daughter of the father's former wife by another partner. Descriptive. |
-| 179 | `M.H~former.S` | mother's husband's son [husband: former marriage] | आईच्या माजी पतीचा मुलगा | माँ के पूर्व पति का बेटा | mother's ex-husband's son | medium / medium / high | Not a stepbrother: the son of the mother's former husband by another partner. Descriptive. |
-| 180 | `M.H~former.D` | mother's husband's daughter [husband: former marriage] | आईच्या माजी पतीची मुलगी | माँ के पूर्व पति की बेटी | mother's ex-husband's daughter | medium / medium / high | Not a stepsister: the daughter of the mother's former husband by another partner. Descriptive. |
-| 181 | `Par.Spo.S` | parent's spouse's son | सावत्र भाऊ | सौतेला भाई | stepbrother | high / high / high |  |
-| 182 | `Par.Spo.D` | parent's spouse's daughter | सावत्र बहीण | सौतेली बहन | stepsister | high / high / high |  |
+| 35 | `Par.Par.Par.F` | parent's parent's parent's father | निपणजोबा | — *माता/पिता के माता/पिता के माता/पिता का पिता* | — *parent's parent's parent's father* | medium / — / — | A great-grandparent's father. खापरपणजोबा is also used; sources disagree whether it means this generation or the one above. |
+| 36 | `Par.Par.Par.M` | parent's parent's parent's mother | निपणजी | — *माता/पिता के माता/पिता के माता/पिता की माँ* | — *parent's parent's parent's mother* | medium / — / — | A great-grandparent's mother. खापरपणजी is also used (see निपणजोबा). |
+| 37 | `F.F.B` | father's father's brother | चुलत आजोबा | दादा | grand-uncle (grandfather's brother) | medium / medium / medium | A grandfather's brother is usually called by the grandfather word, often qualified (बड़े/छोटे दादा). Marathi: चुलत आजोबा tells him apart from one's own grandfather; people address him as आजोबा. |
+| 38 | `F.F.B.W` | father's father's brother's wife | चुलत आजी | दादी | grand-aunt (grandfather's brother's wife) | medium / medium / medium | Usually called by the grandmother word, often qualified. Marathi: चुलत आजी, addressed as आजी. |
+| 39 | `M.F.B` | mother's father's brother | चुलत आजोबा | नाना | grand-uncle (grandfather's brother) | medium / medium / medium | A maternal grandfather's brother is usually called by the grandfather word. Marathi: चुलत आजोबा, as on the father's side. |
+| 40 | `M.F.B.W` | mother's father's brother's wife | चुलत आजी | नानी | grand-aunt (grandfather's brother's wife) | medium / medium / medium | Usually called by the grandmother word. Marathi: चुलत आजी, as on the father's side. |
+| 41 | `Par.F.Z` | parent's father's sister | आत्याआजी | — *माता/पिता के पिता की बहन* | — *parent's father's sister* | medium / — / — | A grandfather's sister, the आत्या of one's father or mother; also written आत्या आजी. Addressed as आजी. |
+| 42 | `Par.M.B` | parent's mother's brother | मामेआजोबा | — *माता/पिता की माँ का भाई* | — *parent's mother's brother* | medium / — / — | A grandmother's brother, the मामा of one's father or mother; also written मामे आजोबा. Addressed as आजोबा. |
+| 43 | `Par.M.Z` | parent's mother's sister | मावसआजी | — *माता/पिता की माँ की बहन* | — *parent's mother's sister* | medium / — / — | A grandmother's sister, the मावशी of one's father or mother; also written मावस आजी. Addressed as आजी. |
+| 44 | `F.eB` | father's elder brother | काका (via #46 `F.B`) | ताऊ | uncle (father's elder brother) | high / high / high |  |
+| 45 | `F.yB` | father's younger brother | काका (via #46 `F.B`) | चाचा | uncle (father's younger brother) | high / high / high |  |
+| 46 | `F.B` | father's brother | काका | ताऊ/चाचा | uncle (father's brother) | high / high / high | Used when the uncle's age relative to the father is unknown: Hindi shows both words until birth order is entered. Marathi uses काका for all of the father's brothers (families may qualify: मोठे काका, धाकटे काका). |
+| 47 | `F.eB.W` | father's elder brother's wife | काकू (via #49 `F.B.W`) | ताई | aunt (father's elder brother's wife) | high / high / high |  |
+| 48 | `F.yB.W` | father's younger brother's wife | काकू (via #49 `F.B.W`) | चाची | aunt (father's younger brother's wife) | high / high / high |  |
+| 49 | `F.B.W` | father's brother's wife | काकू | ताई/चाची | aunt (father's brother's wife) | high / high / high | Used when the uncle's age relative to the father is unknown: Hindi shows both words until birth order is entered. Marathi uses काकू for the wife of any of the father's brothers. |
+| 50 | `F.Z` | father's sister | आत्या | बुआ | aunt (father's sister) | high / high / high |  |
+| 51 | `F.Z.H` | father's sister's husband | काका | फूफा | uncle (father's sister's husband) | medium / high / high | काका and मामा are both used across Maharashtra for the father's sister's husband; आतोबा is also used. |
+| 52 | `M.B` | mother's brother | मामा | मामा | uncle (mother's brother) | high / high / high |  |
+| 53 | `M.B.W` | mother's brother's wife | मामी | मामी | aunt (mother's brother's wife) | high / high / high |  |
+| 54 | `M.Z` | mother's sister | मावशी | मौसी | aunt (mother's sister) | high / high / high |  |
+| 55 | `M.Z.H` | mother's sister's husband | काका | मौसा | uncle (mother's sister's husband) | low / high / high | काका is a common address for the mother's sister's husband; मावसा and मावसोबा are also used. |
+| 56 | `B~step` | brother [step link] | सावत्र भाऊ | सौतेला भाई | stepbrother | high / high / high | A brother through a step link to the shared parent (a step-parent's own son, or a parent's step-linked son), elder or younger. The same words as a stepbrother reached through the parents' marriage (Par.Spo.S). |
+| 57 | `Z~step` | sister [step link] | सावत्र बहीण | सौतेली बहन | stepsister | high / high / high | A sister through a step link to the shared parent, elder or younger. The same words as Par.Spo.D. |
+| 58 | `Sb~step` | sibling [step link] | सावत्र भावंड | सौतेले भाई/बहन | stepsibling | medium / low / high | A stepsibling through a step link whose sex is not recorded. |
+| 59 | `B~foster` | brother [foster link] | भाऊ (via #67 `B`) | भाई (via #67 `B`) | foster brother | high / high / high | A brother through a foster link. Marathi and Hindi keep the family words (दादा, भाऊ; भैया, भाई). |
+| 60 | `Z~foster` | sister [foster link] | बहीण (via #70 `Z`) | बहन (via #70 `Z`) | foster sister | high / high / high | A sister through a foster link. Marathi and Hindi keep the family words. |
+| 61 | `Sb~foster` | sibling [foster link] | भावंड (via #71 `Sb`) | — *भाई/बहन* | foster sibling | high / — / high | A sibling through a foster link whose sex is not recorded. |
+| 62 | `B~half` | brother [half] | सावत्र भाऊ | सौतेला भाई | half-brother | medium / medium / high | A brother through one shared birth parent, elder or younger. Marathi and Hindi use the stepbrother words; many families simply say भाऊ / भाई. |
+| 63 | `Z~half` | sister [half] | सावत्र बहीण | सौतेली बहन | half-sister | medium / medium / high | A sister through one shared birth parent, elder or younger. Marathi and Hindi use the stepsister words; many families simply say बहीण / बहन. |
+| 64 | `Sb~half` | sibling [half] | सावत्र भावंड | सौतेले भाई/बहन | half-sibling | medium / low / high | A half-sibling whose sex is not recorded. |
+| 65 | `eB` | elder brother | दादा | भैया | elder brother | high / high / high |  |
+| 66 | `yB` | younger brother | धाकटा भाऊ | छोटा भाई | younger brother | high / high / high |  |
+| 67 | `B` | brother | भाऊ | भाई | brother | high / high / high |  |
+| 68 | `eZ` | elder sister | ताई | दीदी | elder sister | high / high / high |  |
+| 69 | `yZ` | younger sister | धाकटी बहीण | छोटी बहन | younger sister | high / high / high |  |
+| 70 | `Z` | sister | बहीण | बहन | sister | high / high / high |  |
+| 71 | `Sb` | sibling | भावंड | — *भाई/बहन* | sibling | high / — / high |  |
+| 72 | `eB.W` | elder brother's wife | वहिनी | भाभी | sister-in-law (brother's wife) (via #74 `B.W`) | high / high / high |  |
+| 73 | `yB.W` (viewer male) | younger brother's wife | भावजय (via #74 `B.W`) | बहू | sister-in-law (brother's wife) (via #74 `B.W`) | medium / low / high | An elder brother traditionally treats his younger brother's wife as a बहू; regional words include भयहू and भावज, and many families use her name. |
+| 74 | `B.W` | brother's wife | भावजय | भाभी | sister-in-law (brother's wife) | medium / medium / high | भाभी is certain for an elder brother's wife and usual from sisters for any brother's wife; भावजय is the general Marathi word, वहिनी the usual address. |
+| 75 | `eZ.H` | elder sister's husband | — *मोठ्या बहिणीचा पती* | जीजा | brother-in-law (sister's husband) (via #79 `Z.H`) | — / high / high |  |
+| 76 | `yZ.H` | younger sister's husband | — *धाकट्या बहिणीचा पती* | बहनोई | brother-in-law (sister's husband) (via #79 `Z.H`) | — / medium / high | जीजा is mainly for an elder sister's husband; बहनोई is the general word. |
+| 77 | `Z.H` (viewer male) | sister's husband | मेहुणा | जीजा (via #79 `Z.H`) | brother-in-law (sister's husband) (via #79 `Z.H`) | medium / medium / high | मेहुणा is reciprocal between a man and his wife's brother; दाजी is a common address in some regions. |
+| 78 | `Z.H` (viewer female) | sister's husband | भाऊजी | जीजा (via #79 `Z.H`) | brother-in-law (sister's husband) (via #79 `Z.H`) | low / medium / high | Used for a woman's sister's husband; दाजी and जिजाजी are also used. |
+| 79 | `Z.H` | sister's husband | — *बहिणीचा पती* | जीजा | brother-in-law (sister's husband) | — / medium / high | Used when the sister's age is unknown. |
+| 80 | `H~former` | husband [former marriage] | माजी पती | पूर्व पति | ex-husband | high / high / high | A marriage that ended in divorce or annulment, or a union recorded as ended. |
+| 81 | `W~former` | wife [former marriage] | माजी पत्नी | पूर्व पत्नी | ex-wife | high / high / high | A marriage that ended in divorce or annulment, or a union recorded as ended. |
+| 82 | `Sp~former` | spouse [former marriage] | माजी जोडीदार | पूर्व जीवनसाथी | ex-spouse | medium / medium / high | A former spouse whose sex is not recorded. |
+| 83 | `H` | husband | पती | पति | husband | high / high / high | A marriage ended by death keeps its word: a late husband is still पती / पति. |
+| 84 | `W` | wife | पत्नी | पत्नी | wife | high / high / high | A marriage ended by death keeps its word: a late wife is still पत्नी. |
+| 85 | `Sp` | spouse | जोडीदार | जीवनसाथी | spouse | medium / medium / high | Neutral words for a spouse whose sex is not recorded. |
+| 86 | `H~current.W~current` (viewer female) | husband's wife [husband: current marriage; wife: current marriage] | सवत | सौतन | co-wife | high / high / high | Only when both marriages are recorded as current. A first marriage that ended by death or divorce must be recorded so, or the earlier wife is shown as a co-wife. |
+| 87 | `H~former.W~former` | husband's wife [husband: former marriage; wife: former marriage] | माजी पतीची माजी पत्नी | पूर्व पति की पूर्व पत्नी | ex-husband's ex-wife | medium / medium / high | Both marriages ended. Descriptive: Marathi and Hindi have no single word for this. |
+| 88 | `H~former.W` | husband's wife [husband: former marriage] | माजी पतीची पत्नी | पूर्व पति की पत्नी | ex-husband's wife | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
+| 89 | `H.W~former` | husband's wife [wife: former marriage] | पतीची माजी पत्नी | पति की पूर्व पत्नी | husband's ex-wife | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
+| 90 | `W~former.H~former` | wife's husband [wife: former marriage; husband: former marriage] | माजी पत्नीचा माजी पती | पूर्व पत्नी का पूर्व पति | ex-wife's ex-husband | medium / medium / high | Both marriages ended. Descriptive: Marathi and Hindi have no single word for this. |
+| 91 | `W~former.H` | wife's husband [wife: former marriage] | माजी पत्नीचा पती | पूर्व पत्नी का पति | ex-wife's husband | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
+| 92 | `W.H~former` | wife's husband [husband: former marriage] | पत्नीचा माजी पती | पत्नी का पूर्व पति | wife's ex-husband | medium / medium / high | Descriptive: Marathi and Hindi have no single word for this. |
+| 93 | `Spo.F` | spouse's father | सासरे | ससुर | father-in-law | high / high / high |  |
+| 94 | `Spo.M` | spouse's mother | सासू | सास | mother-in-law | high / high / high |  |
+| 95 | `W.B` (viewer male) | wife's brother | मेहुणा | साला | brother-in-law (via #101 `Spo.B`) | high / high / high | साला is the kinship word but is also a common insult; many families say साले साहब or use the name. |
+| 96 | `W.Z` (viewer male) | wife's sister | मेव्हणी | साली | sister-in-law (via #102 `Spo.Z`) | high / high / high | मेहुणी is an equally common Marathi spelling. |
+| 97 | `H.eB` (viewer female) | husband's elder brother | दीर (via #99 `H.B`) | जेठ | brother-in-law (via #101 `Spo.B`) | medium / high / high |  |
+| 98 | `H.yB` (viewer female) | husband's younger brother | दीर | देवर | brother-in-law (via #101 `Spo.B`) | high / high / high |  |
+| 99 | `H.B` (viewer female) | husband's brother | दीर | जेठ/देवर | brother-in-law (via #101 `Spo.B`) | medium / high / high | दीर is certain for the husband's younger brother; for an elder brother families also say मोठे दीर or भाऊजी. Hindi shows both words until birth order is entered. |
+| 100 | `H.Z` (viewer female) | husband's sister | नणंद | ननद | sister-in-law (via #102 `Spo.Z`) | high / high / high |  |
+| 101 | `Spo.B` | spouse's brother | — *जोडीदाराचा भाऊ* | — *जीवनसाथी का भाई* | brother-in-law | — / — / high |  |
+| 102 | `Spo.Z` | spouse's sister | — *जोडीदाराची बहीण* | — *जीवनसाथी की बहन* | sister-in-law | — / — / high |  |
+| 103 | `W.Z.H` (viewer male) | wife's sister's husband | साडू | साढ़ू | co-brother (via #109 `W.Z.H`) | high / high / high |  |
+| 104 | `W.B.W` (viewer male) | wife's brother's wife | — *पत्नीच्या भावाची पत्नी* | सलहज | sister-in-law (via #111 `Spo.B.W`) | — / medium / high | सलहज is the kinship word; many families address her as भाभी or by name. |
+| 105 | `H.eB.W` (viewer female) | husband's elder brother's wife | जाऊ (via #107 `H.B.W`) | जेठानी | co-sister (via #110 `H.B.W`) | high / high / high |  |
+| 106 | `H.yB.W` (viewer female) | husband's younger brother's wife | जाऊ (via #107 `H.B.W`) | देवरानी | co-sister (via #110 `H.B.W`) | high / high / high |  |
+| 107 | `H.B.W` (viewer female) | husband's brother's wife | जाऊ | जेठानी/देवरानी | co-sister (via #110 `H.B.W`) | high / high / high | Marathi uses जाऊ for the wife of an elder or younger brother of the husband; Hindi shows both words until birth order is entered. |
+| 108 | `H.Z.H` (viewer female) | husband's sister's husband | — *पतीच्या बहिणीचा पती* | ननदोई | brother-in-law (via #112 `Spo.Z.H`) | — / medium / high | ननदोई is the kinship word; many families address him as जीजाजी. |
+| 109 | `W.Z.H` (viewer male) | wife's sister's husband | साडू (via #103 `W.Z.H`) | साढ़ू (via #103 `W.Z.H`) | co-brother | high / high / high |  |
+| 110 | `H.B.W` (viewer female) | husband's brother's wife | जाऊ (via #107 `H.B.W`) | जेठानी/देवरानी (via #107 `H.B.W`) | co-sister | high / high / high |  |
+| 111 | `Spo.B.W` | spouse's brother's wife | — *जोडीदाराच्या भावाची पत्नी* | — *जीवनसाथी के भाई की पत्नी* | sister-in-law | — / — / high |  |
+| 112 | `Spo.Z.H` | spouse's sister's husband | — *जोडीदाराच्या बहिणीचा पती* | — *जीवनसाथी की बहन का पति* | brother-in-law | — / — / high |  |
+| 113 | `S~step` | son [step link] | सावत्र मुलगा | सौतेला बेटा | stepson | high / high / high | A son by a step link. A spouse's son who is not linked as a child is reached as Spo.S and has the same words. |
+| 114 | `D~step` | daughter [step link] | सावत्र मुलगी | सौतेली बेटी | stepdaughter | high / high / high | A daughter by a step link. A spouse's daughter who is not linked as a child is reached as Spo.D and has the same words. |
+| 115 | `C~step` | child [step link] | सावत्र अपत्य | सौतेली संतान | stepchild | medium / medium / high | A stepchild whose sex is not recorded. |
+| 116 | `S~foster` | son [foster link] | मुलगा (via #119 `S`) | बेटा (via #119 `S`) | foster son | high / high / high | Marathi and Hindi keep मुलगा and बेटा (see the foster father). |
+| 117 | `D~foster` | daughter [foster link] | मुलगी (via #120 `D`) | बेटी (via #120 `D`) | foster daughter | high / high / high | Marathi and Hindi keep मुलगी and बेटी (see the foster father). |
+| 118 | `C~foster` | child [foster link] | अपत्य (via #121 `C`) | संतान (via #121 `C`) | foster child | high / high / high | A foster child whose sex is not recorded. |
+| 119 | `S` | son | मुलगा | बेटा | son | high / high / high |  |
+| 120 | `D` | daughter | मुलगी | बेटी | daughter | high / high / high |  |
+| 121 | `C` | child | अपत्य | संतान | child | high / high / high |  |
+| 122 | `S.W` | son's wife | सून | बहू | daughter-in-law | high / high / high |  |
+| 123 | `D.H` | daughter's husband | जावई | दामाद | son-in-law | high / high / high |  |
+| 124 | `Ch.Spo.F` | child's spouse's father | व्याही | समधी | child's father-in-law | high / high / medium | Indian English often borrows samdhi / vyahi. |
+| 125 | `Ch.Spo.M` | child's spouse's mother | विहीण | समधन | child's mother-in-law | high / high / medium | Indian English often borrows samdhan / vihin. |
+| 126 | `H~former.S` | husband's son [husband: former marriage] | माजी पतीचा मुलगा | पूर्व पति का बेटा | ex-husband's son | medium / medium / high | Not a stepson: the ex-husband's son by another partner. Descriptive. |
+| 127 | `H~former.D` | husband's daughter [husband: former marriage] | माजी पतीची मुलगी | पूर्व पति की बेटी | ex-husband's daughter | medium / medium / high | Not a stepdaughter: the ex-husband's daughter by another partner. Descriptive. |
+| 128 | `W~former.S` | wife's son [wife: former marriage] | माजी पत्नीचा मुलगा | पूर्व पत्नी का बेटा | ex-wife's son | medium / medium / high | Not a stepson: the ex-wife's son by another partner. Descriptive. |
+| 129 | `W~former.D` | wife's daughter [wife: former marriage] | माजी पत्नीची मुलगी | पूर्व पत्नी की बेटी | ex-wife's daughter | medium / medium / high | Not a stepdaughter: the ex-wife's daughter by another partner. Descriptive. |
+| 130 | `Sp~former.S` | spouse's son [spouse: former marriage] | माजी जोडीदाराचा मुलगा | पूर्व जीवनसाथी का बेटा | ex-spouse's son | medium / medium / high | Not a stepson: a former spouse's son by another partner. Descriptive. |
+| 131 | `Sp~former.D` | spouse's daughter [spouse: former marriage] | माजी जोडीदाराची मुलगी | पूर्व जीवनसाथी की बेटी | ex-spouse's daughter | medium / medium / high | Not a stepdaughter: a former spouse's daughter by another partner. Descriptive. |
+| 132 | `Spo.S` | spouse's son | सावत्र मुलगा | सौतेला बेटा | stepson | high / high / high |  |
+| 133 | `Spo.D` | spouse's daughter | सावत्र मुलगी | सौतेली बेटी | stepdaughter | high / high / high |  |
+| 134 | `S.S` | son's son | नातू (via #138 `Ch.S`) | पोता | grandson (via #138 `Ch.S`) | high / high / high |  |
+| 135 | `S.D` | son's daughter | नात (via #139 `Ch.D`) | पोती | granddaughter (via #139 `Ch.D`) | high / high / high |  |
+| 136 | `D.S` | daughter's son | नातू (via #138 `Ch.S`) | नाती | grandson (via #138 `Ch.S`) | high / high / high |  |
+| 137 | `D.D` | daughter's daughter | नात (via #139 `Ch.D`) | नातिन | granddaughter (via #139 `Ch.D`) | high / high / high |  |
+| 138 | `Ch.S` | child's son | नातू | — *संतान का बेटा* | grandson | high / — / high |  |
+| 139 | `Ch.D` | child's daughter | नात | — *संतान की बेटी* | granddaughter | high / — / high |  |
+| 140 | `Ch.C` | child's child | नातवंड | — *संतान की संतान* | grandchild | high / — / high |  |
+| 141 | `Ch.S.W` | child's son's wife | नातसून | — *संतान के बेटे की पत्नी* | — *child's son's wife* | high / — / — | A grandson's wife. |
+| 142 | `Ch.D.H` | child's daughter's husband | नातजावई | — *संतान की बेटी का पति* | — *child's daughter's husband* | medium / — / — | A granddaughter's husband. |
+| 143 | `S.S.S` | son's son's son | पणतू (via #145 `Ch.Ch.S`) | परपोता | great-grandson (via #145 `Ch.Ch.S`) | high / high / high |  |
+| 144 | `S.S.D` | son's son's daughter | पणती (via #146 `Ch.Ch.D`) | परपोती | great-granddaughter (via #146 `Ch.Ch.D`) | high / high / high |  |
+| 145 | `Ch.Ch.S` | child's child's son | पणतू | — *संतान की संतान का बेटा* | great-grandson | high / — / high |  |
+| 146 | `Ch.Ch.D` | child's child's daughter | पणती | — *संतान की संतान की बेटी* | great-granddaughter | high / — / high |  |
+| 147 | `B.S` (viewer female) | brother's son | भाचा | भतीजा (via #151 `B.S`) | nephew (brother's son) (via #151 `B.S`) | medium / high / high | In Marathi a woman's brother's son is her भाचा (आत्या and भाचा); a man's is his पुतण्या (काका and पुतण्या). |
+| 148 | `B.D` (viewer female) | brother's daughter | भाची | भतीजी (via #152 `B.D`) | niece (brother's daughter) (via #152 `B.D`) | medium / high / high | In Marathi a woman's brother's daughter is her भाची; a man's is his पुतणी. |
+| 149 | `B.S` (viewer male) | brother's son | पुतण्या | भतीजा (via #151 `B.S`) | nephew (brother's son) (via #151 `B.S`) | high / high / high |  |
+| 150 | `B.D` (viewer male) | brother's daughter | पुतणी | भतीजी (via #152 `B.D`) | niece (brother's daughter) (via #152 `B.D`) | high / high / high |  |
+| 151 | `B.S` | brother's son | — *भावाचा मुलगा* | भतीजा | nephew (brother's son) | — / high / high |  |
+| 152 | `B.D` | brother's daughter | — *भावाची मुलगी* | भतीजी | niece (brother's daughter) | — / high / high |  |
+| 153 | `Z.S` | sister's son | भाचा | भांजा | nephew (sister's son) | high / high / high |  |
+| 154 | `Z.D` | sister's daughter | भाची | भांजी | niece (sister's daughter) | high / high / high |  |
+| 155 | `H.B.S` (viewer female) | husband's brother's son | पुतण्या | भतीजा | nephew (via #163 `Spo.Sib.S`) | high / high / high |  |
+| 156 | `H.B.D` (viewer female) | husband's brother's daughter | पुतणी | भतीजी | niece (via #164 `Spo.Sib.D`) | high / high / high |  |
+| 157 | `H.Z.S` (viewer female) | husband's sister's son | भाचा | भांजा | nephew (via #163 `Spo.Sib.S`) | high / high / high |  |
+| 158 | `H.Z.D` (viewer female) | husband's sister's daughter | भाची | भांजी | niece (via #164 `Spo.Sib.D`) | high / high / high |  |
+| 159 | `W.Z.S` (viewer male) | wife's sister's son | भाचा | भांजा | nephew (via #163 `Spo.Sib.S`) | low / medium / high | A husband usually uses his wife's word for her sister's son. |
+| 160 | `W.Z.D` (viewer male) | wife's sister's daughter | भाची | भांजी | niece (via #164 `Spo.Sib.D`) | low / medium / high | A husband usually uses his wife's word for her sister's daughter. |
+| 161 | `W.B.S` (viewer male) | wife's brother's son | भाचा | भतीजा | nephew (via #163 `Spo.Sib.S`) | low / medium / high | A husband usually uses his wife's word for her brother's son. |
+| 162 | `W.B.D` (viewer male) | wife's brother's daughter | भाची | भतीजी | niece (via #164 `Spo.Sib.D`) | low / medium / high | A husband usually uses his wife's word for her brother's daughter. |
+| 163 | `Spo.Sib.S` | spouse's sibling's son | — *जोडीदाराच्या भावंडाचा मुलगा* | — *जीवनसाथी के भाई/बहन का बेटा* | nephew | — / — / high |  |
+| 164 | `Spo.Sib.D` | spouse's sibling's daughter | — *जोडीदाराच्या भावंडाची मुलगी* | — *जीवनसाथी के भाई/बहन की बेटी* | niece | — / — / high |  |
+| 165 | `Sib.S` | sibling's son | — *भावंडाचा मुलगा* | — *भाई/बहन का बेटा* | nephew | — / — / high |  |
+| 166 | `Sib.D` | sibling's daughter | — *भावंडाची मुलगी* | — *भाई/बहन की बेटी* | niece | — / — / high |  |
+| 167 | `F.B.S` | father's brother's son | चुलत भाऊ | चचेरा भाई | cousin brother (via #175 `Par.Sib.S`) | high / high / high |  |
+| 168 | `F.B.D` | father's brother's daughter | चुलत बहीण | चचेरी बहन | cousin sister (via #176 `Par.Sib.D`) | high / high / high |  |
+| 169 | `F.Z.S` | father's sister's son | आतेभाऊ | फुफेरा भाई | cousin brother (via #175 `Par.Sib.S`) | high / high / high | आत्येभाऊ is an equally common Marathi spelling. |
+| 170 | `F.Z.D` | father's sister's daughter | आतेबहीण | फुफेरी बहन | cousin sister (via #176 `Par.Sib.D`) | high / high / high | आत्येबहीण is an equally common Marathi spelling. |
+| 171 | `M.B.S` | mother's brother's son | मामेभाऊ | ममेरा भाई | cousin brother (via #175 `Par.Sib.S`) | high / high / high |  |
+| 172 | `M.B.D` | mother's brother's daughter | मामेबहीण | ममेरी बहन | cousin sister (via #176 `Par.Sib.D`) | high / high / high |  |
+| 173 | `M.Z.S` | mother's sister's son | मावसभाऊ | मौसेरा भाई | cousin brother (via #175 `Par.Sib.S`) | high / high / high |  |
+| 174 | `M.Z.D` | mother's sister's daughter | मावसबहीण | मौसेरी बहन | cousin sister (via #176 `Par.Sib.D`) | high / high / high |  |
+| 175 | `Par.Sib.S` | parent's sibling's son | — *पालकांच्या भावंडाचा मुलगा* | — *माता/पिता के भाई/बहन का बेटा* | cousin brother | — / — / high |  |
+| 176 | `Par.Sib.D` | parent's sibling's daughter | — *पालकांच्या भावंडाची मुलगी* | — *माता/पिता के भाई/बहन की बेटी* | cousin sister | — / — / high |  |
+| 177 | `Par.Sib.C` | parent's sibling's child | — *पालकांच्या भावंडाचे अपत्य* | — *माता/पिता के भाई/बहन की संतान* | cousin | — / — / high |  |
+| 178 | `Par.Sib.S.W` | parent's sibling's son's wife | वहिनी | भाभी | sister-in-law (cousin brother's wife) | medium / medium / high | A cousin brother's wife is usually addressed like an elder brother's wife. |
+| 179 | `Par.Sib.D.H` | parent's sibling's daughter's husband | — *पालकांच्या भावंडाच्या मुलीचा पती* | जीजा | brother-in-law (cousin sister's husband) | — / medium / high | A cousin sister's husband is usually addressed like a sister's husband. |
+| 180 | `F.F.B.S.S` | father's father's brother's son's son | चुलत चुलत भाऊ | — *दादा के भाई का पोता* | — *grandfather's brother's grandson* | high / — / — | The son of the father's चुलत भाऊ, elder or younger. Other second cousins are described. |
+| 181 | `F.F.B.S.D` | father's father's brother's son's daughter | चुलत चुलत बहीण | — *दादा के भाई की पोती* | — *grandfather's brother's granddaughter* | high / — / — | The daughter of the father's चुलत भाऊ, elder or younger. Other second cousins are described. |
+| 182 | `F.W~former` | father's wife [wife: former marriage] | वडिलांची माजी पत्नी | पिता की पूर्व पत्नी | father's ex-wife | medium / medium / high | Not a stepmother: the father's former wife. Descriptive. |
+| 183 | `M.H~former` | mother's husband [husband: former marriage] | आईचा माजी पती | माँ का पूर्व पति | mother's ex-husband | medium / medium / high | Not a stepfather: the mother's former husband. Descriptive. |
+| 184 | `F.W` | father's wife | सावत्र आई | सौतेली माँ | stepmother | high / high / high |  |
+| 185 | `M.H` | mother's husband | सावत्र वडील | सौतेले पिता | stepfather | high / high / high |  |
+| 186 | `F.W~former.S` | father's wife's son [wife: former marriage] | वडिलांच्या माजी पत्नीचा मुलगा | पिता की पूर्व पत्नी का बेटा | father's ex-wife's son | medium / medium / high | Not a stepbrother: the son of the father's former wife by another partner. Descriptive. |
+| 187 | `F.W~former.D` | father's wife's daughter [wife: former marriage] | वडिलांच्या माजी पत्नीची मुलगी | पिता की पूर्व पत्नी की बेटी | father's ex-wife's daughter | medium / medium / high | Not a stepsister: the daughter of the father's former wife by another partner. Descriptive. |
+| 188 | `M.H~former.S` | mother's husband's son [husband: former marriage] | आईच्या माजी पतीचा मुलगा | माँ के पूर्व पति का बेटा | mother's ex-husband's son | medium / medium / high | Not a stepbrother: the son of the mother's former husband by another partner. Descriptive. |
+| 189 | `M.H~former.D` | mother's husband's daughter [husband: former marriage] | आईच्या माजी पतीची मुलगी | माँ के पूर्व पति की बेटी | mother's ex-husband's daughter | medium / medium / high | Not a stepsister: the daughter of the mother's former husband by another partner. Descriptive. |
+| 190 | `Par.Spo.S` | parent's spouse's son | सावत्र भाऊ | सौतेला भाई | stepbrother | high / high / high |  |
+| 191 | `Par.Spo.D` | parent's spouse's daughter | सावत्र बहीण | सौतेली बहन | stepsister | high / high / high |  |
 <!-- END GENERATED TABLE -->
 
 ## Step, half, adoptive and marriage-status terms: decisions
@@ -379,10 +388,10 @@ Decisions for the family and for legal review:
 
 ## Open questions for reviewers
 
-1. Marathi: father's sister's husband — मामा or आतोबा? Mother's sister's husband — काका, मावसा or मावसोबा?
+1. Marathi: father's sister's husband is काका (the first family's word; a state-wide dialect survey reports काका and मामा). Do other families want मामा or आतोबा? Mother's sister's husband — काका, मावसा or मावसोबा?
 2. Marathi: a woman's sister's husband — भाऊजी, दाजी or जिजाजी? A man's sister's husband — मेहुणा?
 3. Marathi: husband's elder brother — दीर, मोठे दीर or भाऊजी?
-4. Marathi: is a woman's brother's son her भाचा (and a man's his पुतण्या)?
+4. Marathi, answered: a woman's brother's son is her भाचा and a man's is his पुतण्या (the Survey of Dialects of Marathi and the Maharashtra Shabdakosh agree).
 5. Hindi: an elder brother's term for his younger brother's wife — बहू, भयहू, भावज, or her name?
 6. Hindi: father's mother's parents and mother's mother's parents — परदादा/परदादी or परनाना/परनानी?
 7. Indian English: are the bracketed qualifiers ("uncle (father's elder brother)") helpful, or should labels be just "uncle" / "aunt"?
@@ -395,3 +404,4 @@ Decisions for the family and for legal review:
 14. Engagements, Marathi: होणारा नवरा / होणारी बायको, वाग्दत्त वर / वाग्दत्त वधू, or होणारा पती / होणारी पत्नी? And for a broken engagement, माजी होणारा नवरा or a phrase?
 15. Engagements: should the fiancé(e)'s family get descriptions (होणाऱ्या नवऱ्याची आई, मंगेतर की माँ) or the in-law words families often start using at the engagement (सासूबाई, होणारी वहिनी, भाभी)?
 16. Engagements, Indian English: is "fiancé(e)" acceptable when the sex is not recorded, or should the label be "fiancé" or "betrothed"?
+17. Marathi: a great-great-grandfather is निपणजोबा here. Do families say खापरपणजोबा for the same generation, or for the one above it?

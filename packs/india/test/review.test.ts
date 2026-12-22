@@ -148,10 +148,10 @@ describe('reviewRows', () => {
     const fB = indiaPack.kinship.rules.findIndex((r) => r.pattern === 'F.B');
     expect(fEB?.cells.mr).toMatchObject({ term: 'काका', ruleIndex: fB, confidence: 'high' });
     expect(fEB?.cells.hi).toMatchObject({ term: 'ताऊ', ruleIndex: fEB?.index });
-    const fZH = rows.find((r) => r.pattern === 'F.Z.H');
-    expect(fZH?.cells.mr?.confidence).toBe('low');
-    expect(fZH?.cells.hi?.confidence).toBe('high');
-    expect(fZH?.meaning).toBe("father's sister's husband");
+    const mZH = rows.find((r) => r.pattern === 'M.Z.H');
+    expect(mZH?.cells.mr?.confidence).toBe('low');
+    expect(mZH?.cells.hi?.confidence).toBe('high');
+    expect(mZH?.meaning).toBe("mother's sister's husband");
     // No rule: the cell carries the description instead.
     const parF = rows.find((r) => r.pattern === 'Par.F');
     expect(parF?.cells.hi).toMatchObject({ term: null, ruleIndex: null, confidence: null, description: 'माता/पिता का पिता' });
@@ -168,9 +168,9 @@ describe('reviewRows', () => {
   });
 
   it('takes confidence from the structured review field', () => {
-    const fZH = rows.find((r) => r.pattern === 'F.Z.H');
-    expect(indiaPack.kinship.rules[fZH?.index ?? -1]?.review?.confidence).toMatchObject({ mr: 'low', hi: 'high' });
-    expect(fZH?.cells.mr?.confidence).toBe('low');
+    const mZH = rows.find((r) => r.pattern === 'M.Z.H');
+    expect(indiaPack.kinship.rules[mZH?.index ?? -1]?.review?.confidence).toMatchObject({ mr: 'low', hi: 'high' });
+    expect(mZH?.cells.mr?.confidence).toBe('low');
     for (const row of rows) {
       for (const variant of INDIA_VARIANTS) {
         const cell = row.cells[variant];
