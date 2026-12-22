@@ -8,10 +8,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Id, NameKind, Op, OpBody, Role, TreeState, UnionStatus, UserId } from '@ft/core';
 import type { Namer } from '../domain/culture';
-import { lifeYears } from '../domain/dates';
+import { lifeYears, type DateInput } from '../domain/dates';
 import { BuildError, type OpCtx } from '../domain/ops';
 import { realPersons } from '../domain/roles';
 import {
+  birthOp,
+  birthProblem,
   canApply,
   canTidy,
   deceasedOp,
@@ -30,6 +32,7 @@ import {
   todayUtc,
   unionStatusOp,
   writeMarks,
+  type BirthItem,
   type LivingItem,
   type MarriageItem,
   type NameItem,
@@ -45,6 +48,7 @@ import { t, type MessageKey } from '../i18n';
 import { safeLocalStorage } from '../sync/storage';
 import { Modal } from '../ui/common';
 import { Icon } from '../ui/Icon';
+import { DateField } from './PersonForm';
 
 export interface TidyScreenProps {
   treeId: string;
@@ -293,6 +297,8 @@ function ItemCard({ item, actions }: { item: TidyItem; actions: Actions }) {
       return <MarriageCard item={item} a={actions} />;
     case 'living':
       return <LivingCard item={item} a={actions} />;
+    case 'birth':
+      return <BirthCard item={item} a={actions} />;
     case 'places':
       return <PlaceCard item={item} a={actions} />;
   }
@@ -599,6 +605,73 @@ function LivingCard({ item, a }: { item: LivingItem; a: Actions }) {
         )}
         <SkipButton k={item.key} a={a} />
       </div>
+    </Card>
+  );
+}
+
+function BirthCard({ item, a }: { item: BirthItem; a: Actions }) {
+  const [date, setDate] = useState<DateInput>({});
+  const [error, setError] = useState<string | null>(null);
+  const ok = useMemo(() => {
+    try {
+      return a.allowed(birthOp(a.ctx(), item.personId, { year: 1950 }));
+    } catch {
+      return false;
+    }
+  }, [a.state, item.personId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function save() {
+    const problem = birthProblem(a.state, item.personId, date, todayUtc());
+    if (problem) {
+      setError(t(`tidy.birth.problem.${problem}` as MessageKey));
+      return;
+    }
+    setError(null);
+    try {
+      a.apply(birthOp(a.ctx(), item.personId, date));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <Card title={nameOf(a, item.personId)} sub={lifeYears(a.state, item.personId)}>
+      <dl className="tidy-context">
+        <dt>{t('tidy.parents')}</dt>
+        <dd>{names(a, item.parents)}</dd>
+        <dt>{t('tidy.spouses')}</dt>
+        <dd>{names(a, item.spouses)}</dd>
+      </dl>
+      {!ok && <NotAllowed />}
+      {/* A form, so Enter (or "Go" on a phone keyboard) saves. */}
+      <form
+        className="stack"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok) save();
+        }}
+      >
+        {ok && (
+          <DateField
+            label={t('tidy.birth.date')}
+            value={date}
+            onChange={(d) => {
+              setDate(d);
+              setError(null);
+            }}
+            error={error}
+          />
+        )}
+        <div className="tidy-actions">
+          {ok && (
+            <button type="submit" className="button small">
+              {t('tidy.birth.save')}
+            </button>
+          )}
+          <SkipButton k={item.key} a={a} />
+        </div>
+      </form>
     </Card>
   );
 }

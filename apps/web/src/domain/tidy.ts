@@ -15,6 +15,10 @@
  * - marriages: couples whose union is still 'current' (the old site recorded no status).
  * - living: people whose living status is unknown, or 'living' with a death date or a birth
  *   more than a century ago; oldest generations first.
+ * - birth: people with no birth date; youngest generations first (those are the easiest to
+ *   know), brothers and sisters together. Nobody whose dates the tree's settings hide from the viewer
+ *   is listed. (An admin's override on one person is not in an editor's copy, by design, so
+ *   there a hidden date does look missing; owners and admins see every date.)
  * - places: person notes that are just a town ("Pune"), to become a residence ("Lives in")
  *   event at a place (an existing place of that name is reused), the note deleted, in one op.
  *
@@ -24,12 +28,12 @@
 import { authorize, createVisibility, type Id, type LifeEvent, type NameKind, type NamePart, type NamePartType, type OpBody, type Role, type TreeState, type UnionStatus, type UserId } from '@ft/core';
 import type { GregorianDay } from '@ft/dates';
 import { detectScript, splitFullName } from '@ft/names';
-import { toFamilyDate, yearOf } from './dates';
-import { BuildError, primaryNameOf, type OpCtx } from './ops';
+import { eventOf, toFamilyDate, yearOf, type DateInput } from './dates';
+import { BuildError, eventChange, primaryNameOf, type OpCtx } from './ops';
 import { canEditOthers } from './roles';
 
-export type TidySection = 'sex' | 'names' | 'marriages' | 'living' | 'places';
-export const TIDY_SECTIONS: readonly TidySection[] = ['sex', 'names', 'marriages', 'living', 'places'];
+export type TidySection = 'sex' | 'names' | 'marriages' | 'living' | 'birth' | 'places';
+export const TIDY_SECTIONS: readonly TidySection[] = ['sex', 'names', 'marriages', 'living', 'birth', 'places'];
 
 /** Owners, admins and editors tidy up (they edit anyone directly; core still decides each op). */
 export const canTidy = (role: Role | null): boolean => canEditOthers(role);
@@ -106,6 +110,14 @@ export interface LivingItem {
   descendants: number;
 }
 
+export interface BirthItem {
+  section: 'birth';
+  key: string;
+  personId: Id;
+  parents: Id[];
+  spouses: Id[];
+}
+
 export interface PlaceItem {
   section: 'places';
   key: string;
@@ -119,13 +131,14 @@ export interface PlaceItem {
   already: boolean;
 }
 
-export type TidyItem = SexItem | NameItem | MarriageItem | LivingItem | PlaceItem;
+export type TidyItem = SexItem | NameItem | MarriageItem | LivingItem | BirthItem | PlaceItem;
 
 export interface TidyList {
   sex: SexItem[];
   names: NameItem[];
   marriages: MarriageItem[];
   living: LivingItem[];
+  birth: BirthItem[];
   places: PlaceItem[];
 }
 
@@ -639,8 +652,25 @@ export function findTidyItems(state: TreeState, opts: FindOptions): TidyList {
   }
   living.sort((a, b) => byAge(a.personId, b.personId));
 
-  // Lives in
   const vis = createVisibility(state, opts.userId, opts.today);
+
+  // Birth dates (someone else's claimed person fills in their own)
+  const birth: BirthItem[] = people
+    .filter((id) => {
+      const by = state.persons[id]?.claimedBy;
+      return (by === undefined || by === opts.userId) && !events.get(id)?.some((e) => e.type === 'birth' && e.date) && vis.canSee(id, 'dates');
+    })
+    .map((id): BirthItem => ({
+      section: 'birth',
+      key: `birth:${id}`,
+      personId: id,
+      parents: (ix.parents.get(id) ?? []).filter(ix.real),
+      spouses: (ix.spouses.get(id) ?? []).filter(ix.real),
+    }));
+  const family = (x: BirthItem) => x.parents.slice().sort()[0] ?? `~${x.personId}`;
+  birth.sort((a, b) => gen(b.personId) - gen(a.personId) || (family(a) < family(b) ? -1 : family(a) > family(b) ? 1 : byAge(a.personId, b.personId)));
+
+  // Lives in
   const same = (pid: Id) => JSON.stringify(vis.audienceFor(pid, 'notes')) === JSON.stringify(vis.audienceFor(pid, 'places'));
   const places: PlaceItem[] = [];
   for (const n of Object.values(state.notes).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
@@ -652,7 +682,7 @@ export function findTidyItems(state: TreeState, opts: FindOptions): TidyList {
     places.push({ section: 'places', key: `note:${n.id}`, noteId: n.id, personId: n.personId, place, ...(placeId ? { placeId } : {}), already });
   }
 
-  return { sex, names: nameItems(ix), marriages, living, places };
+  return { sex, names: nameItems(ix), marriages, living, birth, places };
 }
 
 // ───────────── skipped and done (on this device) ─────────────
@@ -748,6 +778,38 @@ export function deceasedOp(ctx: OpCtx, personId: Id, deathYear?: number): OpBody
   }
   if (ops.length === 0) throw new BuildError('Nothing to change.');
   return ops.length === 1 ? (ops[0] as OpBody) : { type: 'batch', ops };
+}
+
+/** Why a birth date cannot be right, or null. */
+export type BirthProblem = 'empty' | 'year' | 'future' | 'after-death';
+
+export function birthProblem(state: TreeState, personId: Id, input: DateInput, today: GregorianDay): BirthProblem | null {
+  if (input.year === undefined) return 'empty';
+  const date = toFamilyDate(input);
+  if (!date) return 'year';
+  // Compared only as far as both dates go: "2026" is not after "March 2026".
+  const after = (x: Partial<GregorianDay>, y: Partial<GregorianDay>): boolean => {
+    for (const k of ['year', 'month', 'day'] as const) {
+      const p = x[k];
+      const q = y[k];
+      if (p === undefined || q === undefined) return false;
+      if (p !== q) return p > q;
+    }
+    return false;
+  };
+  if (after(input, today)) return 'future';
+  const death = eventOf(state, personId, 'death')?.date;
+  if (death?.approx && after(input, death.approx)) return 'after-death';
+  return null;
+}
+
+/** Records a birth date (on the birth event the person has, else on a new one). */
+export function birthOp(ctx: OpCtx, personId: Id, input: DateInput): OpBody {
+  if (!active(ctx.state.persons[personId])) throw new BuildError('This person is no longer in the tree.');
+  if (!toFamilyDate(input)) throw new BuildError('That date is not valid.');
+  const op = eventChange(ctx, personId, 'birth', input)[0];
+  if (!op) throw new BuildError('Nothing to change.');
+  return op;
 }
 
 /**

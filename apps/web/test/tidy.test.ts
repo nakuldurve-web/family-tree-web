@@ -1,10 +1,12 @@
 /** "Tidy up": detection of import gaps and the ops that fill them. Fictional people only. */
 import { describe, expect, it } from 'vitest';
-import { applyOp, applyOps, authorize, emptyTree, validateState, type Id, type NamePart, type OpBody, type Role, type TreeState } from '@ft/core';
+import { applyOp, applyOps, authorize, emptyTree, projectState, validateState, type Id, type NamePart, type OpBody, type Role, type TreeState } from '@ft/core';
 import { ClientOpSchema } from '@ft/api-contract';
 import { importLegacy } from '@ft/import-export/portable';
 import {
   BULK_CHUNK,
+  birthOp,
+  birthProblem,
   canApply,
   canTidy,
   deceasedOp,
@@ -461,6 +463,75 @@ describe('living or deceased', () => {
   });
 });
 
+describe('birth dates', () => {
+  const born = (s: TreeState, id: Id) => Object.values(s.events).filter((e) => e.personId === id && e.type === 'birth' && e.deletedAt === undefined);
+
+  it('lists people with no birth date, youngest generation first, brothers and sisters together', () => {
+    const t = new Tree()
+      .person('gm', 'Hari Joshi')
+      .person('a', 'Anil Joshi')
+      .person('b', 'Bharat Joshi')
+      .person('a1', 'Amol Joshi')
+      .person('b1', 'Beena Joshi')
+      .person('a2', 'Asha Joshi')
+      .person('dated', 'Deepa Joshi')
+      .child('a', 'gm')
+      .child('b', 'gm')
+      .child('a1', 'a')
+      .child('a2', 'a')
+      .child('dated', 'a')
+      .child('b1', 'b')
+      .birth('dated', 1990);
+    const list = find(t.check()).birth;
+    expect(list.map((x) => x.personId)).toEqual(['a1', 'a2', 'b1', 'a', 'b', 'gm']);
+    expect(list[0]?.parents).toEqual(['a']);
+  });
+
+  it('saves a year or a full date undoably, on the birth event the person already has if any', () => {
+    const t = family();
+    const s = t.check();
+    const year = applyAndUndo(s, birthOp(ctxFor(s), 'govind', { year: 1931, about: true }));
+    expect(born(year, 'govind').map((e) => e.date)).toEqual([{ parts: { calendar: 'gregorian', year: 1931 }, qualifier: 'about', approx: { year: 1931 } }]);
+    expect(find(year).birth.map((x) => x.personId)).not.toContain('govind');
+    t.state.events = { ...t.state.events, undated: { id: 'undated', personId: 'vinayak', type: 'birth', description: 'At home' } };
+    const s2 = t.check();
+    expect(find(s2).birth.map((x) => x.personId)).toContain('vinayak');
+    const full = applyAndUndo(s2, birthOp(ctxFor(s2), 'vinayak', { year: 1960, month: 3, day: 12 }));
+    expect(born(full, 'vinayak')).toMatchObject([{ id: 'undated', description: 'At home', date: { parts: { year: 1960, month: 3, day: 12 } } }]);
+    expect(() => birthOp(ctxFor(s), 'govind', {})).toThrow();
+    expect(() => birthOp(ctxFor(s), 'nobody', { year: 1950 })).toThrow();
+  });
+
+  it('refuses dates that cannot be right', () => {
+    const s0 = family().check();
+    const s = applyAndUndo(s0, deceasedOp(ctxFor(s0), 'govind', 1971));
+    const problem = (d: Parameters<typeof birthProblem>[2]) => birthProblem(s, 'govind', d, TODAY);
+    expect(problem({})).toBe('empty');
+    expect(problem({ year: 0 })).toBe('year');
+    expect(problem({ year: 1972 })).toBe('after-death');
+    expect(problem({ year: 1971, month: 5 })).toBeNull();
+    expect(birthProblem(s, 'vinayak', { year: 2027 }, TODAY)).toBe('future');
+    expect(birthProblem(s, 'vinayak', { year: 2026, month: 12, day: 2 }, TODAY)).toBe('future');
+    expect(birthProblem(s, 'vinayak', { year: 2026, month: 12, day: 1 }, TODAY)).toBeNull();
+  });
+
+  it('lists nobody whose dates the tree hides from the viewer, and leaves claimed people to themselves', () => {
+    const t = family().birth('govind', 1931);
+    const { privacy } = t.state.settings;
+    t.state.settings = { ...t.state.settings, privacy: { ...privacy, livingAdult: { ...privacy.livingAdult, dates: 'admins' } } };
+    t.state.persons.ravi = { ...(t.state.persons.ravi as TreeState['persons'][string]), claimedBy: ADMIN };
+    t.state.members[ADMIN] = { ...(t.state.members[ADMIN] as TreeState['members'][string]), personId: 'ravi' };
+    t.state.claims.c1 = { id: 'c1', personId: 'ravi', userId: ADMIN, status: 'approved', requestedAt: NOW, decidedBy: OWNER, decidedAt: NOW };
+    const s = t.check();
+    const editorView = projectState(s, EDITOR, TODAY);
+    expect(born(editorView, 'govind')).toEqual([]);
+    expect(find(editorView, EDITOR).birth).toEqual([]);
+    expect(find(projectState(s, ADMIN, TODAY), ADMIN).birth.map((x) => x.personId)).not.toContain('govind');
+    expect(find(s, OWNER).birth.map((x) => x.personId)).not.toContain('ravi');
+    expect(find(s, ADMIN).birth.map((x) => x.personId)).toContain('ravi');
+  });
+});
+
 describe('lives in', () => {
   it('finds place-like person notes only (no tree notes, no notes with their own audience)', () => {
     const t = family()
@@ -559,7 +630,7 @@ describe('marks', () => {
     const s = family().check();
     const list = find(s);
     const total = tidyCount(list, { skipped: [], done: [] });
-    expect(total).toBe(list.sex.length + list.names.length + list.marriages.length + list.living.length + list.places.length);
+    expect(total).toBe(list.sex.length + list.names.length + list.marriages.length + list.living.length + list.birth.length + list.places.length);
     writeMarks(storage, OWNER, 't1', { skipped: ['sex:govind'], done: ['union:u1'] });
     const marks = readMarks(storage, OWNER, 't1');
     expect(tidyCount(list, marks)).toBe(total - 2);

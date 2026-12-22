@@ -26,7 +26,7 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | `@ft/pack-india` | `packs/india` | 827 |
 | `@ft/import-export` | `packages/import-export` | 190 |
 | `@ft/server` | `apps/server` | 348 |
-| `@ft/web` | `apps/web` | 203 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos` and `e2e:tidy`) |
+| `@ft/web` | `apps/web` | 207 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos` and `e2e:tidy`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -174,7 +174,7 @@ pnpm run check:bundle                 # deployability and bundle size
 - No Google or Apple sign-in, and no linked identities.
 - No full-text search on the server (FTS5). Search exists only client-side in `@ft/names`.
 - No public kinship finder (Phase 1b).
-- "Tidy up": skipping an item, confirming a marriage as current or keeping a nickname is remembered on that device only (the model has no "reviewed" mark), so other admins still see those items. A person note with its own audience, or whose person's places are shown to different people than their notes, is not offered for "Lives in". Name proposals are heuristics to be checked; birth/married is decided from the spouse's and parents' surnames and given names. Changes rejected later by the server still show as a toast behind the dialog.
+- "Tidy up": skipping an item, confirming a marriage as current or keeping a nickname is remembered on that device only (the model has no "reviewed" mark), so other admins still see those items. A person note with its own audience, or whose person's places are shown to different people than their notes, is not offered for "Lives in". "Birth dates" lists people without one; a date an admin has hidden on one person looks missing to an editor (their copy does not say it is hidden). Name proposals are heuristics to be checked; birth/married is decided from the spouse's and parents' surnames and given names. Changes rejected later by the server still show as a toast behind the dialog.
 - Imports bring no photos themselves; the old site's photos are copied afterwards with "Copy photos from the old site" (right after the import, or later from the Tree menu: the spreadsheet is read again and its people matched by names, parents, spouses and sex, with a review list). The family has not been moved over yet; `docs/deploy-staging.md` ("Importing your family" and "Copy photos from the old site") says how.
 - Photos: only photos (no documents or video in the app yet); every photo is re-encoded as a JPEG of at most 2048 px (a HEIC file only where the browser can decode it; otherwise an explanation); the copy runs only while its window is open; the default profile photo of a person whose photos were copied together is the one that finished first; reviewers of a contributor's suggested photo see the full file (no thumbnail).
 - `fetch-remote` also accepts `application/octet-stream` (and an empty type) from the old hosts, because Google Drive and OneDrive often send it; the first bytes must still be JPEG, PNG, GIF or WebP.

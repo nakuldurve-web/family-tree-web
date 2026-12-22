@@ -172,6 +172,7 @@ async function main() {
     check(before['Names'] >= 3, 'bracket, nickname and long-name items');
     check(before['Marriages'] === 3, 'three current marriages');
     check(before['Living or deceased'] === 9, 'everyone living-or-deceased unknown');
+    check(before['Birth dates'] === 9, 'nobody has a birth date');
     check(before['Lives in'] === 3, 'three town notes (the sentence and the phone are not offered)');
     await snap(page, 'overview');
 
@@ -268,6 +269,33 @@ async function main() {
     step('living: an impossible year is refused with a message');
     await backToSections(page);
 
+    // ── birth dates ──
+    await openSection(page, 'Birth dates');
+    const birthLeft = await left(page);
+    check(birthLeft === 9, 'nobody has a birth date yet');
+    const bornFirst = (await dialog(page).locator('.tidy-item-title').textContent())?.trim() ?? '';
+    await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+    await dialog(page).getByText('Enter a year or a date.').waitFor();
+    await dialog(page).getByLabel('Year', { exact: true }).fill('2199');
+    await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+    await dialog(page).getByText('This date is in the future.').waitFor();
+    await snap(page, 'birth-one');
+    await dialog(page).getByLabel('Year', { exact: true }).fill('1968');
+    await dialog(page).getByLabel('Year', { exact: true }).press('Enter');
+    await page.waitForFunction((n) => document.querySelector('dialog[open] .tidy-item-title')?.textContent?.trim() !== n, bornFirst);
+    check((await left(page)) === birthLeft - 1, 'one birth date saved');
+    await undoLast(page);
+    check((await left(page)) === birthLeft, 'undo brings the person back');
+    await listMode(page);
+    const madhavBirth = card(page, 'Madhav Keshav');
+    await madhavBirth.getByLabel('I know the exact date').check();
+    await madhavBirth.getByLabel('Date', { exact: true }).fill('1941-03-12');
+    await madhavBirth.getByRole('button', { name: 'Save', exact: true }).click();
+    await madhavBirth.waitFor({ state: 'detached' });
+    await snap(page, 'birth-list');
+    step(`birth dates: ${bornFirst} saved and undone; Madhav gets a full date`);
+    await backToSections(page);
+
     // ── lives in ──
     await openSection(page, 'Lives in');
     await snap(page, 'places-one');
@@ -304,6 +332,7 @@ async function main() {
     const panel = page.locator('.panel');
     await panel.getByText('Lives in').waitFor();
     await panel.getByText('Pune', { exact: true }).waitFor();
+    await panel.getByText('12 March 1941').waitFor();
     step('person panel: Madhav "Lives in Pune" (the note is gone)');
     await snap(page, 'panel-lives-in');
     await panel.getByRole('button', { name: 'Close' }).click();

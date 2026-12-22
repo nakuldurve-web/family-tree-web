@@ -379,7 +379,8 @@ export function editPersonOp(ctx: OpCtx, personId: Id, input: PersonInput): OpBo
   return ops.length ? batch(ops) : null;
 }
 
-function eventChange(ctx: OpCtx, personId: Id, type: 'birth' | 'death', input: DateInput | undefined): OpBody[] {
+/** Ops that set (or, with no date, clear) a person's birth or death date, reusing the event they have. */
+export function eventChange(ctx: OpCtx, personId: Id, type: 'birth' | 'death', input: DateInput | undefined): OpBody[] {
   const existing = eventOf(ctx.state, personId, type);
   const date = toFamilyDate(input);
   if (!existing) return date ? [{ type: 'entity.put', entity: 'event', value: { id: genId(ctx), personId, type, date } }] : [];
