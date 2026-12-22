@@ -14,7 +14,8 @@
     "e2e:import": "node e2e/import.mjs",
     "e2e:explorer": "node e2e/tree-explorer.mjs",
     "e2e:photos": "node e2e/photos.mjs",
-    "e2e:tidy": "node e2e/tidy.mjs"
+    "e2e:tidy": "node e2e/tidy.mjs",
+    "e2e:profile": "node e2e/profile.mjs"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.1",

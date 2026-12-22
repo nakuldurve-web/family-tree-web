@@ -1,5 +1,6 @@
 /** The production set of REST handlers. */
 import { registerAccountRoutes } from './account';
+import { registerGooglePhotoRoutes } from './auth/google-photo';
 import { registerAuthRoutes } from './auth/routes';
 import { registerBillingRoutes } from './billing';
 import { registerExportRoutes } from './export';
@@ -16,6 +17,7 @@ export function buildApiRouter(): ApiRouter {
   const api = new ApiRouter();
   registerAuthRoutes(api);
   registerMeRoutes(api);
+  registerGooglePhotoRoutes(api);
   registerTreeRoutes(api);
   registerInviteRoutes(api);
   registerMediaRoutes(api);

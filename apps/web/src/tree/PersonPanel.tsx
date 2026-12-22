@@ -22,12 +22,14 @@ import {
   type SiblingAge,
 } from '../domain/ops';
 import { profilePhotoOf } from '../domain/photos';
+import { addEmailOp, contactAudienceOf, emailOnCard, emailsOf, mailtoHref, removeAttributeOp } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
 import { Field, Modal } from '../ui/common';
 import { Avatar } from '../ui/Avatar';
 import { NoteList, notesOf } from '../ui/NoteList';
 import { useToast } from '../ui/toast';
+import { useSession } from '../session';
 import { PhotoStrip } from './PhotoStrip';
 import { emptyPerson, PersonForm } from './PersonForm';
 import { Icon } from '../ui/Icon';
@@ -70,6 +72,7 @@ interface Props {
 export function PersonPanel(props: Props) {
   const { state, personId, userId, role, viewerPersonId, variant, namer, submit, undo, onClose } = props;
   const toast = useToast();
+  const { me } = useSession();
   const [form, setForm] = useState<{ kind: 'edit' } | { kind: 'add'; relation: Relation } | null>(null);
   const p = state.persons[personId];
   const kinship = useMemo(() => createKinship(state, viewerPersonId, variant, userId), [state, viewerPersonId, variant, userId]);
@@ -91,6 +94,11 @@ export function PersonPanel(props: Props) {
   const fullParents = parents.filter((x) => x && !x.placeholder).length >= 2;
   const profile = profilePhotoOf(state, personId);
   const notes = notesOf(state.notes, personId);
+  const emails = emailsOf(state, personId);
+  // On their own card, the signed-in person may add the address they sign in with, or take it off.
+  const myEmail = isSelf && me ? me.user.email : null;
+  const myEmailOnCard = myEmail !== null ? emailOnCard(state, personId, myEmail) : null;
+  const contactAudience = myEmail !== null ? contactAudienceOf(state, personId) : null;
   // Birth, married and other names besides the one shown (and its other-script copy).
   const otherNames = Object.values(state.names)
     .filter((n) => n.deletedAt === undefined && n.personId === personId && n.id !== primary?.id && n.id !== variantName?.id && n.variantOf === undefined)
@@ -134,6 +142,11 @@ export function PersonPanel(props: Props) {
     if (!role) return;
     const op = submit(claimOp(ctx(), personId, role));
     if (op) toast.show(isAdmin(role) ? t('person.claimed') : t('person.claimSent'));
+  }
+
+  function changeEmail(body: OpBody | null, done: MessageKey) {
+    const op = body && submit(body);
+    if (op) toast.show(t(done), { action: { label: t('common.undo'), run: () => undo(op.opId) && toast.show(t('tree.undone')) } });
   }
 
   const relations: Relation[] = [
@@ -244,7 +257,37 @@ export function PersonPanel(props: Props) {
                 <dd>{livesIn.join(', ')}</dd>
               </>
             )}
+            {emails.map((a) => {
+              const href = mailtoHref(a.value);
+              return (
+                <Fragment key={a.id}>
+                  <dt>{t('person.email')}</dt>
+                  <dd className="email-value">
+                    {href ? <a href={href}>{a.value}</a> : a.value}
+                    {a.id === myEmailOnCard?.id && (
+                      <button type="button" className="link-button" aria-label={t('person.emailRemoveLabel')} onClick={() => changeEmail(removeAttributeOp(a.id), 'person.emailRemoved')}>
+                        {t('person.emailRemove')}
+                      </button>
+                    )}
+                  </dd>
+                </Fragment>
+              );
+            })}
           </dl>
+        )}
+
+        {!p.placeholder && myEmail !== null && contactAudience !== null && (
+          <div className="own-offer">
+            {!myEmailOnCard && (
+              <button type="button" className="chip" onClick={() => changeEmail(addEmailOp(ctx(), personId, myEmail), 'person.emailAdded')}>
+                {t('person.emailAdd')}
+              </button>
+            )}
+            <p className="muted small">
+              {!myEmailOnCard && `${t('person.emailAdds', { email: myEmail })} `}
+              {t(`person.emailWho.${contactAudience}` as MessageKey)}
+            </p>
+          </div>
         )}
 
         {!p.placeholder && (
@@ -256,6 +299,7 @@ export function PersonPanel(props: Props) {
             userId={userId}
             role={role}
             viewerPersonId={viewerPersonId}
+            hasGooglePhoto={me?.hasGooglePhoto === true}
             submit={submit}
             undo={undo}
           />

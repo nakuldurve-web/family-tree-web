@@ -16,7 +16,7 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 |---|---|---|
 | `@ft/dates` | `packages/dates` | 156 |
 | `@ft/core` | `packages/core` | 234 |
-| `@ft/api-contract` | `packages/api-contract` | 515 |
+| `@ft/api-contract` | `packages/api-contract` | 517 |
 | `@ft/kinship` | `packages/kinship` | 320 |
 | `@ft/layout` | `packages/layout` | 98 |
 | `@ft/names` | `packages/names` | 287 |
@@ -25,8 +25,8 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | `@ft/sync` | `packages/sync` | 197 |
 | `@ft/pack-india` | `packs/india` | 827 |
 | `@ft/import-export` | `packages/import-export` | 190 |
-| `@ft/server` | `apps/server` | 348 |
-| `@ft/web` | `apps/web` | 207 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos` and `e2e:tidy`) |
+| `@ft/server` | `apps/server` | 354 |
+| `@ft/web` | `apps/web` | 214 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos`, `e2e:tidy` and `e2e:profile`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -111,7 +111,10 @@ Built so far:
 - **Accounts:** email one-time-code sign-in. Sessions last 30 days sliding and 90 days at
   most, by cookie or bearer token. There is logout and logout everywhere (both close the
   session's sync sockets), profile updates (`POST /me`), and account deletion with erasure
-  of self-only data.
+  of self-only data. "Sign in with Google" links a Google identity to the account and keeps
+  the address of its profile picture, refreshed at every Google sign-in and erased with the
+  account. `GET /me/google-photo` hands the picture to its owner only; the address itself is
+  never sent to a client.
 - **Trees:** trees, members and roles. Invites are stored as hashes, with an optional
   person and auto-approve, and have landing pages with Open Graph tags.
 - **Sync and media:** the sync WebSocket with hibernation, the D1 membership mirror
@@ -171,7 +174,8 @@ pnpm run check:bundle                 # deployability and bundle size
 - No email provider: deployed sign-in answers 503. Locally, codes go to the console.
 - No payment provider: checkout answers 'unavailable'. Plan changes are not wired to webhooks.
 - No reminder emails or notifications. The cron only sweeps D1.
-- No Google or Apple sign-in, and no linked identities.
+- No Apple sign-in.
+- A Google photo appears only after a Google sign-in made since this was added (earlier sign-ins kept no picture), and the app never has one for relatives who have not signed in themselves. Someone who changes their picture at Google sees the new one after signing in with Google again; a copy already saved to a tree stays as it is. Google also names a picture for accounts without one (a coloured initial), which cannot be told apart.
 - No full-text search on the server (FTS5). Search exists only client-side in `@ft/names`.
 - No public kinship finder (Phase 1b).
 - "Tidy up": skipping an item, confirming a marriage as current or keeping a nickname is remembered on that device only (the model has no "reviewed" mark), so other admins still see those items. A person note with its own audience, or whose person's places are shown to different people than their notes, is not offered for "Lives in". "Birth dates" lists people without one; a date an admin has hidden on one person looks missing to an editor (their copy does not say it is hidden). Name proposals are heuristics to be checked; birth/married is decided from the spouse's and parents' surnames and given names. Changes rejected later by the server still show as a toast behind the dialog.

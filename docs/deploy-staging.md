@@ -344,6 +344,11 @@ offers the camera too). Photos are resized on the device to at most 2048 pixels 
 JPEG. An iPhone's photo picker normally hands over a JPEG; a HEIC file the browser cannot
 open gets a short explanation of how to share it as JPEG instead.
 
+Someone signed in with Google can also open their own card and tap **Use my Google photo**
+(saves a copy as their profile photo) or **Add my email to my card** (only they and the
+tree's admins see it). Neither happens unless they tap it. Anyone who signed in before this
+was added must sign out and sign in with Google once more for their picture to appear.
+
 ## 13. Later changes
 
 - **Deploy new code:** at the repository root, run `git pull` and

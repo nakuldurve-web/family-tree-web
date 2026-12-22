@@ -227,7 +227,8 @@ describe('rate limit', () => {
     const over = await fetchAs(owner, id, GOOD);
     over.error('rate-limited');
     expect(Number(over.headers.get('Retry-After'))).toBeGreaterThan(0);
-  });
+    // 600 requests: several seconds even on an idle machine.
+  }, 30_000);
 });
 
 describe('local test override', () => {

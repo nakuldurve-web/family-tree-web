@@ -417,6 +417,31 @@ progress {
   cursor: pointer;
   flex: none;
 }
+/* The Google photo fills the circle, above the button's state layer. */
+.avatar-button img,
+.account-who img {
+  display: block;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.avatar-button:has(img) {
+  padding: 0;
+}
+.avatar-button img {
+  width: 100%;
+  height: 100%;
+}
+.account-who {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.account-who p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* A 44px target around the 40px avatar. */
 .avatar-button::before {
   content: '';
@@ -1913,6 +1938,27 @@ textarea:focus-visible {
 }
 .facts dd {
   margin: 0;
+}
+.email-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Something from the person's own account they may add to their card. */
+.own-offer {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+}
+.own-offer p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.photos .own-offer {
+  margin-top: 0.5rem;
 }
 .add-grid {
   display: flex;

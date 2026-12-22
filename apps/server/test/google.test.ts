@@ -338,6 +338,28 @@ describe('callback success', () => {
     expect(await identities(me.user.id)).toEqual([{ provider: 'google', subject: sub, user_id: me.user.id, email }]);
   });
 
+  it('keeps the Google profile picture with the identity, up to date at every sign-in, and only a Google photo address', async () => {
+    const sub = `8${Math.floor(Math.random() * 1e15)}`;
+    const PIC = 'https://lh3.googleusercontent.com/a/fictional-photo=s96-c';
+    const picture = async () => (await env.DB.prepare('SELECT picture_url FROM user_identities WHERE subject = ?').bind(sub).first<{ picture_url: string | null }>())?.picture_url;
+    const signInWith = async (pic: unknown) => {
+      const { res } = await signInWithGoogle((s) => goodClaims(s, { sub, picture: pic }));
+      return (await call('me', { auth: { cookie: cookieHeader(sessionCookie(res)!.value) } })).ok();
+    };
+    const first = await signInWith(PIC);
+    expect(first.hasGooglePhoto).toBe(true);
+    expect(JSON.stringify(first)).not.toContain('googleusercontent');
+    expect(await picture()).toBe(PIC);
+    // A known account that changed its picture.
+    await signInWith(PIC.replace('fictional', 'newer'));
+    expect(await picture()).toBe(PIC.replace('fictional', 'newer'));
+    for (const bad of [undefined, 42, '', 'http://lh3.googleusercontent.com/a/x', 'https://evil.example/a.jpg', 'https://drive.google.com/uc?id=x', 'https://lh3.googleusercontent.com.evil.example/a', 'https://u:p@lh3.googleusercontent.com/a']) {
+      const me = await signInWith(bad);
+      expect(me, String(bad)).not.toHaveProperty('hasGooglePhoto');
+      expect(await picture()).toBeNull();
+    }
+  });
+
   it('defaults next to "/"', async () => {
     const { res } = await signInWithGoogle((s) => goodClaims(s));
     expect(res.status).toBe(200);

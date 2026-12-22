@@ -9,6 +9,7 @@
  * (the account's name is updated whatever happens).
  */
 import { LocaleSchema, type Plan, type ROLES, type TreeSummary } from '@ft/api-contract';
+import { googlePictureOf } from './auth/google-photo';
 import { memberTreeIds } from './auth/session-sockets';
 import type { Env } from './env';
 import { meUser, USER_COLUMNS, userFromRow, type UserRow } from './db/users';
@@ -70,7 +71,10 @@ export async function propagateDisplayName(env: Env, userId: string, name: strin
 }
 
 export function registerMeRoutes(api: ApiRouter): void {
-  api.on('me', async ({ env, auth }) => ({ user: meUser(auth.user), trees: await treesOf(env.DB, auth.user.id) }));
+  api.on('me', async ({ env, auth }) => {
+    const [trees, picture] = await Promise.all([treesOf(env.DB, auth.user.id), googlePictureOf(env.DB, auth.user.id)]);
+    return { user: meUser(auth.user), trees, ...(picture !== null ? { hasGooglePhoto: true as const } : {}) };
+  });
 
   api.on('updateMe', async ({ env, auth, body, now }) => {
     const locale = body.locale !== undefined ? canonicalLocale(body.locale) : null;

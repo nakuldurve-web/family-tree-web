@@ -353,6 +353,8 @@ describe('route table', () => {
         'POST /trees/:id/import',
         // Copying photos from the old site.
         'POST /trees/:id/media/fetch-remote',
+        // The caller's own Google photo.
+        'GET /me/google-photo',
       ].sort(),
     );
   });
@@ -451,7 +453,8 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   authEmailVerify: { request: { email: 'asha@example.com', code: '123456' }, response: { user } },
   authLogout: { response: { ok: true } },
   authLogoutAll: { response: { ok: true } },
-  me: { response: { user, trees: [summary] } },
+  me: { response: { user, trees: [summary], hasGooglePhoto: true } },
+  googlePhoto: {},
   updateMe: { request: { displayName: 'Asha Joshi', locale: 'mr-IN' }, response: { user } },
   createTree: { request: { name: 'Joshi', packs: ['india'], defaultVariant: 'india/mr', referenceLocation: location }, response: { treeId: 't1' } },
   listTrees: { response: [summary] },

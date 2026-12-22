@@ -27,8 +27,8 @@ them); set them with `npx wrangler secret put <NAME> --env <env>` where wanted, 
 
 The `assets` block of `wrangler.jsonc` serves the web app from the same Worker, so app and
 API share one origin. Requests to the server's paths (`assets.run_worker_first`: `/auth/*`,
-`/me`, `/trees`, `/trees/*`, `/invites/*`, `/invite/*`, `/media/*`, `/public/*`, `/health`)
-run the Worker. Every other path is a static file from `apps/web/dist`, and unknown paths get
+`/me`, `/me/*`, `/trees`, `/trees/*`, `/invites/*`, `/invite/*`, `/media/*`, `/public/*`,
+`/health`) run the Worker. Every other path is a static file from `apps/web/dist`, and unknown paths get
 `index.html` (the app's router takes over). A new server path must be added to that list too;
 `test/deploy-config.test.ts` fails otherwise. `pnpm run dev` and `check:bundle` create a
 placeholder `apps/web/dist` when the app has not been built (`scripts/web-dist.mjs`), and
@@ -96,6 +96,11 @@ also closes sockets whose session expired or disappeared from D1. A new account 
 "New member" unless the first `auth/email/verify` sends a `displayName` (the name is never
 taken from the email address); `POST /me` changes the display name and locale, and a new
 name reaches the user's member record in each of their trees as a server op.
+
+A Google sign-in also stores the address of the account's Google picture with the identity
+(`user_identities.picture_url`, only ever on Google's photo host). `GET /me` says whether
+there is one (`hasGooglePhoto`), and `GET /me/google-photo` (`src/auth/google-photo.ts`)
+fetches it for its owner, uncached, 300 times an hour at most.
 
 Browsers get the `__Host-ft_session` cookie (Secure, HttpOnly, SameSite=Lax).
 `http://localhost:5173` and `http://localhost:8787` are the same site, so the web app can

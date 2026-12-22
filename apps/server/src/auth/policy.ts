@@ -51,6 +51,8 @@ export const RATE_LIMITS = {
   verifyPerIp: { name: 'verify-ip', limit: 100, windowMs: HOUR },
   /** Google sign-in callbacks from one client (each may cost a call to Google's token endpoint). */
   googleCallbackPerIp: { name: 'google-callback-ip', limit: 50, windowMs: HOUR },
+  /** Fetches of one user's own Google photo (one per page load, so generous). */
+  googlePhotoPerUser: { name: 'google-photo-user', limit: 300, windowMs: HOUR },
   /** Trees one user creates (each is a Durable Object with storage and a daily alarm). */
   createTreePerUser: { name: 'tree-create-user', limit: 20, windowMs: DAY },
   /** Invites one user creates. */

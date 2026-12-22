@@ -313,7 +313,17 @@ export const TreeSummarySchema = z
   .strict();
 export type TreeSummary = z.infer<typeof TreeSummarySchema>;
 
-export const MeResponseSchema = z.object({ user: MeUserSchema, trees: z.array(TreeSummarySchema) }).strict();
+export const MeResponseSchema = z
+  .object({
+    user: MeUserSchema,
+    trees: z.array(TreeSummarySchema),
+    /**
+     * Present when the caller's last Google sign-in came with a profile picture; its bytes are at
+     * the `googlePhoto` route. The picture's address is never sent.
+     */
+    hasGooglePhoto: z.literal(true).optional(),
+  })
+  .strict();
 
 /**
  * updateMe: the caller's own profile fields, at least one. A new display name also becomes the
@@ -721,6 +731,21 @@ export const ROUTES = {
     request: null,
     response: MeResponseSchema,
     responseType: 'json',
+  },
+  /**
+   * The caller's own Google profile picture (JPEG, PNG, WebP or GIF), fetched from Google by the
+   * server: 'not-found' when the account has none (MeResponseSchema hasGooglePhoto), 'gone' when it
+   * changed since the last Google sign-in, 'unavailable' when Google could not be reached.
+   */
+  googlePhoto: {
+    method: 'GET',
+    path: '/me/google-photo',
+    auth: 'session',
+    params: null,
+    query: null,
+    request: null,
+    response: null,
+    responseType: 'file',
   },
   /** Changes the caller's display name and/or locale (UpdateMeRequestSchema). */
   updateMe: {

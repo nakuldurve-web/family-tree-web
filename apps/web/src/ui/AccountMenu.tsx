@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import { ProfileNameSchema } from '@ft/api-contract';
 import { api } from '../api/client';
+import { useGooglePhoto } from '../media/googlePhoto';
 import { t, type MessageKey } from '../i18n';
 import { setAppearance, TEXT_SIZES, THEME_MODES, useAppearance } from '../theme/appearance';
 import { SEEDS } from '../theme/seeds';
+import { initialOf } from './Avatar';
 import { Icon } from './Icon';
 import { navigate } from '../router';
 import { useSession, type Me } from '../session';
@@ -13,11 +15,11 @@ import { useToast } from './toast';
 
 export function AccountMenu({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
-  const initial = (me.user.displayName.trim()[0] ?? '?').toUpperCase();
+  const photo = useGooglePhoto(me);
   return (
     <>
       <button type="button" className="avatar-button" aria-label={t('account.menu')} onClick={() => setOpen(true)}>
-        {initial}
+        {photo ? <img src={photo} alt="" draggable={false} /> : initialOf(me.user.displayName)}
       </button>
       {open && <AccountDialog me={me} onClose={() => setOpen(false)} />}
     </>
@@ -27,6 +29,7 @@ export function AccountMenu({ me }: { me: Me }) {
 function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
   const { refresh, signOut } = useSession();
   const toast = useToast();
+  const photo = useGooglePhoto(me);
   const [name, setName] = useState(me.user.displayName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +65,10 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
 
   return (
     <Modal title={me.user.displayName} onClose={onClose}>
-      <p className="muted">{t('account.signedInAs', { email: me.user.email })}</p>
+      <div className="account-who">
+        {photo && <img src={photo} alt="" width={56} height={56} draggable={false} />}
+        <p className="muted">{t('account.signedInAs', { email: me.user.email })}</p>
+      </div>
       <form onSubmit={saveName} className="stack">
         <Field label={t('account.changeName')} htmlFor={`${id}-name`} error={error}>
           <input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="name" required />

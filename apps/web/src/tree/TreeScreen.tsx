@@ -3,6 +3,7 @@ import type { Id } from '@ft/core';
 import { api } from '../api/client';
 import { createKinship, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp } from '../domain/ops';
+import { nameFromAccount } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
 import { navigate, routePath } from '../router';
@@ -204,6 +205,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         ) : tab === 'tree' ? (
           people.length === 0 && !viewerPersonId ? (
             <Onboarding
+              accountName={me.user.displayName}
               canAdd={canPropose(role)}
               {...(blocker === null ? { onImport: () => setImportOpen(true) } : {})}
               onSubmit={(input) => {
@@ -366,7 +368,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   );
 }
 
-function Onboarding({ canAdd, onSubmit, onImport }: { canAdd: boolean; onSubmit(input: ReturnType<typeof emptyPerson>): void; onImport?: () => void }) {
+function Onboarding({ accountName, canAdd, onSubmit, onImport }: { accountName: string; canAdd: boolean; onSubmit(input: ReturnType<typeof emptyPerson>): void; onImport?: () => void }) {
   return (
     <div className="content narrow stack">
       {onImport && (
@@ -381,7 +383,7 @@ function Onboarding({ canAdd, onSubmit, onImport }: { canAdd: boolean; onSubmit(
       <div className="card stack">
         <h2>{t('onboard.title')}</h2>
         <p className="muted">{t('onboard.intro')}</p>
-        {canAdd && <PersonForm initial={emptyPerson('unknown', 'living')} submitLabel={t('common.save')} onSubmit={onSubmit} onCancel={() => navigate('/')} />}
+        {canAdd && <PersonForm initial={{ ...emptyPerson('unknown', 'living'), ...nameFromAccount(accountName) }} submitLabel={t('common.save')} onSubmit={onSubmit} onCancel={() => navigate('/')} />}
       </div>
     </div>
   );

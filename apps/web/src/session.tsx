@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { RouteResponse } from '@ft/api-contract';
 import { api } from './api/client';
+import { clearGooglePhoto } from './media/googlePhoto';
 import { clearUserData } from './sync/storage';
 
 export type Me = RouteResponse<'me'>;
@@ -51,6 +52,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // Already signed out, or offline: the local copy is cleared either way.
       }
       if (userId) await clearUserData(userId).catch(() => {});
+      clearGooglePhoto();
       setMe(null);
     },
     [me],

@@ -29,6 +29,7 @@ import { internalError } from '../http/errors';
 import { escapeHtml, LANDING_CSP } from '../invites';
 import { base64url, hmacSha256Hex, randomToken, timingSafeEqual } from './crypto';
 import { preferredLocale, requestCountry } from './locale';
+import { googlePictureUrl } from './google-photo';
 import { RATE_LIMITS } from './policy';
 import { enforceRateLimits, ipBucket } from './rate-limit';
 import { replacePreviousBrowserSession } from './session-sockets';
@@ -172,6 +173,8 @@ export interface GoogleIdentity {
   /** Normalised (trimmed, lower-case). */
   email: string;
   name: string | undefined;
+  /** Address of the profile picture (auth/google-photo.ts), null when there is no usable one. */
+  picture: string | null;
 }
 
 class SignInFailure extends Error {
@@ -218,7 +221,7 @@ export function checkIdToken(idToken: unknown, clientId: string, nonce: string, 
   const email = EmailSchema.safeParse(claims.email);
   if (!email.success) throw new SignInFailure('failed', 'id_token email unusable');
   const name = ProfileNameSchema.safeParse(claims.name);
-  return { sub: claims.sub, email: email.data, name: name.success ? name.data : undefined };
+  return { sub: claims.sub, email: email.data, name: name.success ? name.data : undefined, picture: googlePictureUrl(claims.picture) };
 }
 
 /** Exchanges the authorization code at Google's token endpoint and returns the ID token. */
@@ -273,13 +276,16 @@ async function userByIdentity(db: D1Database, sub: string): Promise<UserRecord |
  * subject) signs in to its account even if its Google address changed since.
  * Otherwise the live account with the verified address is used, or created
  * (named from the Google profile when the name is usable), and the identity is
- * linked to it.
+ * linked to it. The identity row keeps the latest address and profile picture.
  */
 async function accountFor(env: Env, identity: GoogleIdentity, req: Request, now: number): Promise<UserRecord> {
   const db = env.DB;
   const known = await userByIdentity(db, identity.sub);
   if (known) {
-    await db.prepare("UPDATE user_identities SET email = ? WHERE provider = 'google' AND subject = ? AND email IS NOT ?").bind(identity.email, identity.sub, identity.email).run();
+    await db
+      .prepare("UPDATE user_identities SET email = ?1, picture_url = ?2 WHERE provider = 'google' AND subject = ?3 AND (email IS NOT ?1 OR picture_url IS NOT ?2)")
+      .bind(identity.email, identity.picture, identity.sub)
+      .run();
     return known;
   }
   const { user } = await findOrCreateUser(
@@ -292,11 +298,11 @@ async function accountFor(env: Env, identity: GoogleIdentity, req: Request, now:
   // interrupted) is taken over; a concurrent first sign-in's row wins (re-read below).
   await db
     .prepare(
-      `INSERT INTO user_identities (provider, subject, user_id, email, created_at) VALUES ('google', ?1, ?2, ?3, ?4)
-       ON CONFLICT (provider, subject) DO UPDATE SET user_id = excluded.user_id, email = excluded.email, created_at = excluded.created_at
+      `INSERT INTO user_identities (provider, subject, user_id, email, picture_url, created_at) VALUES ('google', ?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT (provider, subject) DO UPDATE SET user_id = excluded.user_id, email = excluded.email, picture_url = excluded.picture_url, created_at = excluded.created_at
        WHERE user_identities.user_id IN (SELECT id FROM users WHERE deleted_at IS NOT NULL)`,
     )
-    .bind(identity.sub, user.id, identity.email, now)
+    .bind(identity.sub, user.id, identity.email, identity.picture, now)
     .run();
   const linked = await userByIdentity(db, identity.sub);
   if (!linked) throw new Error('could not link the Google identity');
