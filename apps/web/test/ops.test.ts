@@ -17,7 +17,8 @@ import {
   type OpCtx,
   type PersonInput,
 } from '../src/domain/ops';
-import { albumsOf } from '../src/domain/albums';
+import { albumsOf, embedUrlOf } from '../src/domain/albums';
+import { familyOf, siblingFamilies, siblingOrderOp } from '../src/domain/siblings';
 import { Fam } from './fixtures/family';
 import { createKinship, createNamer } from '../src/domain/culture';
 import { summarizeOps } from '../src/domain/summary';
@@ -255,6 +256,52 @@ describe('the imported order of brothers and sisters', () => {
     expect(importOrderOp(next, groups)).toBeNull();
     expect(importOrderOp(s, [])).toBeNull();
   });
+});
+
+describe('changing the order of brothers and sisters', () => {
+  const kids = (s: TreeState, p: string) => createGraph(s).childrenOf(p).map((x) => x.personId);
+  const at = (state: TreeState, op: OpBody | null) => applyOp(state, op!, { actor: 'u-owner', now: NOW });
+
+  it('orders them under both parents, and undo brings the old order back', () => {
+    const s = new Fam().family('u', 'PA', 'MA', [['a', 'male'], ['b', 'female'], ['c', 'male']]).state;
+    const f = familyOf(s, 'b')!;
+    expect(f).toMatchObject({ parentIds: ['MA', 'PA'], childIds: ['a', 'b', 'c'], generation: 1 });
+    expect(siblingOrderOp(s, f, ['a', 'b', 'c'])).toBeNull();
+    const r = at(s, siblingOrderOp(s, f, ['c', 'a', 'b']));
+    expect([kids(r.state, 'PA'), kids(r.state, 'MA'), familyOf(r.state, 'a')!.childIds]).toEqual([['c', 'a', 'b'], ['c', 'a', 'b'], ['c', 'a', 'b']]);
+    expect(kids(r.inverse.reduce((x, b) => applyOp(x, b, { actor: 'u-owner', now: NOW }).state, r.state), 'PA')).toEqual(['a', 'b', 'c']);
+    // Placed by hand, dates or not; someone gone meanwhile is left out.
+    expect(kids(at(s, siblingOrderOp(s, f, ['b', 'gone', 'c', 'a'])).state, 'PA')).toEqual(['b', 'c', 'a']);
+  });
+
+  it('keeps the children of another marriage apart, in their own order and place', () => {
+    const s = new Fam().family('u', 'PA', 'MA', [['a', 'male'], ['b', 'female']]).family('v', 'PA', 'STEP', [['x', 'male'], ['y', 'female']]).state;
+    const first = at(s, siblingOrderOp(s, familyOf(s, 'x')!, ['y', 'x'])).state;
+    expect(kids(first, 'STEP')).toEqual(['y', 'x']);
+    expect(siblingFamilies(first).map((f) => f.childIds)).toEqual([['a', 'b'], ['y', 'x']]);
+    const both = at(first, siblingOrderOp(first, familyOf(first, 'a')!, ['b', 'a'])).state;
+    expect(siblingFamilies(both).map((f) => f.childIds)).toEqual([['b', 'a'], ['y', 'x']]);
+  });
+
+  it('lists families of every generation from the oldest, and nobody without brothers or sisters', () => {
+    const s = new Fam().family('u2', 'b', 'W', [['k1', 'male'], ['k2', 'male']]).family('u1', 'PA', 'MA', [['a', 'male'], ['b', 'male']]).family('u3', 'a', 'V', [['only', 'male']]).state;
+    expect(siblingFamilies(s).map((f) => [f.generation, f.childIds])).toEqual([[1, ['a', 'b']], [2, ['k1', 'k2']]]);
+    expect(familyOf(s, 'only')).toBeNull();
+  });
+});
+
+describe('album previews', () => {
+  it.each([
+    ['https://drive.google.com/drive/folders/Ab_c-1?usp=share_link', 'https://drive.google.com/embeddedfolderview?id=Ab_c-1#grid'],
+    ['https://drive.google.com/drive/u/0/folders/Ab1?resourcekey=0-x', 'https://drive.google.com/embeddedfolderview?id=Ab1&resourcekey=0-x#grid'],
+    ['https://drive.google.com/file/d/Ab1/view?usp=share_link', 'https://drive.google.com/file/d/Ab1/preview'],
+    ['https://photos.app.goo.gl/abc', null],
+    ['https://docs.google.com/document/d/Ab1/edit', null],
+    ['http://drive.google.com/drive/folders/Ab1', null],
+    ['https://drive.google.com.example.com/drive/folders/Ab1', null],
+    ['https://drive.google.com/drive/folders/a%22b', null],
+    ['nonsense', null],
+  ])('%s', (href, want) => expect(embedUrlOf(href)).toBe(want));
 });
 
 describe('photo albums below the tree', () => {

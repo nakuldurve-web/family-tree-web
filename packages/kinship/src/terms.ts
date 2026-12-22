@@ -132,7 +132,8 @@ function isActiveOverride(o: unknown): o is TermOverride {
 export function overridesFromState(state: TreeState, userId: UserId | null, variant: string): KinTermOverride[] {
   const picked: Array<{ o: KinTermOverride; rank: number; id: string }> = [];
   for (const [id, rec] of Object.entries(state.termOverrides ?? {})) {
-    if (!isActiveOverride(rec) || !variantsMatch(rec.variant, variant)) continue;
+    // A word for one person says nothing about others related in the same way.
+    if (!isActiveOverride(rec) || rec.personId !== undefined || !variantsMatch(rec.variant, variant)) continue;
     let scope: KinTermOverride['scope'];
     if (rec.scope === 'family') scope = 'family';
     else if (userId !== null && typeof rec.scope === 'object' && rec.scope !== null && rec.scope.userId === userId) scope = 'user';

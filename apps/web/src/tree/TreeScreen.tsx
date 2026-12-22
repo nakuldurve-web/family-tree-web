@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@ft/core';
 import { api } from '../api/client';
-import { createKinship, createNamer, supportedVariant } from '../domain/culture';
+import { createCalls, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp, importOrderOp } from '../domain/ops';
 import { nameFromAccount } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
@@ -40,6 +40,7 @@ const ImportDialog = lazy(() => import('../import/ImportDialog').then((m) => ({ 
 /** Loaded when first opened, like the import. */
 const CopyPhotos = lazy(() => import('../media/CopyPhotos').then((m) => ({ default: m.CopyPhotos })));
 const TreeNotes = lazy(() => import('./TreeNotes').then((m) => ({ default: m.TreeNotes })));
+const SiblingOrder = lazy(() => import('./SiblingOrder').then((m) => ({ default: m.SiblingOrder })));
 /** Loaded when first opened; its to-do count is computed by the same lazily loaded module. */
 const TidyScreen = lazy(() => import('./TidyScreen').then((m) => ({ default: m.TidyScreen })));
 
@@ -79,6 +80,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [menuOpen, setMenuOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [siblingsOpen, setSiblingsOpen] = useState<{ personId?: Id } | null>(null);
   const [tidyOpen, setTidyOpen] = useState<{ section?: TidySection } | null>(null);
   const [tidyCounts, setTidyCounts] = useState<TidyCounts | null>(null);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
@@ -98,7 +100,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
 
   const viewerPersonId = state ? viewerPersonOf(state, userId, sync.welcomePersonId) : null;
   const namer = useMemo(() => (state ? createNamer(state, variant) : () => ''), [state, variant]);
-  const kinship = useMemo(() => (state ? createKinship(state, viewerPersonId, variant, userId) : () => null), [state, viewerPersonId, variant, userId]);
+  const calls = useMemo(() => (state ? createCalls(state, viewerPersonId, variant, userId) : () => ''), [state, viewerPersonId, variant, userId]);
   const people = useMemo(() => (state ? realPersons(state) : []), [state]);
   /** Profile photo per person, for avatars (only photos with a thumbnail: avatars never load a full photo). */
   const photos = useMemo(() => {
@@ -248,7 +250,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
                   viewerPersonId={viewerPersonId}
                   selectedId={selectedId}
                   namer={namer}
-                  kinship={kinship}
+                  calls={calls}
                   variant={variant}
                   onVariant={setVariant}
                   onSelect={select}
@@ -264,7 +266,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             </>
           )
         ) : tab === 'people' ? (
-          <PeopleList treeId={treeId} photos={photos} state={state} variant={variant} namer={namer} kinship={kinship} viewerPersonId={viewerPersonId} onSelect={select} />
+          <PeopleList treeId={treeId} photos={photos} state={state} variant={variant} namer={namer} calls={calls} viewerPersonId={viewerPersonId} onSelect={select} />
         ) : tab === 'invite' ? (
           <InvitePanel treeId={treeId} treeName={treeName} state={state} role={role} namer={namer} presetPersonId={invitePerson} />
         ) : (
@@ -286,6 +288,14 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
               : undefined
           }
           {...(canTidy ? { onOrder: () => void useImportedOrder() } : {})}
+          {...(isAdmin(role)
+            ? {
+                onSiblings: () => {
+                  setMenuOpen(false);
+                  setSiblingsOpen({});
+                },
+              }
+            : {})}
           onClose={() => setMenuOpen(false)}
           onImport={() => {
             setMenuOpen(false);
@@ -350,6 +360,11 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           <TidyScreen treeId={treeId} state={state} userId={userId} role={role} namer={namer} submit={submit} undo={undo} onClose={() => setTidyOpen(null)} {...(tidyOpen.section ? { initialSection: tidyOpen.section } : {})} />
         </Suspense>
       )}
+      {siblingsOpen && state && (
+        <Suspense fallback={null}>
+          <SiblingOrder treeId={treeId} state={state} namer={namer} photos={photos} submit={submit} undo={undo} onClose={() => setSiblingsOpen(null)} {...siblingsOpen} />
+        </Suspense>
+      )}
       {notesOpen && state && (
         <Suspense fallback={null}>
           <TreeNotes state={state} onClose={() => setNotesOpen(false)} />
@@ -377,6 +392,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setInvitePerson(pid);
             setTab('invite');
           }}
+          {...(isAdmin(role) ? { onSiblings: (pid: Id) => setSiblingsOpen({ personId: pid }) } : {})}
           onboarding={onboarded === selectedId}
           onRootHere={(pid) => {
             setRootRequest((r) => ({ personId: pid, seq: (r?.seq ?? 0) + 1 }));
@@ -420,6 +436,7 @@ function TreeMenu({
   onCopyPhotos,
   onNotes,
   onOrder,
+  onSiblings,
 }: {
   blocker: ImportBlocker | null;
   canCopyPhotos: boolean;
@@ -431,6 +448,8 @@ function TreeMenu({
   onCopyPhotos(): void;
   onNotes(): void;
   onOrder?(): void;
+  /** Owner and admins only. */
+  onSiblings?(): void;
 }) {
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
@@ -445,6 +464,12 @@ function TreeMenu({
           <Icon name="notes" />
           {t('treeMenu.notes')}
         </button>
+        {onSiblings && (
+          <button type="button" className="menu-item" onClick={onSiblings}>
+            <Icon name="people" />
+            {t('treeMenu.siblings')}
+          </button>
+        )}
         {onOrder && (
           <button type="button" className="menu-item" onClick={onOrder}>
             <Icon name="people" />

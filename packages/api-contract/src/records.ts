@@ -367,6 +367,8 @@ export const TermOverrideSchema = z
   .object({
     id: IdSchema,
     scope: TermOverrideScopeSchema,
+    /** Only this person, not everyone related in the same way (personal scope only; core checks). */
+    personId: IdSchema.optional(),
     /** Kinship path key as produced by @ft/kinship, e.g. "F.eB.W". */
     path: TokenSchema,
     /** Pack variant, e.g. "india/mr". */
@@ -450,7 +452,7 @@ export const LOCKED_PATCH_KEYS: { readonly [K in keyof typeof ENTITY_SCHEMAS]: r
   place: ['id', 'deletedAt'],
   media: ['id', 'deletedAt'],
   note: ['id', 'deletedAt'],
-  termOverride: ['id', 'deletedAt'],
+  termOverride: ['id', 'deletedAt', 'personId'],
 };
 
 function optionalKeys(shape: z.ZodRawShape): string[] {

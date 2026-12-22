@@ -93,6 +93,12 @@ describe('age-generalized overrides', () => {
     expect(computeKinship(state, 'me', 'tau', RULES, 'india/hi')).not.toHaveProperty('overridePath');
   });
 
+  it('leave out a word kept for one person, whatever path it carries', () => {
+    const state = bigFamily();
+    state.termOverrides.one = { id: 'one', scope: { userId: 'u1' }, personId: 'tau', path: 'F.eB', variant: 'india/hi', term: 'Bade' };
+    expect(overridesFromState(state, 'u1', 'india/hi').map((x) => x.term)).not.toContain('Bade');
+  });
+
   it('apply inside longer paths', () => {
     const state = bigFamily();
     const r = computeKinship(state, 'me', 'taui', RULES, 'hi', { overrides: [o('family', 'F.B.W', 'Chachi')] });

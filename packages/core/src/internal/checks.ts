@@ -121,6 +121,11 @@ export function recordChecks(d: Draft, kind: EntityKind, key: string, rec: unkno
       if (stray.length > 0) out.push(viol('invalid', 'profile-person', `media ${id}: profileFor names people who are not in personIds`, [id, ...stray]));
       break;
     }
+    case 'termOverride':
+      if (rec.personId !== undefined && !isObj(rec.scope)) {
+        out.push(viol('invalid', 'invalid-record', `term override ${id}: a word for one person is always one user's own`, [id]));
+      }
+      break;
     case 'name': {
       const vo = str(rec.variantOf);
       if (vo !== undefined) {

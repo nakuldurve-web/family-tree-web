@@ -210,14 +210,18 @@ export const GENS: Record<string, (g: G) => OpBody | null> = {
       createdAt: g.now,
     });
   },
-  putTerm: (g) =>
-    put('termOverride', {
+  putTerm: (g) => {
+    const family = coin(g);
+    const personId = coin(g) ? choose(g, recs(g, 'persons'))?.id : undefined;
+    return put('termOverride', {
       id: `to${g.step}`,
-      scope: coin(g) ? 'family' : { userId: choose(g, memberIds(g)) ?? OWNER },
+      scope: family ? 'family' : { userId: choose(g, memberIds(g)) ?? OWNER },
+      ...(!family && personId ? { personId } : {}),
       path: 'father.brother',
       variant: 'mr',
       term: `kaka${g.step}`,
-    }),
+    });
+  },
   // Patches of reference fields: these move records between people, so they exercise the
   // invariants that live on other records (union partners vs child links, name variants, cycles).
   patchRef: (g) => {

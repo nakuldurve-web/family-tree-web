@@ -24,6 +24,7 @@ import {
   clone,
   ENTITY_FIXTURES,
   familyTermOverride,
+  personTermOverride,
   member,
   minimalPerson,
   sampleState,
@@ -184,6 +185,8 @@ describe('entity schemas', () => {
     expect(ENTITY_SCHEMAS.person.safeParse(minimalPerson).success).toBe(true);
     expect(ENTITY_SCHEMAS.event.safeParse(unionEvent).success).toBe(true);
     expect(ENTITY_SCHEMAS.termOverride.safeParse(familyTermOverride).success).toBe(true);
+    expect(ENTITY_SCHEMAS.termOverride.safeParse(personTermOverride).success).toBe(true);
+    expect(LOCKED_PATCH_KEYS.termOverride).toContain('personId');
     for (const value of ['x', 0, -3.5, true, null]) {
       expect(ENTITY_SCHEMAS.attribute.safeParse({ ...ENTITY_FIXTURES.attribute, value }).success).toBe(true);
     }

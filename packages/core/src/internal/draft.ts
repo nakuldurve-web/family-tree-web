@@ -38,6 +38,8 @@ const INDEXES = {
     coll: 'persons',
     keys: (r) => (isObj(r.privacy) ? Object.values(r.privacy).flatMap(onlyIds) : []),
   },
+  /** What users call one person. Not a reference to keep whole: a deleted person's word waits for them to be restored. */
+  termP: { coll: 'termOverrides', keys: (r) => [str(r.personId)] },
   claimP: { coll: 'claims', keys: (r) => [str(r.personId)] },
   claimU: { coll: 'claims', keys: (r) => [str(r.userId)] },
   memberP: { coll: 'members', keys: (r) => [str(r.personId)] },

@@ -120,6 +120,7 @@ export const media: MediaItem = {
 export const note: Note = { id: 'no1', personId: 'p1', body: 'Loved gardening.', authorUserId: OWNER, audience: 'self', createdAt: NOW };
 
 export const termOverride: TermOverride = { id: 'to1', scope: { userId: 'u-1' }, path: 'F.Z', variant: 'india/mr', term: 'Akka' };
+export const personTermOverride: TermOverride = { id: 'to3', scope: { userId: 'u-1' }, personId: 'p1', path: 'person', variant: 'india/mr', term: 'Akku' };
 export const familyTermOverride: TermOverride = { id: 'to2', scope: 'family', path: 'F.eB.W', variant: 'india/hi', term: 'Tai' };
 
 export const member: Member = { userId: 'u-1', role: 'editor', personId: 'p1', displayName: 'Sunita', joinedAt: NOW };

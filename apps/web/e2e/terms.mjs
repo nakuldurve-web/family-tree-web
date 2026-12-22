@@ -81,7 +81,7 @@ async function main() {
 
     await open('Madhav');
     const box = panel.locator('.kin-box');
-    const word = box.locator('.kin-term');
+    const word = box.locator('.kin-relation .kin-term');
     await word.waitFor();
     const language = box.getByLabel('In', { exact: true });
     await language.selectOption('india/en-IN');
@@ -127,6 +127,26 @@ async function main() {
     await back.click();
     await back.waitFor({ state: 'detached' });
     check((await word.innerText()) === suggested, 'corrections can be taken back');
+
+    // The second answer: what I call this one person.
+    const own = box.locator('.kin-own');
+    await own.getByRole('button', { name: 'Add my own word' }).click();
+    await own.getByLabel(/^What you call Madhav/).fill('मधुदादा');
+    await shot('04-own-word-form');
+    await own.getByRole('button', { name: 'Save' }).click();
+    await own.locator('.kin-term').waitFor();
+    check((await own.locator('.kin-term').innerText()) === 'मधुदादा' && (await word.innerText()) === suggested, 'both answers are shown: the relationship’s word and my own');
+    await shot('05-two-answers');
+    await page.waitForFunction(() => !document.querySelector('.status-pending'), null, { timeout: 10_000 });
+    await page.reload();
+    await page.locator('.status-open').waitFor({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'People', exact: true }).click();
+    const rows = await page.locator('.person-row').allInnerTexts();
+    check(rows.filter((r) => r.includes('मधुदादा')).length === 1 && (await row('Madhav').innerText()).includes('मधुदादा'), 'my word is under that one person only, after a reload');
+    await row('Madhav').click();
+    await own.getByRole('button', { name: 'Remove my word' }).click();
+    await own.locator('.kin-term').waitFor({ state: 'detached' });
+    check((await word.innerText()) === suggested, 'my word can be removed; the relationship’s stays');
   } catch (err) {
     await page.screenshot({ path: join(SHOTS, 'failure.png') }).catch(() => {});
     throw err;

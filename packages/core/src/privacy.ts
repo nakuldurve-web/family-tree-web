@@ -54,7 +54,7 @@ const KEYS: Readonly<Record<EntityKind, readonly string[]>> = {
   place: ['id', 'name', 'names', 'location', 'deletedAt'],
   media: ['id', 'kind', 'storageKey', 'mime', 'bytes', 'personIds', 'caption', 'audience', 'thumb', 'profileFor', 'sourceHash', 'uploadedBy', 'createdAt', 'deletedAt'],
   note: ['id', 'personId', 'body', 'authorUserId', 'audience', 'createdAt', 'deletedAt'],
-  termOverride: ['id', 'scope', 'path', 'variant', 'term', 'deletedAt'],
+  termOverride: ['id', 'scope', 'personId', 'path', 'variant', 'term', 'deletedAt'],
 };
 /** Fields shown only under extra conditions (on top of KEYS). */
 const CONDITIONAL: Readonly<Partial<Record<EntityKind, readonly string[]>>> = {

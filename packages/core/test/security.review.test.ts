@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLAIM_UNAVAILABLE,
+  PERSON_TERM_PATH,
   OpError,
   applyOp,
   applyOps,
@@ -432,6 +433,36 @@ describe('follow-ups', () => {
     expectOpError(() => applyOp(t, patch('termOverride', 'to-fam', { scope: { userId: OWNER } }), ctx()), 'invalid');
     expect(applyOp(t, patch('termOverride', 'to-me', { term: 'Appa' }), ctx('u-me')).state.termOverrides['to-me']?.term).toBe('Appa');
     expect(kind(t, OWNER, patch('termOverride', 'to-fam', { scope: { userId: ED } }))).toBe('deny');
+  });
+
+  it("what someone calls one person is theirs alone, stays with that person, and moves when they are merged", () => {
+    const own = (id: string, userId: string, personId: string, term: string) => put('termOverride', { id, scope: { userId }, personId, path: PERSON_TERM_PATH, variant: 'india/mr', term });
+    const s = tree();
+    expect(kind(s, 'u-me', own('w', 'u-me', 'bro', 'Bandu'))).toBe('allow');
+    expect(kind(s, OWNER, own('w', 'u-me', 'bro', 'Bandu'))).toBe('deny');
+    expectOpError(() => applyOp(s, put('termOverride', { id: 'w', scope: 'family', personId: 'bro', path: PERSON_TERM_PATH, variant: 'india/mr', term: 'Bandu' }), ctx()), 'invalid');
+
+    const t = apply(s, own('w-bro', 'u-me', 'bro', 'Bandu'), own('w-loose', 'u-me', 'loose', 'Babya'), own('w-owner', OWNER, 'loose', 'Raja'));
+    expectOpError(() => applyOp(t, patch('termOverride', 'w-bro', { personId: 'loose' }), ctx('u-me')), 'invalid');
+    expectOpError(() => applyOp(t, patch('termOverride', 'w-bro', {}, ['personId']), ctx('u-me')), 'invalid');
+    for (const user of [OWNER, ADMIN, ED, 'u-me']) {
+      const seen = Object.values(projectState(t, user, TODAY).termOverrides);
+      expect(seen.every((o) => typeof o.scope === 'object' && o.scope.userId === user), user).toBe(true);
+    }
+    expect(projectState(t, 'u-me', TODAY).termOverrides['w-bro']?.personId).toBe('bro');
+
+    // The person goes and comes back: the word was never touched.
+    const gone = applyOp(t, { type: 'entity.delete', entity: 'person', id: 'loose' }, ctx());
+    expect(validateState(gone.state)).toEqual([]);
+    expect(gone.state.termOverrides).toEqual(t.termOverrides);
+
+    // Merged: the word moves, unless its user already has one for the person kept; unmerging puts all back.
+    const merged = applyOp(t, { type: 'person.merge', keepId: 'bro', mergeId: 'loose' }, ctx());
+    expect(validateState(merged.state)).toEqual([]);
+    expect(merged.state.termOverrides['w-owner']).toMatchObject({ personId: 'bro', term: 'Raja' });
+    expect(merged.state.termOverrides['w-loose']?.deletedAt).toBeDefined();
+    expect(merged.state.termOverrides['w-bro']).toEqual(t.termOverrides['w-bro']);
+    expect(apply(merged.state, ...merged.inverse).termOverrides).toEqual(t.termOverrides);
   });
 
   it("an editor can undo their own deletion of a person, records hidden from them included", () => {

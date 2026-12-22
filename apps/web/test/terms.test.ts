@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyOp, authorize, emptyTree, projectState, validateState, type OpBody, type Role, type TreeState } from '@ft/core';
 import { ClientOpBodySchema } from '@ft/api-contract';
-import { createKinship } from '../src/domain/culture';
+import { createCalls, createKinship } from '../src/domain/culture';
 import { summarizeOps } from '../src/domain/summary';
-import { describeKey, resetTermOp, saveTermOp, suggestedTerm, termTarget, type TermScope } from '../src/domain/terms';
+import { describeKey, ownWords, removeOwnWordOp, resetTermOp, saveOwnWordOp, saveTermOp, suggestedTerm, termTarget, type TermScope } from '../src/domain/terms';
 
 const OWNER = 'u-owner';
 const ASHA = 'u-asha';
@@ -123,6 +123,46 @@ describe('correcting a word', () => {
       expect(resetTermOp(s, OWNER, r, MR)).toMatchObject({ type: 'entity.delete', id: 'x' });
       expect(saveTermOp({ state: s, userId: OWNER, now: NOW }, 'owner', r, MR, 'family', 'दोन')).toMatchObject({ type: 'entity.patch', id: 'x' });
     }
+  });
+});
+
+describe('what I call one person', () => {
+  const own = (s: TreeState, user: string, who: string, word: string, v = MR) => {
+    const op = saveOwnWordOp({ state: s, userId: user, now: NOW, newId: () => `w-${user}-${who}` }, who, v, word);
+    if (!op) return s;
+    expect(ClientOpBodySchema.safeParse(op).success).toBe(true);
+    expect(authorize(s, user, op, DAY).kind).toBe('allow');
+    return applyOp(s, op, { actor: user, now: NOW }).state;
+  };
+
+  it('is only for that person and only for me; the word for the relationship stays as it was', () => {
+    const plain = tree();
+    const s = own(plain, ASHA, 'elderSon', '  मधु   काका ');
+    expect(createCalls(s, 'me', MR, ASHA)('elderSon')).toBe('मधु काका');
+    expect(kin(s, ASHA, 'elderSon')).toEqual(kin(plain, ASHA, 'elderSon'));
+    for (const [user, who] of [[ASHA, 'youngerSon'], [OWNER, 'elderSon']] as const) expect(createCalls(s, 'me', MR, user)(who)).toBe(kin(plain, user, who).label);
+    expect(projectState(s, OWNER, DAY).termOverrides).toEqual({});
+    // In every language, and also with no place of one's own in the tree.
+    expect(createCalls(s, 'me', HI, ASHA)('elderSon')).toBe('मधु काका');
+    expect([createCalls(s, null, MR, ASHA)('elderSon'), createCalls(s, null, MR, ASHA)('dad')]).toEqual(['मधु काका', '']);
+  });
+
+  it('goes with the word for the relationship, which can be corrected without touching it', () => {
+    let s = own(tree(), OWNER, 'dad', 'पप्पा');
+    s = save(s, OWNER, 'owner', 'dad', 'family', 'अण्णा').s;
+    s = save(s, OWNER, 'owner', 'dad', 'me', 'दादा').s;
+    s = save(s, OWNER, 'owner', 'dad', 'family', 'अण्णा').s;
+    expect([createCalls(s, 'me', MR, OWNER)('dad'), kin(s, OWNER, 'dad').label, createCalls(s, 'me', MR, ASHA)('dad')]).toEqual(['पप्पा', 'अण्णा', 'अण्णा']);
+  });
+
+  it('is changed in place and taken away', () => {
+    const s = own(own(tree(), ASHA, 'dad', 'एक'), ASHA, 'dad', 'दोन', HI);
+    expect([...ownWords(s, ASHA).values()]).toMatchObject([{ personId: 'dad', term: 'दोन' }]);
+    expect(saveOwnWordOp({ state: s, userId: ASHA, now: NOW }, 'dad', MR, 'दोन')).toBeNull();
+    expect(saveOwnWordOp({ state: s, userId: ASHA, now: NOW }, 'dad', MR, '  ')).toBeNull();
+    const back = applyOp(s, removeOwnWordOp(s, ASHA, 'dad')!, { actor: ASHA, now: NOW }).state;
+    expect(ownWords(back, ASHA).size).toBe(0);
+    expect(removeOwnWordOp(back, ASHA, 'dad')).toBeNull();
   });
 });
 

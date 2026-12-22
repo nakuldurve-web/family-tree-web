@@ -13,6 +13,26 @@ export interface Album {
 
 const HOSTS = new Set(['drive.google.com', 'docs.google.com', 'photos.google.com', 'photos.app.goo.gl']);
 
+/**
+ * Google's own preview page of a Drive folder (its pictures as a grid) or file, for a frame;
+ * null for anything else. Only drive.google.com, the one site the page's security policy
+ * (public/_headers) lets in a frame.
+ */
+export function embedUrlOf(href: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.host !== 'drive.google.com') return null;
+  const m = /^\/(?:drive|file)(?:\/u\/\d+)?\/(folders|d)\/([\w-]+)(?:\/|$)/.exec(url.pathname);
+  if (!m) return null;
+  const key = url.searchParams.get('resourcekey');
+  if (m[1] === 'folders') return `https://drive.google.com/embeddedfolderview?${new URLSearchParams({ id: m[2] as string, ...(key ? { resourcekey: key } : {}) })}#grid`;
+  return `https://drive.google.com/file/d/${m[2]}/preview${key ? `?${new URLSearchParams({ resourcekey: key })}` : ''}`;
+}
+
 /** The first line the old site's import puts on every album note. */
 const HEADING = /^photo album$/i;
 

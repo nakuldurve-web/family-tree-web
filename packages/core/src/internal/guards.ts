@@ -329,6 +329,7 @@ export const ENTITY_SHAPES: Readonly<Record<EntityKind, Shape>> = {
   termOverride: {
     id: req(isId),
     scope: req(isScope),
+    personId: opt(isId),
     path: req(isToken),
     variant: req(isToken),
     term: req(isText),

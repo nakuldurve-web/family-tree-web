@@ -19,6 +19,7 @@ import type {
   OpErrorCode,
   Person,
   Suggestion,
+  TermOverride,
   TreeSettings,
   TreeState,
   UserId,
@@ -308,6 +309,9 @@ function patchEntity(d: Draft, b: BodyOf<'entity.patch'>): OpBody[] {
   if (kind === 'termOverride' && (hasOwn(patch, 'scope') || unset.includes('scope')) && !deepEqual(patch.scope, old.scope) && (isObj(old.scope) || isObj(patch.scope))) {
     throw invalid('the scope of a personal term override cannot be patched (it is fixed when the override is created)');
   }
+  if (kind === 'termOverride' && (hasOwn(patch, 'personId') || unset.includes('personId')) && patch.personId !== old.personId) {
+    throw invalid('the person of a term override cannot be patched (it is fixed when the override is created)');
+  }
   const { next, invPatch, invUnset } = mergePatch(old, patch, unset);
   d.setRaw(coll, b.id, next);
   return [patchBody(kind, b.id, invPatch, invUnset)];
@@ -566,6 +570,8 @@ function reorderSiblings(d: Draft, b: BodyOf<'siblings.reorder'>): OpBody[] {
   return inv;
 }
 
+const termOwner = (o: TermOverride): string | undefined => (typeof o.scope === 'object' ? o.scope.userId : undefined);
+
 /** Records the first (pre-op) version of every record it writes. */
 class Tracker {
   readonly before = new Map<string, { coll: CollKey; rec: unknown }>();
@@ -707,6 +713,15 @@ function mergePersons(d: Draft, b: BodyOf<'person.merge'>, ctx: ApplyContext): O
     if (n.personId === mergeId) n2.personId = keepId;
     if (n.audience !== undefined) n2.audience = swapAudience(n.audience);
     t.set('notes', nid, n2);
+  }
+
+  // What each user calls the duplicate moves to the kept person, unless they have a word for them already.
+  const named = new Set(d.records('termP', 'termOverrides', keepId).filter(isActive).map((o) => termOwner(o)));
+  for (const o of d.records('termP', 'termOverrides', mergeId).sort((a, b) => cmpStr(a.id, b.id))) {
+    if (!isActive(o)) continue;
+    const owner = termOwner(o);
+    t.set('termOverrides', o.id, named.has(owner) ? { ...o, deletedAt: now } : { ...o, personId: keepId });
+    named.add(owner);
   }
 
   for (const mid of unique([...d.lookup('mediaP', mergeId), ...d.lookup('mediaOnly', mergeId)]).sort()) {

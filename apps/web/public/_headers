@@ -1,7 +1,8 @@
 # Workers Static Assets headers for the web app (the Worker's own API responses set theirs).
+# frame-src: Google's previews of the family's Drive albums (src/tree/AlbumStrip.tsx).
 # The SPA needs no inline scripts or styles: Vite emits external /assets/*.js and *.css files.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://drive.google.com; font-src 'self'; manifest-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer

@@ -318,6 +318,27 @@ async function main() {
     step('People list: avatars for Govind, Vinayak and Shobha; an initial for the others');
     await shot(pa, '05-people-avatars');
 
+    // ── the photo on every card, however far out the tree is zoomed ──
+    await pa.getByRole('button', { name: 'Tree', exact: true }).click();
+    await pa.locator('.view-picker').getByText('Everyone', { exact: true }).click();
+    const seen = new Set();
+    for (let i = 0; i < 12; i++) {
+      await pa.waitForTimeout(350);
+      const detail = await pa.evaluate(() => [...document.querySelectorAll('svg')].map((s) => /detail-(\w+)/.exec(s.getAttribute('class') ?? s.parentElement.className)?.[1]).find(Boolean));
+      if (!seen.has(detail)) {
+        seen.add(detail);
+        for (const given of ['Govind', 'Vinayak', 'Shobha']) await pa.locator(`.pcard[aria-label^="${given}"] .card-avatar image`).first().waitFor({ state: 'attached' });
+        const covered = await pa.locator('.card-avatar-ring').evaluateAll((rings) => rings.filter((r) => getComputedStyle(r).fill !== 'none').length);
+        if (covered) throw new Error(`${covered} photo(s) are covered by their ring (${detail})`);
+        const plain = await pa.locator('.pcard[aria-label^="Mahesh"] .card-avatar').first().count();
+        if (detail !== 'box' && !plain) throw new Error(`no initial on Mahesh's card (${detail})`);
+        await shot(pa, `05-cards-${detail}`);
+      }
+      await pa.getByRole('button', { name: 'Zoom out' }).click();
+    }
+    step(`cards show the photo at: ${[...seen].join(', ')}`);
+    await pa.getByRole('button', { name: 'People', exact: true }).click();
+
     // ── person panel: avatar, strip, notes with links ──
     await row(pa, 'Vinayak').click();
     let panel = pa.locator('.panel');

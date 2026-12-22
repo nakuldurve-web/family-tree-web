@@ -24,6 +24,7 @@ import {
 import { profilePhotoOf } from '../domain/photos';
 import { addEmailOp, contactAudienceOf, emailOnCard, emailsOf, mailtoHref, removeAttributeOp } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin } from '../domain/roles';
+import { familyOf } from '../domain/siblings';
 import { t, type MessageKey } from '../i18n';
 import { Field, Modal } from '../ui/common';
 import { Avatar } from '../ui/Avatar';
@@ -66,6 +67,8 @@ interface Props {
   onInvite?(personId: Id): void;
   /** "Start the tree from …": the current tree view starts from this person. */
   onRootHere?(personId: Id): void;
+  /** "Change siblings order": for those who may, when there are brothers or sisters. */
+  onSiblings?(personId: Id): void;
   /** Shown right after "start with yourself". */
   onboarding?: boolean;
 }
@@ -77,6 +80,9 @@ export function PersonPanel(props: Props) {
   const [form, setForm] = useState<{ kind: 'edit' } | { kind: 'add'; relation: Relation } | null>(null);
   const p = state.persons[personId];
   const kinship = useMemo(() => createKinship(state, viewerPersonId, variant, userId), [state, viewerPersonId, variant, userId]);
+
+  const mayOrder = props.onSiblings !== undefined;
+  const hasSiblings = useMemo(() => mayOrder && familyOf(state, personId) !== null, [mayOrder, state, personId]);
 
   if (!p || p.deletedAt !== undefined) return null;
   const name = p.placeholder ? (p.sex === 'male' ? t('tree.unknownFather') : p.sex === 'female' ? t('tree.unknownMother') : t('tree.unknownParent')) : namer(personId) || t('tree.noName');
@@ -196,7 +202,7 @@ export function PersonPanel(props: Props) {
         {p.placeholder ? (
           <p className="muted">{t('person.placeholder')}</p>
         ) : isSelf ? null : (
-          <KinTerm state={state} userId={userId} role={role} term={viewerPersonId ? term : undefined} variant={variant} onVariant={props.onVariant} submit={submit} undo={undo} />
+          <KinTerm state={state} userId={userId} role={role} personId={personId} name={name} term={viewerPersonId ? term : undefined} variant={variant} onVariant={props.onVariant} submit={submit} undo={undo} />
         )}
 
         {!p.placeholder && (
@@ -302,6 +308,11 @@ export function PersonPanel(props: Props) {
           {props.onRootHere && !p.placeholder && (
             <button type="button" className="button button-secondary" onClick={() => props.onRootHere?.(personId)}>
               {t('tree.rootHere', { name: namer(personId) || name })}
+            </button>
+          )}
+          {hasSiblings && (
+            <button type="button" className="button button-secondary" onClick={() => props.onSiblings?.(personId)}>
+              {t('treeMenu.siblings')}
             </button>
           )}
           {editable && (

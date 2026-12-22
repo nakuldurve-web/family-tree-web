@@ -1,6 +1,6 @@
 import { useDeferredValue, useId, useMemo, useState } from 'react';
 import type { Id, TreeState } from '@ft/core';
-import { createSearch, type Kinship, type Namer } from '../domain/culture';
+import { createSearch, type Calls, type Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { realPersons } from '../domain/roles';
 import { t } from '../i18n';
@@ -13,7 +13,7 @@ export function PeopleList({
   state,
   variant,
   namer,
-  kinship,
+  calls,
   viewerPersonId,
   onSelect,
 }: {
@@ -23,7 +23,7 @@ export function PeopleList({
   state: TreeState;
   variant: string;
   namer: Namer;
-  kinship: Kinship;
+  calls: Calls;
   viewerPersonId: Id | null;
   onSelect(id: Id): void;
 }) {
@@ -58,7 +58,7 @@ export function PeopleList({
       <ul className="people-list">
         {shown.map(({ pid, name }) => {
           const p = state.persons[pid];
-          const term = pid === viewerPersonId ? t('tree.you') : (kinship(pid)?.label ?? '');
+          const term = pid === viewerPersonId ? t('tree.you') : calls(pid);
           return (
             <li key={pid}>
               <button type="button" className={`person-row person-row-avatar sex-${p?.sex ?? 'unknown'}`} onClick={() => onSelect(pid)}>

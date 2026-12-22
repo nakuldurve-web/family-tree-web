@@ -57,8 +57,8 @@ export interface ExplorerPrefs {
   zoom: Partial<Record<ViewKind, ViewPort>>;
 }
 
-export const CARD_W = 156;
-export const CARD_H = 84;
+export const CARD_W = 176;
+export const CARD_H = 88;
 const LAYOUT_OPTS: LayoutOptions = { nodeWidth: CARD_W, nodeHeight: CARD_H, hGap: 20, partnerGap: 14, vGap: 56, treeGap: 120 };
 
 /** Depths after "Expand all". */

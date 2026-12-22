@@ -23,11 +23,11 @@ import {
 } from 'react';
 import type { Id, TreeState } from '@ft/core';
 import { visibleIn, type LayoutEdge, type LayoutNode, type LayoutResult } from '@ft/layout';
-import type { Kinship, Namer } from '../domain/culture';
+import type { Calls, Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { useThumb } from '../media/cache';
 import { t } from '../i18n';
-import type { Chip, ChipAction, Chips } from './explorer';
+import { CARD_H, CARD_W, type Chip, type ChipAction, type Chips } from './explorer';
 import { Icon } from '../ui/Icon';
 import { initialOf } from '../ui/Avatar';
 import {
@@ -52,7 +52,7 @@ import {
   type View,
 } from './viewport';
 
-export { CARD_H, CARD_W } from './explorer';
+export { CARD_H, CARD_W };
 
 /**
  * Splits a name over at most two lines of about `max` characters, breaking between words
@@ -104,7 +104,7 @@ interface Props {
   /** Height (0–1 of the free area) at which the focus person is placed. */
   focusAt?: number;
   namer: Namer;
-  kinship: Kinship;
+  calls: Calls;
   selectedId: Id | null;
   viewerPersonId: Id | null;
   /** The viewer's direct line, highlighted. */
@@ -125,7 +125,7 @@ const reducedMotion = (): boolean => typeof window !== 'undefined' && !!window.m
 const transformOf = (v: View): string => `translate(${v.x.toFixed(2)},${v.y.toFixed(2)}) scale(${v.k.toFixed(5)})`;
 
 export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(props, ref) {
-  const { state, treeId, photos, layout, viewKey, namer, kinship, selectedId, viewerPersonId, line, chips, onSelect, panelOpen } = props;
+  const { state, treeId, photos, layout, viewKey, namer, calls, selectedId, viewerPersonId, line, chips, onSelect, panelOpen } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const zoomLabel = useRef<HTMLSpanElement>(null);
@@ -591,10 +591,10 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
                   node={n}
                   state={state}
                   treeId={treeId}
-                  photoId={detail === 'full' && n.personId && n.kind !== 'hidden' ? (photos?.get(n.personId) ?? null) : null}
+                  photoId={n.personId && n.kind !== 'hidden' && (detail !== 'box' || visible.nodes.length <= MAX_BOX_PHOTOS) ? (photos?.get(n.personId) ?? null) : null}
                   detail={detail}
                   name={n.personId ? namer(n.personId) : ''}
-                  term={detail === 'full' && n.personId && n.personId !== viewerPersonId ? (kinship(n.personId)?.label ?? '') : ''}
+                  term={detail === 'full' && n.personId && n.personId !== viewerPersonId ? calls(n.personId) : ''}
                   selected={!!n.personId && n.personId === selectedId}
                   isViewer={!!n.personId && n.personId === viewerPersonId}
                   onLine={!!n.personId && line.has(n.personId)}
@@ -756,11 +756,14 @@ function chipLabel(chip: Chip, dir: 'up' | 'down', name: string): string {
   return t(CHIP_KEY[chip.action], { n: chip.count, name });
 }
 
-/** Avatar on a full-detail card: a circle of AVATAR_R around (AVATAR_CX, middle of the card). */
-const AVATAR_R = 16;
-const AVATAR_CX = 24;
-/** Where the text starts when there is an avatar, and the room it has. */
-const TEXT_X = AVATAR_CX + AVATAR_R + 8;
+/** The person's picture: a circle around (cx, middle of the card), larger the less text there is beside it. */
+const AVATAR: Record<Detail, { cx: number; r: number }> = {
+  full: { cx: 33, r: 24 },
+  name: { cx: 35, r: 27 },
+  box: { cx: CARD_W / 2, r: 38 },
+};
+/** With more people than this on screen, zoomed-out boxes stay plain rather than load a photo each. */
+const MAX_BOX_PHOTOS = 600;
 const CHIP_H = 19;
 
 const Card = memo(function Card({
@@ -780,7 +783,7 @@ const Card = memo(function Card({
   node: LayoutNode;
   state: TreeState;
   treeId: string;
-  /** The person's profile photo, at full detail only (null: none, or not drawn at this zoom). */
+  /** The person's profile photo (null: none, or not drawn at this zoom). */
   photoId: Id | null;
   detail: Detail;
   name: string;
@@ -828,9 +831,11 @@ const Card = memo(function Card({
   const a11y = [label, lifeYears(state, node.personId ?? ''), isViewer ? t('tree.you') : term].filter(Boolean).join(', ');
 
   const { src: photoSrc } = useThumb(treeId, photoId);
-  // Every real person gets an avatar at full detail: their photo, or their initial.
-  const withAvatar = detail === 'full' && !hidden && !placeholder;
-  const textX = withAvatar ? TEXT_X : detail === 'full' ? 14 : 18;
+  // Every real person has a picture on their card: their photo, or their initial. A zoomed-out box is
+  // too small for a letter to read, so there it is the photo or nothing.
+  const withAvatar = !hidden && !placeholder && (detail !== 'box' || photoSrc !== null);
+  const { cx, r } = AVATAR[detail];
+  const textX = withAvatar ? cx + r + 8 : detail === 'full' ? 14 : 18;
   const room = node.width - textX - 8;
   const lines: Array<{ text: string; cls: string; y: number }> = [];
   let chip: { text: string; y: number; you: boolean } | null = null;
@@ -853,7 +858,7 @@ const Card = memo(function Card({
     }
     top = (node.height - y) / 2 - 2;
   } else if (detail === 'name') {
-    const parts = wrapName(label, 10);
+    const parts = wrapName(label, withAvatar ? 9 : 10);
     let y = 0;
     for (const part of parts) {
       y += 27;
@@ -871,26 +876,25 @@ const Card = memo(function Card({
     >
       {flash && <rect className="card-flash-ring" x={-8} y={-8} width={node.width + 16} height={node.height + 16} rx={22} />}
       <rect className="card-bg" width={node.width} height={node.height} rx={16} />
-      {detail === 'name' && !hidden && !placeholder && <rect className="card-accent" x={7} y={12} width={5} height={node.height - 24} rx={2.5} />}
       {withAvatar && (
         <g className="card-avatar">
-          <circle cx={AVATAR_CX} cy={node.height / 2} r={AVATAR_R} />
+          <circle cx={cx} cy={node.height / 2} r={r} />
           {photoSrc ? (
             <image
               href={photoSrc}
-              x={AVATAR_CX - AVATAR_R}
-              y={node.height / 2 - AVATAR_R}
-              width={AVATAR_R * 2}
-              height={AVATAR_R * 2}
+              x={cx - r}
+              y={node.height / 2 - r}
+              width={r * 2}
+              height={r * 2}
               preserveAspectRatio="xMidYMid slice"
               clipPath="url(#ft-avatar-clip)"
             />
           ) : (
-            <text x={AVATAR_CX} y={node.height / 2 + 5.5} textAnchor="middle">
+            <text fontSize={Math.round(r * 0.95)} x={cx} y={node.height / 2 + r * 0.36} textAnchor="middle">
               {initialOf(label)}
             </text>
           )}
-          {photoSrc && <circle className="card-avatar-ring" cx={AVATAR_CX} cy={node.height / 2} r={AVATAR_R} />}
+          {photoSrc && <circle className="card-avatar-ring" cx={cx} cy={node.height / 2} r={r} />}
         </g>
       )}
       {lines.map((l, i) => (

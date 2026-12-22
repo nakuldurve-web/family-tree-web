@@ -6,7 +6,7 @@
  */
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Id, TreeState } from '@ft/core';
-import { createSearch, VARIANTS, type Kinship, type Namer } from '../domain/culture';
+import { createSearch, VARIANTS, type Calls, type Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { t, type MessageKey } from '../i18n';
 import { safeLocalStorage } from '../sync/storage';
@@ -60,7 +60,7 @@ interface Props {
   viewerPersonId: Id | null;
   selectedId: Id | null;
   namer: Namer;
-  kinship: Kinship;
+  calls: Calls;
   variant: string;
   onVariant(v: string): void;
   onSelect(personId: Id): void;
@@ -74,7 +74,7 @@ interface Props {
 }
 
 export function TreeExplorer(props: Props) {
-  const { state, treeId, userId, viewerPersonId, selectedId, namer, kinship, variant } = props;
+  const { state, treeId, userId, viewerPersonId, selectedId, namer, calls, variant } = props;
   const toast = useToast();
   const people = useMemo(() => realIds(state), [state]);
   const storage = safeLocalStorage();
@@ -182,7 +182,7 @@ export function TreeExplorer(props: Props) {
   return (
     <div className="explorer" data-view={kind} data-drawn={view.drawn.size}>
       <div className="tree-toolbar tree-toolbar-2">
-        <FindInTree state={state} variant={variant} namer={namer} kinship={kinship} viewerPersonId={viewerPersonId} onPick={reveal} />
+        <FindInTree state={state} variant={variant} namer={namer} calls={calls} viewerPersonId={viewerPersonId} onPick={reveal} />
         <button type="button" className="button button-secondary button-small" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog">
           <Icon name="tune" />
           {t('tree.options')}
@@ -219,7 +219,7 @@ export function TreeExplorer(props: Props) {
         focusAt={kind === 'ancestors' ? 0.72 : kind === 'descendants' ? 0.2 : 0.42}
         focusId={view.focusId}
         namer={namer}
-        kinship={kinship}
+        calls={calls}
         selectedId={selectedId}
         viewerPersonId={viewerPersonId}
         line={line}
@@ -375,14 +375,14 @@ function FindInTree({
   state,
   variant,
   namer,
-  kinship,
+  calls,
   viewerPersonId,
   onPick,
 }: {
   state: TreeState;
   variant: string;
   namer: Namer;
-  kinship: Kinship;
+  calls: Calls;
   viewerPersonId: Id | null;
   onPick(id: Id): void;
 }) {
@@ -438,7 +438,7 @@ function FindInTree({
             <li key={pid} role="option" aria-selected="false">
               <button type="button" className={`person-row sex-${state.persons[pid]?.sex ?? 'unknown'}`} onClick={() => pick(pid)}>
                 <span className="person-row-name person-name">{namer(pid) || t('tree.noName')}</span>
-                <span className="person-row-meta">{[lifeYears(state, pid), pid === viewerPersonId ? t('tree.you') : (kinship(pid)?.label ?? '')].filter(Boolean).join(' · ')}</span>
+                <span className="person-row-meta">{[lifeYears(state, pid), pid === viewerPersonId ? t('tree.you') : calls(pid)].filter(Boolean).join(' · ')}</span>
               </button>
             </li>
           ))}

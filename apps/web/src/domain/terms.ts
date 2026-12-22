@@ -1,10 +1,11 @@
 /**
- * Correcting "What do I call them?": a family's word, or one person's own, for a
- * relationship. Stored as the tree's TermOverride records, which @ft/kinship puts
- * before the pack's suggestion everywhere a term is shown. A word belongs to the
- * relationship, not the person: it names everyone related in the same way.
+ * The two answers to "What do I call them?", both stored as the tree's TermOverride records:
+ * - the word for the relationship: a family's, or one person's own, which @ft/kinship puts
+ *   before the pack's suggestion. It names everyone related in the same way;
+ * - what the user calls this one person (TermOverride.personId), which only they get and
+ *   which says nothing about anyone else. It is one word in every language.
  */
-import type { Id, OpBody, Role, TermOverride, TreeState, UserId } from '@ft/core';
+import { PERSON_TERM_PATH, type Id, type OpBody, type Role, type TermOverride, type TreeState, type UserId } from '@ft/core';
 import { bareVariant, describePath, pathKey, termForPath, variantsMatch, type KinPath, type KinStep, type KinshipResult, type StepCode } from '@ft/kinship';
 import { indiaPack } from '@ft/pack-india';
 import type { OpCtx } from './ops';
@@ -37,7 +38,7 @@ export function termTarget(path: KinPath, variant: string): { key: string; descr
 }
 
 function overrideFor(state: TreeState, userId: UserId, scope: TermScope, key: string, variant: string): TermOverride | null {
-  const mine = (o: TermOverride): boolean => (scope === 'family' ? o.scope === 'family' : o.scope !== 'family' && o.scope.userId === userId);
+  const mine = (o: TermOverride): boolean => o.personId === undefined && (scope === 'family' ? o.scope === 'family' : o.scope !== 'family' && o.scope.userId === userId);
   const all = Object.values(state.termOverrides).filter((o) => o.deletedAt === undefined && o.path === key && mine(o) && variantsMatch(o.variant, variant));
   // The one the engine uses: the exact variant id first.
   return all.find((o) => o.variant === variant) ?? all[0] ?? null;
@@ -54,6 +55,8 @@ function currentOverride(state: TreeState, userId: UserId, scope: TermScope, r: 
 
 const hasPath = (r: KinshipResult): r is KinshipResult & { path: KinPath } => r.path !== null;
 
+const tidyWord = (term: string): string => term.trim().replace(/\s+/g, ' ').slice(0, MAX_TERM);
+
 const single = (ops: OpBody[]): OpBody | null => (ops.length === 0 ? null : ops.length === 1 ? (ops[0] as OpBody) : { type: 'batch', ops });
 
 /**
@@ -62,7 +65,7 @@ const single = (ops: OpBody[]): OpBody | null => (ops.length === 0 ? null : ops.
  * word for it, which would otherwise keep hiding it from them.
  */
 export function saveTermOp(ctx: OpCtx, role: Role | null, r: KinshipResult, variant: string, scope: TermScope, term: string): OpBody | null {
-  const word = term.trim().replace(/\s+/g, ' ').slice(0, MAX_TERM);
+  const word = tidyWord(term);
   if (!hasPath(r) || word === '') return null;
   const ops: OpBody[] = [];
   const existing = currentOverride(ctx.state, ctx.userId, scope, r, variant);
@@ -87,6 +90,36 @@ export function resetTermOp(state: TreeState, userId: UserId, r: KinshipResult, 
   const scope: TermScope | null = r.source === 'override-user' ? 'me' : r.source === 'override-family' ? 'family' : null;
   const o = scope && currentOverride(state, userId, scope, r, variant);
   return o ? { type: 'entity.delete', entity: 'termOverride', id: o.id } : null;
+}
+
+/** What this user calls single people, by person: the first by id where there are several (two devices offline). */
+export function ownWords(state: TreeState, userId: UserId): Map<Id, TermOverride> {
+  const out = new Map<Id, TermOverride>();
+  for (const o of Object.values(state.termOverrides)) {
+    if (o.deletedAt !== undefined || o.personId === undefined || o.scope === 'family' || o.scope.userId !== userId) continue;
+    const cur = out.get(o.personId);
+    if (!cur || o.id < cur.id) out.set(o.personId, o);
+  }
+  return out;
+}
+
+/** Saves what the user calls this one person. Null when nothing changes. */
+export function saveOwnWordOp(ctx: OpCtx, personId: Id, variant: string, term: string): OpBody | null {
+  const word = tidyWord(term);
+  const cur = ownWords(ctx.state, ctx.userId).get(personId);
+  if (word === '' || cur?.term === word) return null;
+  if (cur) return { type: 'entity.patch', entity: 'termOverride', id: cur.id, patch: { term: word } };
+  const id: Id = (ctx.newId ?? (() => crypto.randomUUID()))();
+  return { type: 'entity.put', entity: 'termOverride', value: { id, scope: { userId: ctx.userId }, personId, path: PERSON_TERM_PATH, variant, term: word } };
+}
+
+/** Takes the user's word for this one person away (every record of it). Null when there is none. */
+export function removeOwnWordOp(state: TreeState, userId: UserId, personId: Id): OpBody | null {
+  return single(
+    Object.values(state.termOverrides)
+      .filter((o) => o.deletedAt === undefined && o.personId === personId && o.scope !== 'family' && o.scope.userId === userId)
+      .map((o) => ({ type: 'entity.delete', entity: 'termOverride', id: o.id })),
+  );
 }
 
 /** A stored path key ("F.F.Z.S") in words, for the review list; null when it is not one this app writes. */

@@ -383,12 +383,24 @@ export interface Suggestion {
   decidedAt?: Millis;
 }
 
-/** A family's or a user's own term for a kinship path, e.g. "Akka" for F.Z. */
+/** Path of a term override that names one person (`personId`): it stands for no relationship. */
+export const PERSON_TERM_PATH = 'person';
+
+/**
+ * A family's or a user's own term for a kinship path, e.g. "Akka" for F.Z; or, with `personId`,
+ * what one user calls that one person, however they are related.
+ */
 export interface TermOverride {
   id: Id;
   /** A personal scope is fixed at creation and names its author (see `AUTHORSHIP_FIELDS`). */
   scope: 'family' | { userId: UserId };
-  /** Kinship path key as produced by @ft/kinship, e.g. "F.eB.W". */
+  /**
+   * Only this person, not everyone related in the same way; personal scope only, fixed at
+   * creation. A loose reference: the word stays when the person is deleted (and is there again
+   * when they are restored), and moves along when they are merged into someone else.
+   */
+  personId?: Id;
+  /** Kinship path key as produced by @ft/kinship, e.g. "F.eB.W" (`PERSON_TERM_PATH` with `personId`). */
   path: string;
   /** Pack variant, e.g. "india/mr". */
   variant: string;

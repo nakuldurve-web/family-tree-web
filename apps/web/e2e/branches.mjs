@@ -30,6 +30,15 @@ function watch(page) {
     if (m.type() === 'error') problems.push(`console: ${m.text()}`);
   });
 }
+/** Google's preview pages, which the test machine cannot reach: a grid of coloured pictures. */
+const previews = [];
+async function fakeDrive(page) {
+  await page.context().route('https://drive.google.com/**', (route) => {
+    previews.push({ url: route.request().url(), referer: route.request().headers().referer ?? null });
+    const cells = ['#8ecae6', '#ffb703', '#90be6d', '#f28482', '#cdb4db', '#84a59d'].map((c) => `<div style="background:${c};height:110px;border-radius:8px"></div>`).join('');
+    return route.fulfill({ contentType: 'text/html', body: `<body style="margin:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${cells}</body>` });
+  });
+}
 const step = (msg) => console.log(`• ${msg}`);
 const same = (what, got, want) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
@@ -155,6 +164,7 @@ async function main() {
     const ctx = await browser.newContext(phone);
     const page = await ctx.newPage();
     watch(page);
+    await fakeDrive(page);
     await page.goto(BASE + '/');
     await page.waitForURL('**/signin**');
     await signIn(page, OWNER, 'Meera Fictionalkar');
@@ -186,13 +196,51 @@ async function main() {
     same('albums below the tree', await albums.allTextContents(), ['Family trip to Mahabaleshwar', 'Old house', 'Wedding 1975']);
     same('album link', [await albums.nth(1).getAttribute('href'), await albums.nth(1).getAttribute('target'), await albums.nth(1).getAttribute('rel')], ['https://drive.google.com/drive/folders/fictional-3', '_blank', 'noopener noreferrer']);
 
+    // Pictures of the albums, their large view, and hiding them.
+    await page.locator('.album-preview').nth(2).waitFor();
+    same('previews', [...new Set(previews.map((p) => p.url.replace(/.*id=/, '')))].sort(), ['fictional-1', 'fictional-2', 'fictional-3']);
+    if (previews.some((p) => p.referer !== new URL(BASE).origin + '/')) throw new Error(`the tree's address went to Google: ${JSON.stringify(previews)}`);
+    await page.getByRole('button', { name: 'Look inside Old house' }).click();
+    const viewer = page.locator('dialog[open]');
+    await viewer.locator('iframe').waitFor();
+    same('large view opens the album in Drive too', await viewer.getByRole('link', { name: 'Open in Google Drive' }).getAttribute('href'), 'https://drive.google.com/drive/folders/fictional-3');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(SHOTS, 'branches-4-album.png') });
+    await viewer.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Hide pictures' }).click();
+    same('hidden pictures leave the links', [await page.locator('.album-strip iframe').count(), await albums.count()], [0, 3]);
+    await page.getByRole('button', { name: 'Show pictures' }).click();
+
+    // Change siblings order, from a person: everywhere the family is drawn; undo takes it back.
+    await page.locator('.pcard[aria-label^="Kusum"]').first().click();
+    await page.locator('.panel').getByRole('button', { name: 'Change siblings order' }).click();
+    const sort = page.locator('dialog[open]');
+    await sort.getByRole('button', { name: /^Move Kusum.* earlier/ }).click();
+    same('the button keeps the focus at the top', await page.evaluate(() => document.activeElement.getAttribute('aria-label').replace(/ .* /, ' … ')), 'Move … later');
+    await page.screenshot({ path: join(SHOTS, 'branches-5-order.png') });
+    await sort.getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Order of brothers and sisters saved').waitFor();
+    await closePanel(page);
+    await page.waitForTimeout(300);
+    same('moved', await order(page, ['Vinayak', 'Kusum', 'Arun']), ['Kusum', 'Vinayak', 'Arun']);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.getByText('Undone').first().waitFor();
+    await page.waitForTimeout(300);
+    same('order undone', await order(page, ['Vinayak', 'Kusum', 'Arun']), ['Vinayak', 'Kusum', 'Arun']);
+    // From the tree menu: families of every generation.
+    await page.getByRole('button', { name: 'Tree menu' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Change siblings order' }).click();
+    same('generations', await page.locator('dialog[open] .sibling-generation h3').allTextContents(), ['Generation 1', 'Generation 2']);
+    await page.screenshot({ path: join(SHOTS, 'branches-6-families.png') });
+    await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+
     // Editing from the greyed card changes both.
     await page.locator('.pcard.card-duplicate[aria-label^="Deepa"]').click();
     const panel = page.locator('.panel');
     await panel.getByRole('button', { name: 'Edit', exact: true }).first().click();
     await panel.getByLabel('First name').first().fill('Dipali');
     await panel.getByRole('button', { name: 'Save' }).first().click();
-    await panel.getByRole('heading', { name: /Dipali/ }).waitFor();
+    await panel.getByRole('heading', { name: /Dipali/, level: 2 }).waitFor();
     await closePanel(page);
     same('both cards renamed', (await cards(page)).filter((c) => /^(Deepa|Dipali)$/.test(c.name)).map((c) => c.name), ['Dipali', 'Dipali']);
 

@@ -1257,7 +1257,7 @@ textarea:focus-visible {
   font-family: var(--font-name);
 }
 
-/* photo albums below the tree */
+/* photo albums below the tree: pictures with their titles, or (pictures hidden) the titles alone */
 .album-strip {
   flex: none;
   display: flex;
@@ -1267,6 +1267,128 @@ textarea:focus-visible {
   background: var(--md-sys-color-surface-container);
   min-width: 0;
 }
+.album-strip-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.album-strip-pictures .album-strip-head {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+@media (max-width: 599px) {
+  .album-strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .album-strip-pictures .album-strip-head {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+  }
+}
+.icon-up {
+  transform: rotate(-90deg);
+}
+.icon-down {
+  transform: rotate(90deg);
+}
+.album-tile {
+  flex: none;
+  width: 9.5rem;
+}
+.album-tile .album-link {
+  display: block;
+  max-width: none;
+  padding: 0 0.25rem;
+  line-height: var(--tap);
+  background: none;
+  color: var(--md-sys-color-on-surface);
+}
+.album-picture {
+  position: relative;
+  height: 5.5rem;
+  overflow: hidden;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  display: grid;
+  place-items: center;
+  font-size: 2rem;
+}
+/* The preview page laid out large and shrunk, so several of its pictures fit. */
+.album-preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 250%;
+  height: 250%;
+  border: 0;
+  background: #fff;
+  transform: scale(0.4);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.album-open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.album-open:focus-visible {
+  outline: 3px solid var(--md-sys-color-primary);
+  outline-offset: -3px;
+}
+.album-frame {
+  display: block;
+  width: 100%;
+  height: min(60dvh, 40rem);
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: #fff;
+}
+
+/* putting brothers and sisters in order */
+.sibling-generation {
+  margin-top: 0.75rem;
+}
+.sibling-family {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  text-align: start;
+}
+.sibling-list {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.sibling-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.5rem;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.sibling-place {
+  flex: none;
+  width: 1.4rem;
+  text-align: end;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-large);
+}
+.sibling-name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
 .album-strip-all {
   flex: none;
   display: inline-flex;
@@ -1594,18 +1716,6 @@ textarea:focus-visible {
   stroke: var(--md-sys-color-primary);
   stroke-width: 3.5;
 }
-.card-accent {
-  fill: var(--md-sys-color-unknown);
-}
-.sex-female .card-accent {
-  fill: var(--md-sys-color-female);
-}
-.sex-male .card-accent {
-  fill: var(--md-sys-color-male);
-}
-.sex-other .card-accent {
-  fill: var(--md-sys-color-other);
-}
 .card-name {
   font: var(--md-sys-typescale-title-small);
   font-family: var(--font-name);
@@ -1647,12 +1757,8 @@ textarea:focus-visible {
   stroke-width: 2.5;
 }
 .card-avatar text {
-  font: var(--md-sys-typescale-title-medium);
-  font-size: 15px;
+  font-family: var(--font-name);
   fill: var(--md-sys-color-on-unknown-container);
-}
-.card-avatar .card-avatar-ring {
-  fill: none;
 }
 .sex-female .card-avatar circle {
   fill: var(--md-sys-color-female-container);
@@ -1675,7 +1781,8 @@ textarea:focus-visible {
 .sex-other .card-avatar text {
   fill: var(--md-sys-color-on-other-container);
 }
-.card-avatar .card-avatar-ring {
+/* Drawn over the photo: must win over the fills by sex above, which would paint the photo out. */
+.pcard .card-avatar .card-avatar-ring {
   fill: none;
 }
 .card-placeholder .card-bg {
@@ -1715,9 +1822,6 @@ textarea:focus-visible {
 .card-duplicate .card-term-bg {
   filter: grayscale(1);
 }
-.card-duplicate .card-accent {
-  fill: var(--md-sys-color-outline);
-}
 .card-duplicate .card-term-bg {
   fill: var(--md-sys-color-surface-container);
 }
@@ -1753,7 +1857,7 @@ textarea:focus-visible {
 .card-name-big {
   font: var(--md-sys-typescale-title-large);
   font-family: var(--font-name);
-  font-size: 24px;
+  font-size: 23px;
   fill: var(--md-sys-color-on-surface);
 }
 .detail-box .card-bg {
@@ -1995,6 +2099,18 @@ textarea:focus-visible {
 .kin-term {
   font: var(--md-sys-typescale-headline-medium);
   margin: 0 0 0.25rem;
+}
+/* Its two answers: by relationship, and the viewer's own word for this one person. */
+.kin-answer h4 {
+  font: var(--md-sys-typescale-label-medium);
+  margin: 0.35rem 0 0;
+  opacity: 0.85;
+}
+.kin-own {
+  margin-top: 0.75rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
 }
 /* Correcting the word, in the box itself. */
 .kin-actions {

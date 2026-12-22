@@ -7,6 +7,7 @@ import { computeKinship, overridesFromState, type KinshipResult } from '@ft/kins
 import { createNameResolver, createSearchIndex, type NameRules } from '@ft/names';
 import { resolvePackVariant } from '@ft/packs';
 import { indiaPack } from '@ft/pack-india';
+import { ownWords } from './terms';
 
 export interface VariantChoice {
   /** "<pack>/<variant>" as trees store it. */
@@ -81,6 +82,15 @@ export function createKinship(state: TreeState, viewerPersonId: Id | null | unde
     }
     return r.source === 'none' ? null : r;
   };
+}
+
+/** What to show under a name: the viewer's own word for that person, else the word for the relationship. */
+export type Calls = (targetId: Id) => string;
+
+export function createCalls(state: TreeState, viewerPersonId: Id | null | undefined, variant: string, userId: UserId): Calls {
+  const kinship = createKinship(state, viewerPersonId, variant, userId);
+  const own = ownWords(state, userId);
+  return (id) => own.get(id)?.term ?? kinship(id)?.label ?? '';
 }
 
 /** Cross-script person search over the state (Latin finds Devanagari names and back). */
