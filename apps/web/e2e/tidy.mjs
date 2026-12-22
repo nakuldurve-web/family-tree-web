@@ -314,6 +314,21 @@ async function main() {
     step('person panel: Yamuna shows her birth name');
     await snap(page, 'panel-birth-name');
 
+    // ── the Review tab lists what is left, and opens a section directly ──
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await page.getByRole('heading', { name: `Details to check (${total})` }).waitFor({ timeout: 10_000 });
+    await page.getByText('Nothing is waiting for review.').waitFor({ state: 'detached' });
+    await snap(page, 'review-tab');
+    const row = page.locator('.review-tidy .tidy-section-button').first();
+    const rowTitle = (await row.locator('strong').textContent())?.trim() ?? '';
+    const rowCount = Number(await row.locator('.tidy-count').textContent());
+    await row.click();
+    await dialog(page).getByRole('heading', { name: rowTitle, level: 2 }).waitFor();
+    if ((await left(page)) !== rowCount) throw new Error(`review tab says ${rowCount} for ${rowTitle}, the section says ${await left(page)}`);
+    await snap(page, 'review-tab-section');
+    await dialog(page).getByRole('button', { name: 'Close' }).click();
+    step(`review tab: "Details to check (${total})" opens "${rowTitle}" with ${rowCount} left`);
+
     // Reload: everything stuck (server state and the device's skip marks).
     await page.reload();
     await page.getByRole('button', { name: 'Tree menu' }).click();

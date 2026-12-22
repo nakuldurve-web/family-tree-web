@@ -697,8 +697,15 @@ export function openItems<T extends { key: string }>(items: readonly T[], marks:
   return items.filter((x) => !hidden.has(x.key));
 }
 
+export type TidyCounts = Record<TidySection, number>;
+
+/** Items left per section, in display order. */
+export function tidyCounts(list: TidyList, marks: TidyMarks): TidyCounts {
+  return Object.fromEntries(TIDY_SECTIONS.map((s) => [s, openItems<{ key: string }>(list[s], marks).length])) as TidyCounts;
+}
+
 export function tidyCount(list: TidyList, marks: TidyMarks): number {
-  return TIDY_SECTIONS.reduce((n, s) => n + openItems<{ key: string }>(list[s], marks).length, 0);
+  return Object.values(tidyCounts(list, marks)).reduce((n, c) => n + c, 0);
 }
 
 // ───────────── ops ─────────────

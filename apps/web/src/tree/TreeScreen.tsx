@@ -16,6 +16,7 @@ import { InvitePanel } from './InvitePanel';
 import { PeopleList } from './PeopleList';
 import { PersonForm, emptyPerson } from './PersonForm';
 import { PersonPanel } from './PersonPanel';
+import type { TidyCounts, TidySection } from '../domain/tidy';
 import { ReviewPanel, pendingCounts } from './ReviewPanel';
 import { forgetExplorerPrefs, TreeExplorer } from './TreeExplorer';
 import { useTreeSync } from './useTreeSync';
@@ -75,8 +76,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [menuOpen, setMenuOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [tidyOpen, setTidyOpen] = useState(false);
-  const [tidyCount, setTidyCount] = useState<number | null>(null);
+  const [tidyOpen, setTidyOpen] = useState<{ section?: TidySection } | null>(null);
+  const [tidyCounts, setTidyCounts] = useState<TidyCounts | null>(null);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
 
   const variant = supportedVariant(variantChoice ?? state?.settings.defaultVariant);
@@ -123,21 +124,27 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const blocker: ImportBlocker | null = state ? importBlocker(state, role) : 'not-owner';
 
   const canTidy = canEditOthers(role);
-  // "Tidy up (N)" in the Tree menu: counted when the menu opens, by the Tidy up chunk.
+  // Details left to check, for the Review tab and the Tree menu. Counted by the Tidy up chunk
+  // shortly after the tree settles, and again when Tidy up closes (skips are not in the tree).
+  const tidying = tidyOpen !== null;
   useEffect(() => {
-    if (!menuOpen || !state || !canTidy) return;
+    if (!state || !canTidy || tidying) return;
     let live = true;
-    void import('../domain/tidy')
-      .then((m) => {
-        if (!live) return;
-        const list = m.findTidyItems(state, { userId, today: m.todayUtc() });
-        setTidyCount(m.tidyCount(list, m.readMarks(safeLocalStorage(), userId, treeId)));
-      })
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      void import('../domain/tidy')
+        .then((m) => {
+          if (!live) return;
+          const list = m.findTidyItems(state, { userId, today: m.todayUtc() });
+          setTidyCounts(m.tidyCounts(list, m.readMarks(safeLocalStorage(), userId, treeId)));
+        })
+        .catch(() => {});
+    }, 300);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [menuOpen, state, canTidy, userId, treeId]);
+  }, [state, canTidy, tidying, userId, treeId]);
+  const tidyCount = tidyCounts && Object.values(tidyCounts).reduce((n, c) => n + c, 0);
 
   useEffect(() => {
     document.title = treeName ? `${treeName} · ${t('app.name')}` : t('app.name');
@@ -182,6 +189,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             <span className="tab-indicator">
               <Icon name={TAB_ICONS[x][tab === x ? 1 : 0]} />
               {x === 'review' && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
+              {x === 'review' && reviewCount === 0 && canTidy && !!tidyCount && <span className="badge badge-dot" aria-hidden="true" />}
             </span>
             {t(`tree.tabs.${x}` as MessageKey)}
           </button>
@@ -239,7 +247,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         ) : tab === 'invite' ? (
           <InvitePanel treeId={treeId} treeName={treeName} state={state} role={role} namer={namer} presetPersonId={invitePerson} />
         ) : (
-          <ReviewPanel state={state} userId={userId} role={role} namer={namer} submit={submit} onSelect={select} />
+          <ReviewPanel state={state} userId={userId} role={role} namer={namer} submit={submit} onSelect={select} {...(canTidy ? { tidyCounts, onTidy: (section: TidySection) => setTidyOpen({ section }) } : {})} />
         )}
       </main>
 
@@ -252,7 +260,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             canTidy
               ? () => {
                   setMenuOpen(false);
-                  setTidyOpen(true);
+                  setTidyOpen({});
                 }
               : undefined
           }
@@ -296,7 +304,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             forgetExplorerPrefs(userId, treeId);
             setImportSeq((n) => n + 1);
             setTab('tree');
-            setTidyOpen(true);
+            setTidyOpen({});
           }}
         />
         </Suspense>
@@ -317,7 +325,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
       )}
       {tidyOpen && state && (
         <Suspense fallback={null}>
-          <TidyScreen treeId={treeId} state={state} userId={userId} role={role} namer={namer} submit={submit} undo={undo} onClose={() => setTidyOpen(false)} />
+          <TidyScreen treeId={treeId} state={state} userId={userId} role={role} namer={namer} submit={submit} undo={undo} onClose={() => setTidyOpen(null)} {...(tidyOpen.section ? { initialSection: tidyOpen.section } : {})} />
         </Suspense>
       )}
       {notesOpen && state && (

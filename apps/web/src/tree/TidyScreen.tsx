@@ -55,6 +55,8 @@ export interface TidyScreenProps {
   submit(body: OpBody): Op | null;
   undo(opId: string): Op | null;
   onClose(): void;
+  /** Opens straight at this section (from the Review tab). */
+  initialSection?: TidySection;
 }
 
 /** Cards shown at once in list mode (more on request). */
@@ -87,10 +89,10 @@ interface LastChange {
 }
 
 export function TidyScreen(props: TidyScreenProps) {
-  const { treeId, state, userId, role, namer, submit, undo, onClose } = props;
+  const { treeId, state, userId, role, namer, submit, undo, onClose, initialSection } = props;
   const [last, setLast] = useState<LastChange | null>(null);
   const [marks, setMarks] = useState<TidyMarks>(() => readMarks(safeLocalStorage(), userId, treeId));
-  const [section, setSection] = useState<TidySection | null>(null);
+  const [section, setSection] = useState<TidySection | null>(initialSection ?? null);
   const today = useMemo(() => todayUtc(), []);
   const list = useMemo<TidyList>(() => findTidyItems(state, { userId, today }), [state, userId, today]);
   const empty = useMemo(() => realPersons(state).length === 0, [state]);

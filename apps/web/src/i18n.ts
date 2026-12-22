@@ -355,6 +355,9 @@ const en = {
 
   'review.title': 'Waiting for review',
   'review.none': 'Nothing is waiting for review.',
+  'review.noSuggestions': 'No suggestions from family members are waiting.',
+  'review.tidy': 'Details to check ({n})',
+  'review.tidyHelp': 'Gaps in the tree, such as who is male or female. Tap a row to go through them.',
   'review.suggestedBy': 'Suggested by {name}',
   'review.approve': 'Approve',
   'review.reject': 'Reject',

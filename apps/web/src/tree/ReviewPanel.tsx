@@ -3,7 +3,8 @@ import type { Namer } from '../domain/culture';
 import { decideClaimOp, decideSuggestionOp } from '../domain/ops';
 import { canReview, isAdmin } from '../domain/roles';
 import { summarizeOps } from '../domain/summary';
-import { t } from '../i18n';
+import type { TidyCounts, TidySection } from '../domain/tidy';
+import { t, type MessageKey } from '../i18n';
 
 /** Pending suggestions and claims the viewer can act on (and their own suggestions). */
 export function pendingCounts(state: TreeState, userId: UserId, role: Role | null): number {
@@ -20,6 +21,8 @@ export function ReviewPanel({
   namer,
   submit,
   onSelect,
+  tidyCounts,
+  onTidy,
 }: {
   state: TreeState;
   userId: UserId;
@@ -27,6 +30,9 @@ export function ReviewPanel({
   namer: Namer;
   submit(body: OpBody): Op | null;
   onSelect(id: Id): void;
+  /** Details left to check (null while counting); with onTidy, only for those who may tidy up. */
+  tidyCounts?: TidyCounts | null;
+  onTidy?(section: TidySection): void;
 }) {
   const member = (u: UserId) => state.members[u]?.displayName || t('review.someone');
   const suggestions = Object.values(state.suggestions)
@@ -36,10 +42,13 @@ export function ReviewPanel({
   const mine = suggestions.filter((s) => s.authorUserId === userId && !canReview(role));
   const claims = isAdmin(role) ? Object.values(state.claims).filter((c) => c.status === 'pending') : [];
 
+  const gaps = onTidy && tidyCounts ? (Object.entries(tidyCounts) as Array<[TidySection, number]>).filter(([, n]) => n > 0) : [];
+  const gapTotal = gaps.reduce((n, [, c]) => n + c, 0);
+
   return (
     <div className="content narrow stack">
       <h2>{t('review.title')}</h2>
-      {reviewable.length === 0 && claims.length === 0 && mine.length === 0 && <p className="muted">{t('review.none')}</p>}
+      {reviewable.length === 0 && claims.length === 0 && mine.length === 0 && <p className="muted">{t(gapTotal > 0 ? 'review.noSuggestions' : 'review.none')}</p>}
 
       {claims.length > 0 && (
         <section className="stack">
@@ -103,6 +112,28 @@ export function ReviewPanel({
               </div>
             </div>
           ))}
+        </section>
+      )}
+
+      {onTidy && gapTotal > 0 && (
+        <section className="stack review-tidy">
+          <h3>{t('review.tidy', { n: gapTotal })}</h3>
+          <p className="muted small">{t('review.tidyHelp')}</p>
+          <ul className="tidy-sections" aria-label={t('tidy.sections')}>
+            {gaps.map(([s, n]) => (
+              <li key={s}>
+                <button type="button" className="tidy-section-button" onClick={() => onTidy(s)}>
+                  <span className="tidy-section-text">
+                    <strong>{t(`tidy.section.${s}` as MessageKey)}</strong>
+                    <span className="muted small">{t(`tidy.section.${s}.short` as MessageKey)}</span>
+                  </span>
+                  <span className="badge tidy-count" aria-label={t('tidy.left', { n })}>
+                    {n}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </div>

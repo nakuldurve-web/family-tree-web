@@ -22,6 +22,8 @@ import {
   sexOp,
   splitBrackets,
   tidyCount,
+  tidyCounts,
+  TIDY_SECTIONS,
   unionStatusOp,
   writeMarks,
   type NameItem,
@@ -561,6 +563,10 @@ describe('marks', () => {
     writeMarks(storage, OWNER, 't1', { skipped: ['sex:govind'], done: ['union:u1'] });
     const marks = readMarks(storage, OWNER, 't1');
     expect(tidyCount(list, marks)).toBe(total - 2);
+    // Per section (the Review tab's rows), in display order and adding up to the total.
+    const counts = tidyCounts(list, marks);
+    expect(Object.keys(counts)).toEqual([...TIDY_SECTIONS]);
+    expect(Object.values(counts).reduce((n, c) => n + c, 0)).toBe(total - 2);
     expect(openItems(list.sex, marks).map((x) => x.personId)).not.toContain('govind');
     expect(readMarks(storage, OWNER, 't2')).toEqual({ skipped: [], done: [] });
     store.set('ft.tidy.u-owner.t3', '{not json');
