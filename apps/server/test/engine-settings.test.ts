@@ -68,6 +68,8 @@ describe('engine limits', () => {
   });
 
   it('closes a socket that sends more ops than its budget, without processing the excess', async () => {
+    // The budget refills as time passes, so a slow run would let extra ops through: hold the clock still.
+    freezeTime(Date.now());
     const owner = await signIn();
     const id = await createTree(owner);
     const sock = await RawSocket.open(id, owner);
@@ -81,6 +83,8 @@ describe('engine limits', () => {
   });
 
   it('closes a socket that collects too many rejections', async () => {
+    // The budget refills as time passes, so a slow run would let extra ops through: hold the clock still.
+    freezeTime(Date.now());
     const owner = await signIn();
     const viewer = await signIn();
     const id = await createTree(owner);
