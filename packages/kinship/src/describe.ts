@@ -17,7 +17,8 @@
  * Runs of steps the pack has one word for (KinshipFallback.compounds: "F.F" →
  * "grandfather") are said with that word inside a longer path: "grandfather's
  * sister's son". The whole path is never one such word, so the description of a
- * grandfather stays "father's father".
+ * grandfather stays "father's father". Cousins are such words too, so their children are
+ * described from the speaker's own generation: "cousin's son".
  *
  * A spouse step whose union is an engagement is described with the pack's
  * engagement word ("H~engaged": fiancé), and a broken engagement with
@@ -108,6 +109,21 @@ function compoundTables(fallback: KinshipFallback, variant: string): Record<stri
   return lookupTable<Record<string, KinshipWord>>(fallback?.compounds, FALLBACK_LANGUAGE);
 }
 
+const WILDCARDS: Record<string, string> = { F: 'Par', M: 'Par', P: 'Par', B: 'Sib', Z: 'Sib', Sb: 'Sib', S: 'Ch', D: 'Ch', C: 'Ch' };
+
+/** The compound for a run of codes ("F.B.S"): the exact key, else the first key whose wildcards (Par, Sib, Ch) match. */
+function compoundFor(tables: readonly Record<string, KinshipWord>[], key: string): KinshipWord | undefined {
+  const codes = key.split('.');
+  for (const t of tables) {
+    if (hasOwn(t, key) && isFallbackWord(t[key])) return t[key];
+    for (const [k, w] of Object.entries(t)) {
+      const want = k.split('.');
+      if (want.length === codes.length && isFallbackWord(w) && want.every((x, i) => x === codes[i] || x === WILDCARDS[codes[i] as string])) return w;
+    }
+  }
+  return undefined;
+}
+
 /** The path's words with their agreement classes, runs of steps joined into one word where the pack has it. */
 function phrases(path: KinPath, fallback: KinshipFallback, variant: string, literal: boolean): Required<WordForms>[] {
   const forms = wordForms(path, fallback, variant);
@@ -120,7 +136,7 @@ function phrases(path: KinPath, fallback: KinshipFallback, variant: string, lite
     for (; len > 1; len--) {
       if (len === codes.length) continue;
       const key = codes.slice(i, i + len).join('.');
-      const w = tables.find((t) => hasOwn(t, key) && isFallbackWord(t[key]))?.[key];
+      const w = compoundFor(tables, key);
       if (w === undefined) continue;
       form = formsOf(w);
       break;

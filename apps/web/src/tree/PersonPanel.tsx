@@ -177,7 +177,7 @@ export function PersonPanel(props: Props) {
       <header className="panel-header">
         {!p.placeholder && <Avatar treeId={props.treeId} mediaId={profile?.thumb ? profile.id : null} name={name} size={56} sex={p.sex} className="panel-avatar" />}
         <div className="panel-title">
-          <h2 className={p.placeholder ? 'muted' : ''}>{name}</h2>
+          <h2 className={p.placeholder ? 'muted' : 'person-name'}>{name}</h2>
           <p className="muted small">{lifeYears(state, personId)}</p>
         </div>
         <button type="button" className="icon-button" aria-label={t('person.close')} onClick={onClose}>

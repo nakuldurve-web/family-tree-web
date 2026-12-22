@@ -18,7 +18,7 @@ function preloadFonts(): Plugin {
     name: 'ft-preload-fonts',
     apply: 'build',
     transformIndexHtml(_html, ctx) {
-      const files = Object.keys(ctx.bundle ?? {}).filter((f) => /baloo-2-latin-wght-normal-[\w-]+\.woff2$/.test(f));
+      const files = Object.keys(ctx.bundle ?? {}).filter((f) => /(?:baloo-2-latin-wght|patrick-hand-latin-400)-normal-[\w-]+\.woff2$/.test(f));
       return files.map((f) => ({ tag: 'link', attrs: { rel: 'preload', href: `/${f}`, as: 'font', type: 'font/woff2', crossorigin: '' }, injectTo: 'head' as const }));
     },
   };

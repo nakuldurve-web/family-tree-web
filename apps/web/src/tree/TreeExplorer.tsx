@@ -437,7 +437,7 @@ function FindInTree({
           {hits.map((pid) => (
             <li key={pid} role="option" aria-selected="false">
               <button type="button" className={`person-row sex-${state.persons[pid]?.sex ?? 'unknown'}`} onClick={() => pick(pid)}>
-                <span className="person-row-name">{namer(pid) || t('tree.noName')}</span>
+                <span className="person-row-name person-name">{namer(pid) || t('tree.noName')}</span>
                 <span className="person-row-meta">{[lifeYears(state, pid), pid === viewerPersonId ? t('tree.you') : (kinship(pid)?.label ?? '')].filter(Boolean).join(' · ')}</span>
               </button>
             </li>
@@ -583,7 +583,7 @@ function NotShownList({ ids, state, namer, onClose, onPick }: { ids: Id[]; state
         {sorted.map(({ pid, name }) => (
           <li key={pid}>
             <button type="button" className={`person-row sex-${state.persons[pid]?.sex ?? 'unknown'}`} onClick={() => onPick(pid)}>
-              <span className="person-row-name">{name || t('tree.noName')}</span>
+              <span className="person-row-name person-name">{name || t('tree.noName')}</span>
               <span className="person-row-meta">{lifeYears(state, pid)}</span>
             </button>
           </li>

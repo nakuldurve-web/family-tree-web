@@ -3,7 +3,7 @@
  * TreeGraph), link kinds filtered by `includeNonBirth`, and the ordering
  * rules every layout shares.
  */
-import { createGraph, type Id, type ParentLink, type ParentLinkKind, type TreeGraph, type TreeState, type Union } from '@ft/core';
+import { createGraph, sortByBirthOrder, type Id, type ParentLink, type ParentLinkKind, type TreeGraph, type TreeState, type Union } from '@ft/core';
 
 /**
  * Kinds kept when non-birth links are excluded. 'unknown' stays: an
@@ -99,19 +99,12 @@ export class Family {
     return us.find((u) => u.id === preferId) ?? us[0];
   }
 
-  birthLo(id: Id): number {
-    return this.g.birthInterval(id)?.lo ?? Infinity;
-  }
-
-  /** Sibling order: siblingRank, then approximate birth date, then id. */
-  compareChildren(a: { id: Id; rank: number | undefined }, b: { id: Id; rank: number | undefined }): number {
-    const ra = a.rank ?? Infinity;
-    const rb = b.rank ?? Infinity;
-    if (ra !== rb) return ra < rb ? -1 : 1;
-    const ba = this.birthLo(a.id);
-    const bb = this.birthLo(b.id);
-    if (ba !== bb) return ba < bb ? -1 : 1;
-    return cmpStr(a.id, b.id);
+  /** Children eldest first (core's sortByBirthOrder: sibling rank, and birth date for those without one). */
+  sortChildren<T>(items: readonly T[], key: (item: T) => { id: Id; rank: number | undefined }): T[] {
+    return sortByBirthOrder(items, (x) => {
+      const k = key(x);
+      return { ...k, birth: this.g.birthInterval(k.id)?.lo };
+    });
   }
 
   /** Lowest siblingRank among the child's links to any of the given parents. */

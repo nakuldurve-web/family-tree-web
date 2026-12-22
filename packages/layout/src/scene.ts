@@ -4,8 +4,9 @@
  * Builders create boxes as they walk the tree (each gets a creation sequence
  * number), positions are filled in by placement, and only the elements that
  * survive privacy pruning are emitted. `finalize` then assigns node ids,
- * marks duplicates (the earliest-created box of a person is the primary),
- * routes edges and computes bounds.
+ * marks duplicates (the earliest-created box of a person is the primary; with
+ * repeatFamilies, the one under their own parents in the earliest tree that
+ * draws them), routes edges and computes bounds.
  *
  * Privacy: a hidden person's box is 'hidden' with an `h:<n>` id, is never
  * linked to their other boxes, and a union with a hidden partner gets an
@@ -21,6 +22,10 @@ export interface SBox {
   readonly hidden: boolean;
   readonly gen: number;
   readonly seq: number;
+  /** Which tree of a forest the box belongs to. */
+  readonly tree: number;
+  /** The line person of a descendant unit (under their own parents, or a root), not somebody's partner. */
+  own: boolean;
   x: number;
   collapsedBranch: boolean;
   emitted: boolean;
@@ -47,6 +52,8 @@ export type SEdge =
 type Pt = { x: number; y: number };
 
 export class Scene {
+  /** The tree of a forest being built (stamped on new boxes). */
+  tree = 0;
   private seq = 0;
   private readonly nodes: Array<SBox | SUnion> = [];
   private readonly edges: SEdge[] = [];
@@ -54,7 +61,7 @@ export class Scene {
   constructor(readonly o: Resolved) {}
 
   box(personId: Id, gen: number): SBox {
-    return { type: 'box', personId, hidden: this.o.hidden(personId), gen, seq: this.seq++, x: 0, collapsedBranch: false, emitted: false };
+    return { type: 'box', personId, hidden: this.o.hidden(personId), gen, seq: this.seq++, tree: this.tree, own: false, x: 0, collapsedBranch: false, emitted: false };
   }
 
   union(unionId: Id | undefined, gen: number): SUnion {
@@ -130,7 +137,7 @@ export class Scene {
     for (const b of boxes) {
       if (b.hidden) continue;
       const p = primary.get(b.personId);
-      if (!p || b.seq < p.seq) primary.set(b.personId, b);
+      if (!p || this.before(b, p)) primary.set(b.personId, b);
     }
     // Primaries first so they get the plain ids; hidden boxes never reveal the person id.
     for (const b of boxes) if (!b.hidden && primary.get(b.personId) === b) ids.set(b, alloc(`p:${b.personId}`));
@@ -168,7 +175,7 @@ export class Scene {
     });
     for (const b of boxes) {
       const p = b.hidden ? undefined : primary.get(b.personId);
-      if (p && p !== b) edges.push({ from: idOf(b), to: idOf(p), kind: 'same-person', points: this.samePerson(b, p) });
+      if (p && p !== b && !(this.o.repeatFamilies && p.tree === b.tree)) edges.push({ from: idOf(b), to: idOf(p), kind: 'same-person', points: this.samePerson(b, p) });
     }
 
     let minX = Infinity;
@@ -187,6 +194,15 @@ export class Scene {
     }
     for (const e of edges) for (const p of e.points) grow(p.x, p.y);
     return { nodes, edges, bounds: { minX, minY, maxX, maxY }, rootNodeId: idOf(root) };
+  }
+
+  /** Is box `a` a better primary for its person than `b`? */
+  private before(a: SBox, b: SBox): boolean {
+    if (this.o.repeatFamilies) {
+      if (a.tree !== b.tree) return a.tree < b.tree;
+      if (a.own !== b.own) return a.own;
+    }
+    return a.seq < b.seq;
   }
 
   private route(e: SEdge, maxLevel: number): Pt[] {

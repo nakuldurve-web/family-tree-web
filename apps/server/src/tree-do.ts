@@ -22,7 +22,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { activeMember, authorize, emptyTree, type MediaItem, type Member, type OpBody, type Role, type TreeState } from '@ft/core';
-import { MAX_NAME, mediaStorageKey, PLANS, SYNC_PING_TEXT, SYNC_PONG_TEXT, syncCloseCode, type ImportRecords, type Plan, type WsErrorCode } from '@ft/api-contract';
+import { MAX_NAME, mediaStorageKey, PLANS, SYNC_PING_TEXT, SYNC_PONG_TEXT, syncCloseCode, type ImportOrderResponse, type ImportRecords, type Plan, type WsErrorCode } from '@ft/api-contract';
 import { TreeEngine, type ConnectionMeta, type ConnectionSink, type EngineConnection, type Outcome, type Today } from '@ft/tree-engine';
 import { SESSION_MAX_AGE_MS } from './auth/policy';
 import type { Env } from './env';
@@ -39,7 +39,7 @@ import {
   UPLOAD_URL_TTL_MS,
 } from './tree/media-store';
 import { planErasure, releasedBy, type ErasurePlan } from './tree/erasure';
-import { planImport } from './tree/import';
+import { importOrderGroups, planImport } from './tree/import';
 import { deletedAccounts, initialPayload, writeMirrorPayload, type MirrorPayload } from './tree/mirror';
 import { nameRulesFor } from './tree/names';
 import { checkPolicy, EXTERNAL_KEY_PREFIX, mediaBytes, ownMediaId, type PolicyRules } from './tree/policy';
@@ -51,6 +51,7 @@ import {
   INTERNAL_SESSION_HEADER,
   INTERNAL_USER_HEADER,
   PLAN_LIMITS,
+  EDITING_ROLES,
   refusal,
   TREE_NOT_FOUND_MESSAGE,
   type AcceptInviteRpc,
@@ -944,6 +945,19 @@ export class TreeDO extends DurableObject<Env> {
     this.projections.clear();
     await this.flush();
     return { ok: true, counts: plan.counts, seq: engine.seq, commits: plan.batches.length };
+  }
+
+  /**
+   * The order the imported file listed each parent's children in (the importOrder route), for
+   * those who can edit: only children and parents still linked and visible to them.
+   */
+  async importOrder(userId: string): Promise<RpcResult<ImportOrderResponse>> {
+    const engine = this.engine;
+    const m = engine && activeMember(engine.state, userId);
+    if (!engine || !this.store || !m) return refusal('not-found', TREE_NOT_FOUND_MESSAGE);
+    if (!EDITING_ROLES.has(m.role)) return refusal('forbidden', 'only those who can edit the tree can reorder it');
+    const seen = engine.projectedState(userId);
+    return { ok: true, groups: importOrderGroups(this.store.importedLinks(), seen) };
   }
 
   /**

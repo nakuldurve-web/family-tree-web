@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import type { Id } from '@ft/core';
 import { api } from '../api/client';
 import { createKinship, createNamer, supportedVariant } from '../domain/culture';
-import { addSelfOp } from '../domain/ops';
+import { addSelfOp, importOrderOp } from '../domain/ops';
 import { nameFromAccount } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
@@ -12,7 +12,9 @@ import { safeLocalStorage } from '../sync/storage';
 import { AccountMenu } from '../ui/AccountMenu';
 import { Link, Modal } from '../ui/common';
 import { Icon, type IconName } from '../ui/Icon';
+import { errorText } from '../ui/errors';
 import { useToast } from '../ui/toast';
+import { AlbumStrip } from './AlbumStrip';
 import { InvitePanel } from './InvitePanel';
 import { PeopleList } from './PeopleList';
 import { PersonForm, emptyPerson } from './PersonForm';
@@ -125,6 +127,22 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const blocker: ImportBlocker | null = state ? importBlocker(state, role) : 'not-owner';
 
   const canTidy = canEditOthers(role);
+
+  /** Brothers and sisters back in the order the imported file listed them in. */
+  const useImportedOrder = async () => {
+    setMenuOpen(false);
+    try {
+      const { groups } = await api.call('importOrder', { params: { id: treeId } });
+      const now = sync.client?.state ?? state;
+      if (groups.length === 0 || !now) return toast.show(t('order.none'));
+      const op = importOrderOp(now, groups);
+      if (!op) return toast.show(t('order.already'));
+      const sent = submit(op);
+      if (sent) toast.show(t('order.done'), { ms: 8000, action: { label: t('common.undo'), run: () => undo(sent.opId) && toast.show(t('tree.undone')) } });
+    } catch (err) {
+      toast.show(errorText(err), { kind: 'error' });
+    }
+  };
   // Details left to check, for the Review tab and the Tree menu. Counted by the Tidy up chunk
   // shortly after the tree settles, and again when Tidy up closes (skips are not in the tree).
   const tidying = tidyOpen !== null;
@@ -242,6 +260,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
               ) : (
                 <p className="content muted">{t('tree.empty')}</p>
               )}
+              <AlbumStrip state={state} onAll={() => setNotesOpen(true)} />
             </>
           )
         ) : tab === 'people' ? (
@@ -266,6 +285,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
                 }
               : undefined
           }
+          {...(canTidy ? { onOrder: () => void useImportedOrder() } : {})}
           onClose={() => setMenuOpen(false)}
           onImport={() => {
             setMenuOpen(false);
@@ -399,6 +419,7 @@ function TreeMenu({
   onImport,
   onCopyPhotos,
   onNotes,
+  onOrder,
 }: {
   blocker: ImportBlocker | null;
   canCopyPhotos: boolean;
@@ -409,6 +430,7 @@ function TreeMenu({
   onImport(): void;
   onCopyPhotos(): void;
   onNotes(): void;
+  onOrder?(): void;
 }) {
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
@@ -423,6 +445,12 @@ function TreeMenu({
           <Icon name="notes" />
           {t('treeMenu.notes')}
         </button>
+        {onOrder && (
+          <button type="button" className="menu-item" onClick={onOrder}>
+            <Icon name="people" />
+            {t('treeMenu.order')}
+          </button>
+        )}
         <button type="button" className="menu-item" disabled={!canCopyPhotos} onClick={onCopyPhotos} aria-describedby={canCopyPhotos ? undefined : 'tree-menu-copy-why'}>
           <Icon name="photos" />
           {t('treeMenu.copyPhotos')}

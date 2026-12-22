@@ -22,6 +22,15 @@ export interface LayoutOptions {
   unionSize?: number;
   /** Horizontal gap between the trees of a forest (layoutForest only; default 3 × hGap). */
   treeGap?: number;
+  /**
+   * layoutForest only: when two people of one tree married each other (or cousins'
+   * lines otherwise join), draw their whole family in both branches instead of once.
+   * The repeated boxes carry `duplicateOf`; each person's primary box is the one under
+   * their own parents, and no same-person line is drawn between boxes of one tree. At
+   * most MAX_REPEATS people are expanded again, so data full of such marriages cannot
+   * make the drawing explode. Default false: every family is drawn once.
+   */
+  repeatFamilies?: boolean;
 }
 
 export interface LayoutNode {

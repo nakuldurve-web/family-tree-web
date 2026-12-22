@@ -333,6 +333,28 @@ describe('importTree', () => {
     }
   });
 
+  it('gives back the order the file listed children in, to those who can edit', async () => {
+    const owner = await signIn();
+    const id = await createTree(owner);
+    // Ids in the opposite order of the file, no ranks and no dates: only the file's order tells.
+    const r = empty();
+    for (const p of ['pa', 'z', 'm', 'a', 'gone']) r.persons.push({ id: p, sex: 'unknown', living: 'living', createdBy: owner.user.id, createdAt: NOW });
+    for (const c of ['z', 'm', 'gone', 'a']) r.parentLinks.push({ id: `l-${c}`, childId: c, parentId: 'pa', kind: 'birth' });
+    (await importInto(id, owner, r)).ok();
+    const get = (who: SignedIn) => call('importOrder', { auth: who.web, params: { id } });
+    expect((await get(owner)).ok()).toEqual({ groups: [{ parentId: 'pa', childIds: ['z', 'm', 'gone', 'a'] }] });
+    await serverOp(id, owner.user.id, { type: 'entity.delete', entity: 'person', id: 'gone' });
+    await addPerson(id, owner.user.id, 'later');
+    expect((await get(owner)).ok()).toEqual({ groups: [{ parentId: 'pa', childIds: ['z', 'm', 'a'] }] });
+
+    const viewer = await signIn();
+    await addMember(id, viewer, 'viewer');
+    (await get(viewer)).error('forbidden');
+    (await get(await signIn())).error('not-found');
+    const plain = await createTree(owner);
+    expect((await call('importOrder', { auth: owner.web, params: { id: plain } })).ok()).toEqual({ groups: [] });
+  });
+
   it('is rate limited per user', async () => {
     const owner = await signIn();
     const id = await createTree(owner);

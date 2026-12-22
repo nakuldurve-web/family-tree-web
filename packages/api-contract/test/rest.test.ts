@@ -351,6 +351,7 @@ describe('route table', () => {
         'POST /auth/logout-all',
         // Import.
         'POST /trees/:id/import',
+        'GET /trees/:id/import-order',
         // Copying photos from the old site.
         'POST /trees/:id/media/fetch-remote',
         // The caller's own Google photo.
@@ -479,6 +480,7 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
     },
     response: { counts: { persons: 1, names: 0, parentLinks: 0, unions: 0, ties: 0, events: 0, attributes: 0, places: 0, notes: 0 }, seq: 2, commits: 1 },
   },
+  importOrder: { response: { groups: [{ parentId: 'p1', childIds: ['p2', 'p3'] }] } },
 };
 
 /** Top-level keys a schema cannot do without (an object schema, possibly wrapped in refinements). */

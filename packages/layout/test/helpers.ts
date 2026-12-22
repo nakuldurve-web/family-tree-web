@@ -94,8 +94,8 @@ export function expectTruthful(l: LayoutResult, state: TreeState, includeNonBirt
   }
 }
 
-/** Invariants every layout must satisfy, whatever the input. */
-export function expectWellFormed(l: LayoutResult): void {
+/** Invariants every layout must satisfy, whatever the input (`linked`: a duplicate has a line to its primary; not with repeatFamilies). */
+export function expectWellFormed(l: LayoutResult, linked = true): void {
   const ids = new Set<string>();
   for (const n of l.nodes) {
     expect(ids.has(n.id), `duplicate node id ${n.id}`).toBe(false);
@@ -167,7 +167,7 @@ export function expectWellFormed(l: LayoutResult): void {
     const p = byId.get(n.duplicateOf);
     expect(p?.personId).toBe(n.personId);
     expect(p?.duplicateOf).toBeUndefined();
-    expect(l.edges.some((e) => e.kind === 'same-person' && e.from === n.id && e.to === n.duplicateOf)).toBe(true);
+    if (linked) expect(l.edges.some((e) => e.kind === 'same-person' && e.from === n.id && e.to === n.duplicateOf)).toBe(true);
   }
   // Each visible person has exactly one primary box.
   const primaries = new Map<Id, number>();

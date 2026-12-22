@@ -7,6 +7,8 @@
  *   spouse when the parent has exactly one (both links carry the union).
  * - `spouse` → a union; a spouse id that is already a person (married
  *   cousins) is linked, not duplicated.
+ * - Brothers and sisters stand in seniority order in the sheet (the old site drew
+ *   them left to right in row order), so rows give the sibling ranks.
  * - Generation_N rows were layout placeholders: dropped; their children
  *   become roots.
  * - A child entered once under each parent ("X" and "X2": same name, the two
@@ -27,7 +29,7 @@
 import { indiaPack } from '@ft/pack-india';
 import { resolvePackVariant } from '@ft/packs';
 import { computedParts, canonicalScript, detectScript } from '@ft/names';
-import { createGraph, validateState, type Id, type Name, type NameKind, type NamePart, type Person } from '@ft/core';
+import { createGraph, validateState, type Id, type Name, type NameKind, type NamePart, type ParentLink, type Person } from '@ft/core';
 import { TreeBuilder, refusalText } from '../internal/builder';
 import { enforceTextLimits } from '../internal/limits';
 import { emptyReport, stateCounts } from '../internal/report';
@@ -56,6 +58,8 @@ interface LP {
   name: ParsedLegacyName;
   /** Parent reference resolved to a key (main persons only). */
   parentRef?: string;
+  /** After a merge: the row that listed this child under their other parent. */
+  otherRow?: number;
   /** Birth parents to link: [parentRef] or, after a merge, both parents. */
   parents: string[];
   tooltips: Array<{ row: number; text: string }>;
@@ -304,6 +308,7 @@ export function importLegacy(data: LegacyData, opts: LegacyImportOptions): Impor
           const keepX = sx !== sy ? sx > sy : digits(x.key) !== digits(y.key) ? digits(x.key) < digits(y.key) : x.row <= y.row;
           const [keep, drop] = keepX ? [x, y] : [y, x];
           keep.parents = [keep.parentRef as string, drop.parentRef as string];
+          keep.otherRow = drop.row;
           keep.tooltips.push(...drop.tooltips.filter((t) => !keep.tooltips.some((k) => k.text === t.text)));
           keep.extras.push(...drop.extras);
           keep.otherNames.push(...drop.otherNames);
@@ -394,6 +399,19 @@ export function importLegacy(data: LegacyData, opts: LegacyImportOptions): Impor
       linkOrWarn(lp, p, undefined, 'parent column');
       if (spouses.length > 1) warn(`row ${lp.row}: the parent of ${label(lp)} has ${spouses.length} spouses, so the other parent is unknown`);
     }
+  }
+
+  // Seniority: the children of each parent in row order.
+  const byParent = new Map<Id, Array<{ link: ParentLink; row: number }>>();
+  for (const link of Object.values(b.state.parentLinks)) {
+    const child = byId.get(link.childId);
+    if (!child) continue;
+    const under = child.otherRow !== undefined && people.get(resolve(child.parents[1] ?? ''))?.id === link.parentId ? child.otherRow : child.row;
+    byParent.set(link.parentId, [...(byParent.get(link.parentId) ?? []), { link, row: under }]);
+  }
+  for (const kids of byParent.values()) {
+    if (kids.length < 2) continue;
+    kids.sort((x, y) => x.row - y.row).forEach((k, i) => (k.link.siblingRank = i + 1));
   }
 
   // ── H1. sex from Marathi naming ──

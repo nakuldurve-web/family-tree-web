@@ -638,6 +638,10 @@ export const ImportCountsSchema = z
   .strict();
 export type ImportTreeCounts = z.infer<typeof ImportCountsSchema>;
 
+/** Children in the order the tree's import listed them, for each parent with two or more. */
+export const ImportOrderResponseSchema = z.object({ groups: z.array(z.object({ parentId: IdSchema, childIds: z.array(IdSchema).min(2) }).strict()) }).strict();
+export type ImportOrderResponse = z.infer<typeof ImportOrderResponseSchema>;
+
 export const ImportTreeResponseSchema = z
   .object({
     counts: ImportCountsSchema,
@@ -959,6 +963,21 @@ export const ROUTES = {
     response: ImportTreeResponseSchema,
     responseType: 'json',
     maxBodyBytes: MAX_IMPORT_BODY_BYTES,
+  },
+  /**
+   * The order an imported file listed brothers and sisters in, read from the tree's history
+   * (empty when the tree was not imported or the history no longer reaches back that far).
+   * Changes nothing: the client applies it with siblings.reorder. Owner, admins and editors.
+   */
+  importOrder: {
+    method: 'GET',
+    path: '/trees/:id/import-order',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: null,
+    response: ImportOrderResponseSchema,
+    responseType: 'json',
   },
   checkout: {
     method: 'POST',

@@ -4,6 +4,7 @@
  * the indexes once for callers that run many queries on one state; the
  * standalone functions build a fresh graph per call.
  */
+import { sortByBirthOrder } from './birth-order';
 import type { GregorianDay } from '@ft/dates';
 import type {
   Attribute,
@@ -76,8 +77,9 @@ export class TreeGraph {
     for (const links of this.linksUp.values()) {
       links.sort((x, y) => kindRank(x.kind) - kindRank(y.kind) || cmpStr(x.parentId, y.parentId) || cmpStr(x.id, y.id));
     }
-    for (const links of this.linksDown.values()) {
-      links.sort((x, y) => this.compareBirthOrder(x.childId, y.childId, x.siblingRank, y.siblingRank) || cmpStr(x.id, y.id));
+    for (const [parent, links] of this.linksDown) {
+      links.sort((x, y) => cmpStr(x.id, y.id));
+      this.linksDown.set(parent, sortByBirthOrder(links, (l) => ({ id: l.childId, rank: l.siblingRank, birth: this.birthInterval(l.childId)?.lo })));
     }
     for (const [pid, us] of this.unionsBy) {
       us.sort((x, y) => {
@@ -99,16 +101,6 @@ export class TreeGraph {
   person(id: Id): Person | undefined {
     const p = getOwn(this.state.persons, id);
     return isActive(p) ? p : undefined;
-  }
-
-  private compareBirthOrder(a: Id, b: Id, ra: number | undefined, rb: number | undefined): number {
-    const x = ra ?? Infinity;
-    const y = rb ?? Infinity;
-    if (x !== y) return x < y ? -1 : 1;
-    const ia = this.birthInterval(a)?.lo ?? Infinity;
-    const ib = this.birthInterval(b)?.lo ?? Infinity;
-    if (ia !== ib) return ia < ib ? -1 : 1;
-    return cmpStr(a, b);
   }
 
   /** Possible birth days from the first dated active birth event (by id). */

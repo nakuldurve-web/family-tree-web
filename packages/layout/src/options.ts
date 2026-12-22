@@ -34,6 +34,7 @@ export interface Resolved {
   collapsed: ReadonlySet<Id>;
   hidden: (id: Id) => boolean;
   includeNonBirth: boolean;
+  repeatFamilies: boolean;
 }
 
 const size = (v: unknown, def: number, min: number): number =>
@@ -75,5 +76,6 @@ export function resolveOptions(opts: LayoutOptions | undefined): Resolved {
     collapsed: new Set(Array.isArray(o.collapsed) ? o.collapsed.filter((x) => typeof x === 'string') : []),
     hidden,
     includeNonBirth: o.includeNonBirth !== false,
+    repeatFamilies: o.repeatFamilies === true,
   };
 }

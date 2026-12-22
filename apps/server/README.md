@@ -318,6 +318,11 @@ only. This route alone accepts bodies up to `MAX_IMPORT_BODY_BYTES` (16 MB, the 
 the 1 MB `MAX_REQUEST_BODY_BYTES`. Imports are rate limited to 20 an hour per user. In
 local tests 2,000 people (1 MB) took about 0.6 s and 25,000 people (13 MB) about 4 s.
 
+`GET /trees/:id/import-order` (`importOrder`) answers, per parent, the children in the order the
+imported file listed them, read from the import's commits (ids only, and only links the caller
+sees; owner, admins and editors). It changes nothing: the app applies it with
+`siblings.reorder`. It is empty once the plan's history no longer reaches back to the import.
+
 ## The legacy family site deploys separately
 
 `legacy/family-site` is the existing family website (Next.js on Cloudflare Pages). It is

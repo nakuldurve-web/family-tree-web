@@ -204,6 +204,13 @@ const en = {
   'treeMenu.copyPhotos': 'Copy photos from the old site',
   'treeMenu.copyPhotosNotAdmin': 'Only the tree’s owner and admins can copy photos from the old site.',
   'treeMenu.notes': 'Family notes & albums',
+  'treeMenu.order': 'Brothers and sisters in the imported order',
+  'order.done': 'Brothers and sisters now follow the order of the imported file',
+  'order.already': 'Brothers and sisters are already in the imported order',
+  'order.none': 'The imported order is not available for this tree',
+  'albums.title': 'Photo albums',
+  'albums.open': 'All {n} photo albums and family notes',
+  'albums.unnamed': 'Google Drive folder',
   'treeMenu.tidy': 'Tidy up',
   'treeMenu.tidyCount': 'Tidy up ({n})',
 

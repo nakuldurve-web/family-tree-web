@@ -64,7 +64,7 @@ export function PeopleList({
               <button type="button" className={`person-row person-row-avatar sex-${p?.sex ?? 'unknown'}`} onClick={() => onSelect(pid)}>
                 <Avatar treeId={treeId} mediaId={photos.get(pid) ?? null} name={name || '?'} size={40} sex={p?.sex ?? 'unknown'} lazy />
                 <span className="person-row-text">
-                  <span className="person-row-name">{name || t('tree.noName')}</span>
+                  <span className="person-row-name person-name">{name || t('tree.noName')}</span>
                   <span className="person-row-meta">{[lifeYears(state, pid), term].filter(Boolean).join(' · ')}</span>
                 </span>
               </button>

@@ -4,6 +4,7 @@
  * limit, the TreeDO does the rest (owner only, empty tree, authorship, tree
  * rules; tree/import.ts), and the import is audited with counts only: the
  * records are personal data and are never logged.
+ * importOrder: the order that file listed brothers and sisters in (ids only).
  */
 import type { ImportTreeCounts } from '@ft/api-contract';
 import { RATE_LIMITS } from './auth/policy';
@@ -31,5 +32,13 @@ export function registerImportRoutes(api: ApiRouter): void {
       internalError(err, `audit the import into tree ${params.id}`);
     }
     return { counts, seq: r.seq, commits: r.commits };
+  });
+
+  api.on('importOrder', async ({ env, auth, params, now }) => {
+    await requireListedTree(env.DB, params.id);
+    await enforceRateLimits(env.DB, sessionSecret(env), [{ rule: RATE_LIMITS.exportPerUser, subject: auth.user.id }], now);
+    const r = await treeStub(env, params.id).importOrder(auth.user.id);
+    if (!r.ok) throw new ApiError(r.code, r.message);
+    return { groups: r.groups };
   });
 }

@@ -57,7 +57,7 @@ export function ReviewPanel({
             <div key={c.id} className="card review-card">
               <p>
                 {t('review.claim', { user: member(c.userId) })}{' '}
-                <button type="button" className="link-button" onClick={() => onSelect(c.personId)}>
+                <button type="button" className="link-button person-name" onClick={() => onSelect(c.personId)}>
                   {namer(c.personId) || t('tree.noName')}
                 </button>
               </p>

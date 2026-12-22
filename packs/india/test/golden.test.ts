@@ -308,6 +308,18 @@ describe('grammatical descriptions (Marathi and Hindi fallback)', () => {
     ['D.S.S', 'नातवाचा मुलगा', 'नाती का बेटा', "grandson's son"],
     ['B.S.D.H', 'भावाच्या नातीचा पती', 'भाई की पोती का पति', "brother's granddaughter's husband"],
     ['F.Z.S', 'वडिलांच्या बहिणीचा मुलगा', 'पिता की बहन का बेटा', "father's sister's son"],
+    // The next generations are described from one's own generation: the cousin, not the uncle.
+    ['F.B.S.S', 'चुलत भावाचा मुलगा', 'चचेरे भाई का बेटा', "cousin brother's son"],
+    ['F.eB.S.D', 'चुलत भावाची मुलगी', 'चचेरे भाई की बेटी', "cousin brother's daughter"],
+    ['F.Z.D.S', 'आतेबहिणीचा मुलगा', 'फुफेरी बहन का बेटा', "cousin sister's son"],
+    ['M.B.S.D', 'मामेभावाची मुलगी', 'ममेरे भाई की बेटी', "cousin brother's daughter"],
+    ['M.Z.D.D', 'मावसबहिणीची मुलगी', 'मौसेरी बहन की बेटी', "cousin sister's daughter"],
+    ['F.B.S.S.S', 'चुलत भावाचा नातू', 'चचेरे भाई का पोता', "cousin brother's grandson"],
+    ['F.B.S.S.W', 'चुलत भावाच्या मुलाची पत्नी', 'चचेरे भाई के बेटे की पत्नी', "cousin brother's son's wife"],
+    ['F.F.B.S.S.S', 'चुलत चुलत भावाचा मुलगा', 'दूर के भाई का बेटा', "second cousin's son"],
+    ['F.F.Z.S.D.S', 'दूरच्या बहिणीचा मुलगा', 'दूर की बहन का बेटा', "second cousin's son"],
+    ['F.F.F.B.S.S.S.D', 'दूरच्या भावाची मुलगी', 'दूर के भाई की बेटी', "third cousin's daughter"],
+    ['H.F.B.S.S', 'पतीच्या चुलत भावाचा मुलगा', 'पति के चचेरे भाई का बेटा', "husband's cousin brother's son"],
     // A word that is the whole path is still explained step by step.
     ['F.F', 'वडिलांचे वडील', 'पिता का पिता', "father's father"],
   ])('%s, as said', (key, mr, hi, en) => {

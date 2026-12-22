@@ -23,7 +23,7 @@ import {
   type ExplorerContext,
   type ExplorerPrefs,
 } from '../src/tree/explorer';
-import { bigFamily, sample } from './fixtures/family';
+import { bigFamily, Fam, sample } from './fixtures/family';
 
 function ctxOf(viewer: Id | null = 'ME', minGain = 4): ExplorerContext {
   const { state } = sample();
@@ -193,7 +193,8 @@ describe('Everyone, expand and collapse', () => {
     const v = computeView(ctx, collapseAll(prefsFor('everyone')));
     expect(v.drawn.has('K1')).toBe(true);
     expect(v.drawn.has('B5')).toBe(true);
-    expect(v.chips.get('ME')?.down).toBeUndefined();
+    // ME's own branch is closed (the children show in the partner's), so it can be opened here too.
+    expect(v.chips.get('ME')?.down).toEqual({ action: 'open', count: 2 });
     const one = computeView(ctx, stepDepth(collapseAll(prefsFor('everyone')), 'everyone', 'down', -1, 3));
     expect(one.drawn.has('K1')).toBe(false);
     expect(one.drawn.has('B5')).toBe(false);
@@ -365,5 +366,38 @@ describe('performance with 2,000 people', () => {
     const fam2 = computeView(ctx, prefsFor('family'));
     expect(fam2.drawn.size).toBeGreaterThan(5);
     expect(performance.now() - t1).toBeLessThan(3000);
+  });
+});
+
+describe('a couple married within the family', () => {
+  /** R1 + R2 → A, B; A → A1 (m); B → B1 (f); A1 + B1 → K. */
+  const { state } = new Fam()
+    .family('uR', 'R1', 'R2', [['A', 'male'], ['B', 'male']])
+    .family('uA', 'A', 'AW', [['A1', 'male']])
+    .family('uB', 'B', 'BW', [['B1', 'female']])
+    .family('uK', 'A1', 'B1', [['K', 'male']]);
+  const ctx = createContext(state, 'K', null);
+  const boxes = (v: ReturnType<typeof computeView>, id: Id) => v.layout!.nodes.filter((n) => n.personId === id);
+
+  it('is drawn in both branches, once in full and once greyed, from the same record', () => {
+    const v = computeView(ctx, prefsFor('everyone'));
+    for (const p of ['A1', 'B1', 'K']) {
+      expect(boxes(v, p), p).toHaveLength(2);
+      expect(boxes(v, p).filter((n) => n.duplicateOf), p).toHaveLength(1);
+    }
+    expect(v.notShown).toEqual([]);
+  });
+
+  it('opens and closes each branch on its own', () => {
+    const p = prefsFor('everyone');
+    const v = computeView(ctx, p);
+    expect(v.chips.get('A1')?.down?.action).toBe('close');
+    const closed = applyChip(ctx, p, v, 'A1', 'down', v.chips.get('A1')!.down!);
+    const w = computeView(ctx, closed);
+    expect(boxes(w, 'K')).toHaveLength(1);
+    expect(w.chips.get('A1')?.down).toEqual({ action: 'open', count: 1 });
+    expect(w.chips.get('B1')?.down?.action).toBe('close');
+    const again = computeView(ctx, applyChip(ctx, closed, w, 'A1', 'down', w.chips.get('A1')!.down!));
+    expect(boxes(again, 'K')).toHaveLength(2);
   });
 });

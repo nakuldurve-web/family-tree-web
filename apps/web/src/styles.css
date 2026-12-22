@@ -16,6 +16,8 @@
   /* ── type: Baloo 2, about 1px larger than the M3 baseline (its letters are small for their size) ── */
   --font-brand: 'Baloo 2', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Devanagari', 'Nirmala UI', sans-serif;
   --font-plain: var(--font-brand);
+  /* People's names: handwriting for Latin letters, the brand font for the rest. */
+  --font-name: 'Patrick Hand', var(--font-brand);
   --md-sys-typescale-display-small: 700 2.25rem/2.75rem var(--font-brand);
   --md-sys-typescale-headline-large: 700 2rem/2.5rem var(--font-brand);
   --md-sys-typescale-headline-medium: 700 1.75rem/2.25rem var(--font-brand);
@@ -1251,6 +1253,59 @@ textarea:focus-visible {
   color: var(--md-sys-color-on-surface-variant);
 }
 
+.person-name {
+  font-family: var(--font-name);
+}
+
+/* photo albums below the tree */
+.album-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  background: var(--md-sys-color-surface-container);
+  min-width: 0;
+}
+.album-strip-all {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--tap);
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--md-sys-color-primary);
+  font: var(--md-sys-typescale-label-medium);
+  cursor: pointer;
+}
+.album-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.75rem 0 0;
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+.album-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 0.85rem;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-label-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ── tree view ── */
 .explorer {
   flex: 1;
@@ -1553,6 +1608,7 @@ textarea:focus-visible {
 }
 .card-name {
   font: var(--md-sys-typescale-title-small);
+  font-family: var(--font-name);
   font-size: 15.5px;
   fill: var(--md-sys-color-on-surface);
 }
@@ -1642,8 +1698,35 @@ textarea:focus-visible {
   fill: var(--md-sys-color-on-surface-variant);
   font-weight: 500;
 }
-.card-duplicate .card-bg {
+/* The same person drawn again in another branch: greyed, still a tap away from their card. */
+.card-duplicate .card-bg,
+.detail-box .card-duplicate .card-bg {
+  fill: var(--md-sys-color-surface-container-highest);
+  stroke: var(--md-sys-color-outline-variant);
   stroke-dasharray: 3 3;
+  /* The theme's surfaces are tinted: a true grey in every colour theme. */
+  filter: grayscale(1);
+}
+.card-duplicate .card-name,
+.card-duplicate .card-name-big {
+  fill: var(--md-sys-color-on-surface-variant);
+}
+.card-duplicate .card-avatar,
+.card-duplicate .card-term-bg {
+  filter: grayscale(1);
+}
+.card-duplicate .card-accent {
+  fill: var(--md-sys-color-outline);
+}
+.card-duplicate .card-term-bg {
+  fill: var(--md-sys-color-surface-container);
+}
+.card-duplicate .card-term {
+  fill: var(--md-sys-color-on-surface-variant);
+}
+.card-duplicate.card-selected .card-bg {
+  filter: none;
+  stroke: var(--md-sys-color-primary);
 }
 .card-more {
   fill: var(--md-sys-color-primary);
@@ -1669,6 +1752,7 @@ textarea:focus-visible {
 /* Zoomed out: bigger names only, then plain coloured boxes. */
 .card-name-big {
   font: var(--md-sys-typescale-title-large);
+  font-family: var(--font-name);
   font-size: 24px;
   fill: var(--md-sys-color-on-surface);
 }

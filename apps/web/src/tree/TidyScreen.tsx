@@ -311,7 +311,7 @@ function Card({ title, sub, children }: { title: string; sub?: string; children:
   const id = useId();
   return (
     <article className="card tidy-item" aria-labelledby={id}>
-      <h3 id={id} className="tidy-item-title" tabIndex={-1}>
+      <h3 id={id} className="tidy-item-title person-name" tabIndex={-1}>
         {title}
       </h3>
       {sub && <p className="muted small tidy-item-sub">{sub}</p>}

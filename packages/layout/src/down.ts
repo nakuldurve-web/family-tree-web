@@ -18,11 +18,30 @@
  * co-parent drawn here) hang below, so step-children and a partner's former
  * partners are drawn. This goes one level deep: the other partners' own
  * further families are not added.
+ *
+ * With `repeat` (LayoutOptions.repeatFamilies, forests) "once" holds within one
+ * unit only: a marriage inside the family is drawn under both partners' own
+ * parents, with its children and everyone below them, and people reached again
+ * are expanded again, up to MAX_REPEATS. What earlier trees of the forest drew is
+ * still not drawn again. A person is never expanded below themself, so broken,
+ * cyclic data still terminates.
  */
 import type { Id, ParentLink, ParentLinkKind } from '@ft/core';
 import { combineKinds, implicitPairable, type Family } from './family';
 import type { Resolved } from './options';
 import type { SBox, SUnion, Scene } from './scene';
+
+/** Most people expanded a second time (or more) in one forest, see LayoutOptions.repeatFamilies. */
+export const MAX_REPEATS = 1000;
+
+/** What the current tree has drawn, when families are repeated within a tree. */
+export interface Repeats {
+  expanded: Set<Id>;
+  drawn: Set<string>;
+  placed: Set<string>;
+  /** How many more people may be expanded again. */
+  left: number;
+}
 
 export interface DownCtx {
   fam: Family;
@@ -42,6 +61,8 @@ export interface DownCtx {
   placed: Set<string>;
   /** Also draw each partner's other partners and children (neighbourhood layouts only). */
   partnerFamilies?: boolean;
+  /** Repeat families within this tree; `expanded`, `drawn` and `placed` then hold the earlier trees only. */
+  repeat?: Repeats;
 }
 
 interface DChild {
@@ -77,6 +98,8 @@ interface DGroup {
 
 export interface DUnit {
   box: SBox;
+  /** The unit this one hangs below. */
+  above: DUnit | undefined;
   gen: number;
   /** Always kept (the root's unit). */
   anchor: boolean;
@@ -99,9 +122,11 @@ export interface DownTree {
   order: DUnit[];
 }
 
-export function newDUnit(box: SBox, anchor = false): DUnit {
+export function newDUnit(box: SBox, anchor = false, above?: DUnit): DUnit {
+  box.own = true;
   return {
     box,
+    above,
     gen: box.gen,
     anchor,
     dup: false,
@@ -142,18 +167,39 @@ interface Pending {
   rank: number | undefined;
 }
 
+/** Is this unit's person also somewhere above it (only possible in cyclic data)? */
+function isBelowSelf(unit: DUnit): boolean {
+  for (let u = unit.above; u; u = u.above) if (u.box.personId === unit.box.personId) return true;
+  return false;
+}
+
 function expand(ctx: DownCtx, unit: DUnit): DUnit[] {
   const { fam, o, scene, inScope } = ctx;
   const P = unit.box.personId;
-  if (ctx.expanded.has(P)) {
+  const rep = ctx.repeat;
+  const again = rep?.expanded.has(P) === true;
+  if (ctx.expanded.has(P) || (rep && again && (rep.left <= 0 || isBelowSelf(unit)))) {
     unit.dup = true;
     return [];
   }
-  ctx.expanded.add(P);
+  if (rep && again) rep.left--;
+  (rep ?? ctx).expanded.add(P);
+  // Repeating: what another unit of this tree drew does not count, only what this unit has.
+  const drawnHere = new Set<string>();
+  const placedHere = new Set<string>();
+  const isDrawn = (key: string): boolean => ctx.drawn.has(key) || drawnHere.has(key);
+  const setDrawn = (key: string): void => {
+    drawnHere.add(key);
+    (rep ?? ctx).drawn.add(key);
+  };
+  const setPlaced = (key: string, c: Id): void => {
+    placedHere.add(`${key}\u0000${c}`);
+    (rep ?? ctx).placed.add(`${key}\u0000${c}`);
+  };
   const gen = unit.gen;
 
   const newPartner = (owner: SBox, Q: Id, key: string, unionId: Id | undefined): DPartner => {
-    ctx.drawn.add(key);
+    setDrawn(key);
     return {
       owner,
       box: scene.box(Q, gen),
@@ -178,19 +224,19 @@ function expand(ctx: DownCtx, unit: DUnit): DUnit[] {
       const Q = fam.partnerIn(u, X);
       if (Q === exclude || !inScope(Q)) continue;
       const key = unionKey(u.id);
-      if (ctx.drawn.has(key)) {
+      if (isDrawn(key)) {
         skipped.add(u.id);
         continue;
       }
       const same = list.find((p) => p.unionIds.length > 0 && p.box.personId === Q);
       if (same) {
         same.unionIds.push(u.id);
-        ctx.drawn.add(key);
+        setDrawn(key);
       } else list.push(newPartner(owner, Q, key, u.id));
     }
     return skipped;
   };
-  const placedUnder = (keys: readonly string[], c: Id): boolean => keys.some((k) => ctx.placed.has(`${k}\u0000${c}`));
+  const placedUnder = (keys: readonly string[], c: Id): boolean => keys.some((k) => ctx.placed.has(`${k}\u0000${c}`) || placedHere.has(`${k}\u0000${c}`));
   const coupleKeys = (p: DPartner): string[] => (p.unionIds.length > 0 ? p.unionIds.map(unionKey) : [p.key]);
   /**
    * The couple of X's (an entry of `list`) that child c, reached by link `l`,
@@ -220,7 +266,7 @@ function expand(ctx: DownCtx, unit: DUnit): DUnit[] {
     const key = pairKey(X, co.parentId);
     const existing = list.find((p) => p.key === key);
     if (existing) return existing;
-    if (ctx.drawn.has(key)) return placedUnder([key], c) ? 'skip' : undefined;
+    if (isDrawn(key)) return placedUnder([key], c) ? 'skip' : undefined;
     const t = newPartner(implicitOwner, co.parentId, key, undefined);
     list.push(t);
     return t;
@@ -243,7 +289,7 @@ function expand(ctx: DownCtx, unit: DUnit): DUnit[] {
   const assign = (l: ParentLink, into: DChild[], target: DPartner | undefined): void => {
     const c = l.childId;
     const partnerLink = target ? fam.linkTo(c, target.box.personId) : undefined;
-    if (target) for (const k of coupleKeys(target)) ctx.placed.add(`${k}\u0000${c}`);
+    if (target) for (const k of coupleKeys(target)) setPlaced(k, c);
     pending.push({ into, childId: c, kind: combineKinds([l.kind, partnerLink?.kind]), rank: l.siblingRank ?? partnerLink?.siblingRank });
   };
   /** X's children not yet placed in this unit: each hangs from one of X's couples in `list`, else from X (`single`). */
@@ -267,7 +313,7 @@ function expand(ctx: DownCtx, unit: DUnit): DUnit[] {
     for (const l of fam.childLinks(p.box.personId)) {
       if (l.unionId === undefined || !p.unionIds.includes(l.unionId) || seen.has(l.childId) || !inScope(l.childId)) continue;
       seen.add(l.childId);
-      for (const k of coupleKeys(p)) ctx.placed.add(`${k}\u0000${l.childId}`);
+      for (const k of coupleKeys(p)) setPlaced(k, l.childId);
       pending.push({ into: p.children, childId: l.childId, kind: l.kind, rank: l.siblingRank });
     }
   };
@@ -286,10 +332,9 @@ function expand(ctx: DownCtx, unit: DUnit): DUnit[] {
     }
   }
 
-  const byOrder = (a: DChild, b: DChild): number => fam.compareChildren({ id: a.unit.box.personId, rank: a.rank }, { id: b.unit.box.personId, rank: b.rank });
-  for (const it of pending) it.into.push({ unit: newDUnit(scene.box(it.childId, gen + 1)), linkKind: it.kind, rank: it.rank });
+  for (const it of pending) it.into.push({ unit: newDUnit(scene.box(it.childId, gen + 1), false, unit), linkKind: it.kind, rank: it.rank });
   const lists: DChild[][] = [...partners.map((p) => p.children), unit.single, ...partners.flatMap((p) => [p.single, ...p.outer.map((r) => r.children)])];
-  for (const list of lists) list.sort(byOrder);
+  for (const list of lists) list.splice(0, list.length, ...fam.sortChildren(list, (c) => ({ id: c.unit.box.personId, rank: c.rank })));
   unit.partners = partners;
   // The line person's own children first, so they own their subtrees when the data joins branches.
   return lists.flat().map((c) => c.unit);

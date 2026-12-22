@@ -291,15 +291,30 @@
         "mr": {
           "F.F": { "word": "आजोबा", "oblique": "आजोबां", "gender": "n" }, "M.F": { "word": "आजोबा", "oblique": "आजोबां", "gender": "n" }, "F.M": "आजी", "M.M": "आजी",
           "F.F.F": { "word": "पणजोबा", "oblique": "पणजोबां", "gender": "n" }, "F.F.M": "पणजी",
-          "S.S": { "word": "नातू", "oblique": "नातवा" }, "D.S": { "word": "नातू", "oblique": "नातवा" }, "S.D": { "word": "नात", "oblique": "नाती" }, "D.D": { "word": "नात", "oblique": "नाती" }
+          "S.S": { "word": "नातू", "oblique": "नातवा" }, "D.S": { "word": "नातू", "oblique": "नातवा" }, "S.D": { "word": "नात", "oblique": "नाती" }, "D.D": { "word": "नात", "oblique": "नाती" },
+          "F.B.S": { "word": "चुलत भाऊ", "oblique": "चुलत भावा" }, "F.B.D": { "word": "चुलत बहीण", "oblique": "चुलत बहिणी" }, "F.B.C": { "word": "चुलत भावंड", "oblique": "चुलत भावंडा", "gender": "n" },
+          "F.Z.S": { "word": "आतेभाऊ", "oblique": "आतेभावा" }, "F.Z.D": { "word": "आतेबहीण", "oblique": "आतेबहिणी" }, "F.Z.C": { "word": "आतेभावंड", "oblique": "आतेभावंडा", "gender": "n" },
+          "M.B.S": { "word": "मामेभाऊ", "oblique": "मामेभावा" }, "M.B.D": { "word": "मामेबहीण", "oblique": "मामेबहिणी" }, "M.B.C": { "word": "मामेभावंड", "oblique": "मामेभावंडा", "gender": "n" },
+          "M.Z.S": { "word": "मावसभाऊ", "oblique": "मावसभावा" }, "M.Z.D": { "word": "मावसबहीण", "oblique": "मावसबहिणी" }, "M.Z.C": { "word": "मावसभावंड", "oblique": "मावसभावंडा", "gender": "n" },
+          "F.F.B.S.S": { "word": "चुलत चुलत भाऊ", "oblique": "चुलत चुलत भावा" }, "F.F.B.S.D": { "word": "चुलत चुलत बहीण", "oblique": "चुलत चुलत बहिणी" },
+          "Par.Par.Sib.Ch.S": { "word": "दूरचा भाऊ", "oblique": "दूरच्या भावा" }, "Par.Par.Sib.Ch.D": { "word": "दूरची बहीण", "oblique": "दूरच्या बहिणी" }, "Par.Par.Sib.Ch.C": { "word": "दूरचे भावंड", "oblique": "दूरच्या भावंडा", "gender": "n" },
+          "Par.Par.Par.Sib.Ch.Ch.S": { "word": "दूरचा भाऊ", "oblique": "दूरच्या भावा" }, "Par.Par.Par.Sib.Ch.Ch.D": { "word": "दूरची बहीण", "oblique": "दूरच्या बहिणी" }, "Par.Par.Par.Sib.Ch.Ch.C": { "word": "दूरचे भावंड", "oblique": "दूरच्या भावंडा", "gender": "n" }
         },
         "hi": {
           "F.F": "दादा", "F.M": "दादी", "M.F": "नाना", "M.M": "नानी", "F.F.F": "परदादा", "F.F.M": "परदादी",
-          "S.S": { "word": "पोता", "oblique": "पोते" }, "S.D": "पोती", "D.S": "नाती", "D.D": "नातिन"
+          "S.S": { "word": "पोता", "oblique": "पोते" }, "S.D": "पोती", "D.S": "नाती", "D.D": "नातिन",
+          "F.B.S": { "word": "चचेरा भाई", "oblique": "चचेरे भाई" }, "F.B.D": "चचेरी बहन",
+          "F.Z.S": { "word": "फुफेरा भाई", "oblique": "फुफेरे भाई" }, "F.Z.D": "फुफेरी बहन",
+          "M.B.S": { "word": "ममेरा भाई", "oblique": "ममेरे भाई" }, "M.B.D": "ममेरी बहन",
+          "M.Z.S": { "word": "मौसेरा भाई", "oblique": "मौसेरे भाई" }, "M.Z.D": "मौसेरी बहन",
+          "Par.Par.Sib.Ch.S": { "word": "दूर का भाई", "oblique": "दूर के भाई" }, "Par.Par.Sib.Ch.D": "दूर की बहन", "Par.Par.Sib.Ch.C": { "word": "दूर का भाई/बहन", "oblique": "दूर के भाई/बहन" },
+          "Par.Par.Par.Sib.Ch.Ch.S": { "word": "दूर का भाई", "oblique": "दूर के भाई" }, "Par.Par.Par.Sib.Ch.Ch.D": "दूर की बहन", "Par.Par.Par.Sib.Ch.Ch.C": { "word": "दूर का भाई/बहन", "oblique": "दूर के भाई/बहन" }
         },
         "en-IN": {
           "F.F": "grandfather", "F.M": "grandmother", "M.F": "maternal grandfather", "M.M": "maternal grandmother", "F.F.F": "great-grandfather", "F.F.M": "great-grandmother",
-          "S.S": "grandson", "D.S": "grandson", "S.D": "granddaughter", "D.D": "granddaughter"
+          "S.S": "grandson", "D.S": "grandson", "S.D": "granddaughter", "D.D": "granddaughter",
+          "Par.Sib.S": "cousin brother", "Par.Sib.D": "cousin sister", "Par.Sib.C": "cousin",
+          "Par.Par.Sib.Ch.Ch": "second cousin", "Par.Par.Par.Sib.Ch.Ch.Ch": "third cousin"
         }
       },
       "possessive": {

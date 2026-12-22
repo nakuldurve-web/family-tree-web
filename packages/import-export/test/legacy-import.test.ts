@@ -54,6 +54,28 @@ describe('importLegacy (synthetic workbook)', () => {
     expect(report.rows.find((r) => r.source === 'Main' && r.row === 18)).toMatchObject({ outcome: 'duplicate-id', ids: [id('Mahesh Joshi')] });
   });
 
+  it('ranks brothers and sisters in the order of the rows, also a child listed under each parent', () => {
+    const order = (parent: string) =>
+      Object.values(state.parentLinks)
+        .filter((l) => l.parentId === id(parent) && l.siblingRank !== undefined)
+        .sort((a, b) => (a.siblingRank as number) - (b.siblingRank as number))
+        .map((l) => l.childId);
+    const kids = (parent: string) => Object.values(state.parentLinks).filter((l) => l.parentId === id(parent)).length;
+    expect(order('Vinayak Joshi')).toEqual([id('Suresh Joshi'), id('Mahesh Joshi'), id('Dilip Vinu Joshi')]);
+    for (const p of ['Govind Hari Joshi', 'Suresh Joshi']) expect(order(p)).toHaveLength(kids(p));
+    // A merged child counts from the row that listed them under that parent.
+    const row = (n: number, person: string, parent: string, spouse = ''): LegacyMainRow => ({ row: n, person, personFull: `${person.replace(/\d/, '')} Testkar`, parent, tooltip: '', spouse, spouseFull: spouse ? `${spouse} Testkar` : '' });
+    const m = importLegacy(
+      { main: [row(2, 'Pa', '', 'Ma'), row(3, 'Ma', '', 'Pa'), row(4, 'Kid2', 'Ma'), row(5, 'Eldest', 'Pa'), row(6, 'Kid', 'Pa')], images: [], links: [], gdrives: [], warnings: [] },
+      opts(),
+    ).state;
+    const l = lookup(m);
+    const rank = (child: string, parent: string) => Object.values(m.parentLinks).find((x) => x.childId === l.id(`${child} Testkar`) && x.parentId === l.id(`${parent} Testkar`))?.siblingRank;
+    expect(Object.keys(m.persons)).toHaveLength(4);
+    expect([rank('Eldest', 'Pa'), rank('Kid', 'Pa')]).toEqual([1, 2]);
+    expect([rank('Kid', 'Ma'), rank('Eldest', 'Ma')]).toEqual([1, 2]);
+  });
+
   it('drops Generation_N placeholders and makes their children roots', () => {
     const all = JSON.stringify(state);
     expect(all).not.toMatch(/Generation/);

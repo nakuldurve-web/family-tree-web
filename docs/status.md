@@ -6,7 +6,7 @@ exists, how to run it, and what is still open.
 Phases 0, 1 and 2 of the plan are built: the shared packages, the India pack and the
 server. A first web app (`apps/web`, Phase 3) is built too; how to deploy it to a free
 `workers.dev` address is in `docs/deploy-staging.md`. There is no mobile app or payment integration yet. All 13 workspace
-packages type-check and their tests pass (3,775 tests, one opt-in benchmark skipped).
+packages type-check and their tests pass (3,885 tests, one opt-in benchmark skipped).
 
 ## Packages
 
@@ -15,18 +15,18 @@ Test counts are from `pnpm -r --workspace-concurrency=1 test` on 21 December 202
 | Package | Path | Tests |
 |---|---|---|
 | `@ft/dates` | `packages/dates` | 156 |
-| `@ft/core` | `packages/core` | 234 |
-| `@ft/api-contract` | `packages/api-contract` | 517 |
-| `@ft/kinship` | `packages/kinship` | 332 |
-| `@ft/layout` | `packages/layout` | 98 |
+| `@ft/core` | `packages/core` | 237 |
+| `@ft/api-contract` | `packages/api-contract` | 519 |
+| `@ft/kinship` | `packages/kinship` | 333 |
+| `@ft/layout` | `packages/layout` | 104 |
 | `@ft/names` | `packages/names` | 287 |
 | `@ft/packs` | `packages/packs` | 301 |
 | `@ft/tree-engine` | `packages/tree-engine` | 125 (+1 skipped benchmark) |
 | `@ft/sync` | `packages/sync` | 197 |
-| `@ft/pack-india` | `packs/india` | 837 |
-| `@ft/import-export` | `packages/import-export` | 190 |
-| `@ft/server` | `apps/server` | 354 |
-| `@ft/web` | `apps/web` | 228 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos`, `e2e:tidy`, `e2e:profile` and `e2e:terms`) |
+| `@ft/pack-india` | `packs/india` | 848 |
+| `@ft/import-export` | `packages/import-export` | 191 |
+| `@ft/server` | `apps/server` | 355 |
+| `@ft/web` | `apps/web` | 232 (+ manual browser tests: `pnpm --filter @ft/web e2e`, `e2e:import`, `e2e:explorer`, `e2e:photos`, `e2e:tidy`, `e2e:profile`, `e2e:terms` and `e2e:branches`) |
 
 **`@ft/dates`.** `FamilyDate` keeps the calendar a date was given in, its precision and the
 original text. It has Gregorian and Hindu engines, the Hindu one in both amanta and
@@ -129,7 +129,8 @@ Built so far:
   again, 20 s, 20 MB, image types by their first bytes, the address never logged.
 - **Requests and billing:** export (JSON or GEDCOM), import of a family file into a new,
   empty tree (`POST /trees/:id/import`, owner only, records converted in the browser, up to
-  16 MB), the public removal-request form, and a checkout route that answers 'unavailable'.
+  16 MB), the order that file listed brothers and sisters in (`GET /trees/:id/import-order`,
+  read from the history for trees imported before ranks were kept), the public removal-request form, and a checkout route that answers 'unavailable'.
 - **Background work:** an hourly cron sweeps D1. A daily per-tree alarm writes a backup to
   R2 (newest 30 kept), prunes history by plan, purges deleted media after 30 days and
   checks socket sessions.
@@ -226,7 +227,12 @@ pnpm run check:bundle                 # deployability and bundle size
    separated or ended by death), living or deceased (oldest generations first; deceased with an
    optional death year as a death event), and "Lives in" (a person note that is only a town
    becomes a residence event at a reused or new place, the note deleted, in one batch). Skips are
-   remembered on the device only. The person panel now shows other names and "Lives in". Still to do: history
+   remembered on the device only. The person panel now shows other names and "Lives in". Brothers and sisters stand eldest first
+   (sibling ranks, which the old site's import takes from the sheet's order; Tree menu: "Brothers and
+   sisters in the imported order" for a tree imported earlier). A couple married within the family is
+   drawn in both branches, one of the two greyed (`repeatFamilies` in `@ft/layout`): both cards show
+   the same record. Names in Latin letters are in handwriting (Patrick Hand), and Google Drive and
+   Google Photos links in the family notes are listed below the tree. Still to do: history
    view, privacy centre, export (download)
    in the app, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
    Before the pilot it also needs an email provider, the domain, reminder emails, moving

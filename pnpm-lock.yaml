@@ -81,6 +81,9 @@ importers:
       '@fontsource-variable/baloo-2':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/patrick-hand':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@ft/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
@@ -591,6 +594,9 @@ packages:
 
   '@fontsource-variable/baloo-2@5.3.1':
     resolution: {integrity: sha512-Hb/tOhwssg0B8uYDTqnqHDcLrOukyTsCDQJMwroGfKg55OnelriNvXiokHxwuru9HELliwkSUPwLshjLY+EosQ==}
+
+  '@fontsource/patrick-hand@5.3.1':
+    resolution: {integrity: sha512-09gcMbAZtSC6L2zNQbG8gzk/F/899zlTAHTaKZk0J3YepQf0q1XLgWlWztijKfXyg/wTOG2psBgsMd+aPMAkAw==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -2509,6 +2515,8 @@ snapshots:
       lodash.uniq: 4.5.0
 
   '@fontsource-variable/baloo-2@5.3.1': {}
+
+  '@fontsource/patrick-hand@5.3.1': {}
 
   '@img/colour@1.1.0': {}
 

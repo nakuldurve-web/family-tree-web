@@ -25,13 +25,14 @@
  *
  * Nothing here logs: the records are personal data.
  */
-import { applyOp, OpError, validateState, type Attribute, type Id, type Name, type Note, type OpBody, type Person, type TreeState, type UserId } from '@ft/core';
+import { applyOp, OpError, validateState, type Attribute, type Id, type Name, type Note, type OpBody, type ParentLink, type Person, type TreeState, type UserId } from '@ft/core';
 import {
   IMPORT_KINDS,
   MAX_MESSAGE_BYTES,
   MAX_REPORTED_ISSUES,
   utf8ByteLength,
   type ApiIssue,
+  type ImportOrderResponse,
   type ImportKind,
   type ImportRecords,
   type ImportTreeCounts,
@@ -115,6 +116,23 @@ function countsOf(r: ImportRecords): ImportTreeCounts {
 
 function invalid(message: string, issues: ApiIssue[]): ImportRefusal {
   return { ok: false, code: 'validation-failed', message, issues: issues.slice(0, MAX_REPORTED_ISSUES) };
+}
+
+/** Per parent, the children `links` (in file order) gave them who are still theirs in `state`; parents with two or more only. */
+export function importOrderGroups(links: readonly ParentLink[], state: TreeState): ImportOrderResponse['groups'] {
+  const active = (id: Id): boolean => state.persons[id] !== undefined && state.persons[id].deletedAt === undefined;
+  const now = new Set<string>();
+  for (const l of Object.values(state.parentLinks)) if (l.deletedAt === undefined && active(l.childId) && active(l.parentId)) now.add(`${l.parentId}\u0000${l.childId}`);
+  const groups = new Map<Id, ParentLink[]>();
+  for (const l of links) {
+    if (!now.delete(`${l.parentId}\u0000${l.childId}`)) continue;
+    const g = groups.get(l.parentId);
+    if (g) g.push(l);
+    else groups.set(l.parentId, [l]);
+  }
+  // Ranks the file itself carried win over its order (the sort is stable).
+  const rank = (l: ParentLink): number => l.siblingRank ?? Number.MAX_SAFE_INTEGER;
+  return [...groups].filter(([, g]) => g.length > 1).map(([parentId, g]) => ({ parentId, childIds: g.sort((a, b) => rank(a) - rank(b)).map((l) => l.childId) }));
 }
 
 /** Splits bodies into `batch` bodies of at most `maxBytes` of JSON each (a body larger than that goes alone). */

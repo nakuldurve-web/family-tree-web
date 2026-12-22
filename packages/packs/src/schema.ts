@@ -178,8 +178,10 @@ const wordShape = Object.fromEntries(FALLBACK_WORD_KEYS.map((k) => [k, KinshipWo
   [K in (typeof FALLBACK_WORD_KEYS)[number]]: z.ZodOptional<typeof KinshipWordSchema>;
 };
 
-/** KinshipFallback.compounds keys: two or more parent or child codes joined with ".", e.g. "F.F". */
-const CompoundKeySchema = z.string().regex(/^[FMPSDC](?:\.[FMPSDC])+$/, 'must be two or more parent or child step codes joined with ".", like "F.F"');
+/** KinshipFallback.compounds keys: two or more parent, sibling or child codes (or Par, Sib, Ch) joined with ".", e.g. "F.F". */
+const CompoundKeySchema = z
+  .string()
+  .regex(/^(?:Par|Sib|Sb|Ch|[FMPBZSDC])(?:\.(?:Par|Sib|Sb|Ch|[FMPBZSDC]))+$/, 'must be two or more parent, sibling or child step codes joined with ".", like "F.F" or "Par.Sib.S"');
 
 export const KinshipRuleSetSchema = z
   .object({

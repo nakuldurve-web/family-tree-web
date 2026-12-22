@@ -293,6 +293,24 @@ function orderWith(state: TreeState, parentId: Id, subjectId: Id, newId: Id, age
 }
 
 /**
+ * Puts brothers and sisters in the order of the imported file (the importOrder route): one
+ * batch of siblings.reorder, null when they are all in that order already. Children added
+ * since then keep the place their birth date gives them.
+ */
+export function importOrderOp(state: TreeState, groups: ReadonlyArray<{ parentId: Id; childIds: Id[] }>): OpBody | null {
+  const ops: OpBody[] = [];
+  for (const { parentId, childIds } of groups) {
+    const rank = new Map<Id, number | undefined>();
+    for (const l of Object.values(state.parentLinks)) if (isActive(l) && l.parentId === parentId && isActive(state.persons[l.childId])) rank.set(l.childId, l.siblingRank);
+    const order = childIds.filter((c) => rank.has(c));
+    const ranks = order.map((c) => rank.get(c));
+    if (order.length < 2 || ranks.every((r, i) => r !== undefined && (i === 0 || r > (ranks[i - 1] as number)))) continue;
+    ops.push({ type: 'siblings.reorder', parentId, childIds: order });
+  }
+  return ops.length ? batch(ops) : null;
+}
+
+/**
  * Adds a brother or sister: a child of the same birth parents. Without recorded parents,
  * two placeholder parents (an unknown father and mother, as a couple) are created so the
  * two share them; "Add father/mother" later fills a placeholder in. With `age` elder or

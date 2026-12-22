@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyOp, authorize, createGraph, emptyTree, validateState, type OpBody, type Role, type TreeState } from '@ft/core';
 import { ClientOpSchema } from '@ft/api-contract';
 import {
+  importOrderOp,
   addChildOp,
   addParentOp,
   addSelfOp,
@@ -16,6 +17,8 @@ import {
   type OpCtx,
   type PersonInput,
 } from '../src/domain/ops';
+import { albumsOf } from '../src/domain/albums';
+import { Fam } from './fixtures/family';
 import { createKinship, createNamer } from '../src/domain/culture';
 import { summarizeOps } from '../src/domain/summary';
 
@@ -234,5 +237,43 @@ describe('summaries', () => {
     const r = addParentOp(ctxFor(s, CONTRIB), me, person('Ravi', 'Kulkarni', 'male'));
     const lines = summarizeOps([r.op], s, createNamer(s, 'india/en-IN'));
     expect(lines).toEqual(['Add Ravi Kulkarni', 'Ravi Kulkarni is a parent of Asha Kulkarni']);
+  });
+});
+
+describe('the imported order of brothers and sisters', () => {
+  const fam = () => new Fam().family('u', 'PA', 'MA', [['c', 'male'], ['b', 'female'], ['a', 'male']]).state;
+  const groups = ['PA', 'MA'].map((parentId) => ({ parentId, childIds: ['c', 'gone', 'a', 'b'] }));
+  const kids = (s: TreeState) => createGraph(s).childrenOf('PA').map((x) => x.personId);
+
+  it('is applied as one change and then has nothing left to do', () => {
+    const s = fam();
+    expect(kids(s)).toEqual(['a', 'b', 'c']);
+    const op = importOrderOp(s, groups)!;
+    expect(op).toMatchObject({ type: 'batch', ops: [{ type: 'siblings.reorder', parentId: 'PA', childIds: ['c', 'a', 'b'] }, { parentId: 'MA' }] });
+    const next = applyOp(s, op, { actor: 'u-owner', now: NOW }).state;
+    expect(kids(next)).toEqual(['c', 'a', 'b']);
+    expect(importOrderOp(next, groups)).toBeNull();
+    expect(importOrderOp(s, [])).toBeNull();
+  });
+});
+
+describe('photo albums below the tree', () => {
+  it('lists the Google links of the tree’s own notes by title, and no other links', () => {
+    const { state } = new Fam().person('P');
+    const note = (id: string, body: string, extra: object = {}) => {
+      state.notes[id] = { id, body, authorUserId: 'u-owner', createdAt: NOW, ...extra };
+    };
+    note('1', 'Photo album\nWedding 10\nhttps://drive.google.com/drive/folders/x10');
+    note('2', 'Photo album\nWedding 2\nhttps://drive.google.com/drive/folders/x2');
+    note('3', 'https://photos.app.goo.gl/abc');
+    note('4', 'See https://example.com/drive.google.com and javascript:alert(1)');
+    note('5', 'Photo album\nOf one person\nhttps://drive.google.com/x', { personId: 'P' });
+    note('6', 'Photo album\nDeleted\nhttps://drive.google.com/y', { deletedAt: NOW });
+    note('7', 'https://drive.google.com.example.com/z');
+    expect(albumsOf(state).map((a) => [a.title, a.href])).toEqual([
+      ['Wedding 2', 'https://drive.google.com/drive/folders/x2'],
+      ['Wedding 10', 'https://drive.google.com/drive/folders/x10'],
+      ['', 'https://photos.app.goo.gl/abc'],
+    ]);
   });
 });

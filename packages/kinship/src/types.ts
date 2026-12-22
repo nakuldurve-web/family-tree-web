@@ -198,8 +198,11 @@ export interface KinshipFallback {
    * codes joined with "." ("F.F": "grandfather"), so a longer path reads "grandfather's
    * sister's son" rather than "father's father's sister's son". The longest run wins, left to
    * right. A run that is the whole path is still spelled out ("father's father"): there the
-   * description explains the term. Only sibling-free, spouse-free runs make sense as keys
-   * (ages and engagements are not looked at). A missing gender means the last step's.
+   * description explains the term. Cousins as a run ("F.B.S") make the next generations
+   * read from one's own: "cousin's son", not "father's brother's grandson".
+   * Keys may use Par (either parent), Sib and Ch (either sex) as wildcards; an exact key
+   * wins over one with wildcards, then the first in the table. Spouse steps are not allowed,
+   * and ages are not looked at. A missing gender means the last step's.
    */
   compounds?: Record<string, Record<string, KinshipWord>>;
   /**

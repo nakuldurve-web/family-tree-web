@@ -2,6 +2,7 @@
 export * from './model';
 
 // construction & ids
+export { sortByBirthOrder, type SiblingKey } from './birth-order';
 export { DEFAULT_PRIVACY, newId, emptyTree } from './construction';
 
 // hybrid logical clock

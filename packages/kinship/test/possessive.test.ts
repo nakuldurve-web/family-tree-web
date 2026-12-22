@@ -193,6 +193,14 @@ describe('one word for several steps (compounds)', () => {
     expect(describePath(path('F.M.B'), mr, 'mr')).toBe('वडिलांच्या आईचा भाऊ');
   });
 
+  it('takes wildcard keys (Par, Sib, Ch) after exact ones, whatever the ages', () => {
+    const f = { ...EN, compounds: { en: { 'Par.Sib.Ch': 'cousin', 'F.B.S': "uncle's boy" } } };
+    expect(describePath(path('F.B.S.S'), f, 'en')).toBe("uncle's boy's son");
+    expect(describePath(path('F.eB.S.S'), f, 'en')).toBe("uncle's boy's son");
+    expect(describePath(path('M.yZ.D.S'), f, 'en')).toBe("cousin's son");
+    expect(describePath(path('M.B.W.S'), f, 'en')).toBe("mother's brother's wife's son");
+  });
+
   it('ignores unusable entries and keys inherited from Object', () => {
     const bad = { ...EN, compounds: { en: { 'F.F': ' ' } } } as KinshipFallback;
     expect(describePath(path('F.F.Z'), bad, 'en')).toBe("father's father's sister");

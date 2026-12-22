@@ -453,7 +453,7 @@ export function computeView(ctx: ExplorerContext, prefs: ExplorerPrefs, kind: Vi
     const walk = walkCollapsed(g, roots, depth.down, ex, 'down', new Set(roots));
     for (const x of walk.collapsed) downCollapsed.add(x);
     for (const x of walk.line) downLine.add(x);
-    layout = layoutForest(state, roots, { ...LAYOUT_OPTS, collapsed: [...downCollapsed], ...(depth.down === 0 ? { maxDown: 0 } : {}) });
+    layout = layoutForest(state, roots, { ...LAYOUT_OPTS, repeatFamilies: true, collapsed: [...downCollapsed], ...(depth.down === 0 ? { maxDown: 0 } : {}) });
     focusId = kind === 'branch' ? ctx.viewerId : mainRoots[0]!;
   } else {
     const view = kind as 'family' | 'ancestors';
@@ -519,9 +519,12 @@ function computeChips(ctx: ExplorerContext, kind: ViewKind, layout: LayoutResult
   const unionPartners = new Map<string, string[]>();
   for (const e of layout.edges) if (e.kind === 'partner') unionPartners.set(e.to, [...(unionPartners.get(e.to) ?? []), e.from]);
   const kidsDrawn = new Set<Id>();
+  /** Boxes with children under them (a couple married within the family has two sets of boxes). */
+  const boxesWithKids = new Set<string>();
   for (const e of layout.edges) {
     const fromIds = e.kind === 'union-child' ? (unionPartners.get(e.from) ?? []) : e.kind === 'parent-child' ? [e.from] : [];
     for (const f of fromIds) {
+      boxesWithKids.add(f);
       const p = byId.get(f)?.personId;
       if (p) kidsDrawn.add(p);
     }
@@ -534,7 +537,10 @@ function computeChips(ctx: ExplorerContext, kind: ViewKind, layout: LayoutResult
     const hiddenKids = g.childrenOf(id).filter((x) => !drawn.has(x.personId));
     const hiddenParents = g.parentsOf(id).filter((x) => !drawn.has(x.personId));
     // ── down ──
-    if (hiddenKids.length > 0) {
+    if (forest && c.downCollapsed.has(id) && !boxesWithKids.has(n.id) && g.childrenOf(id).length > 0) {
+      // Closed here; the children may still be drawn in the partner's own branch.
+      chips.down = { action: 'open', count: countHidden(g, id, drawn, 'down') || countHidden(g, id, new Set(), 'down') };
+    } else if (hiddenKids.length > 0) {
       const count = countHidden(g, id, drawn, 'down');
       if (c.downCollapsed.has(id)) chips.down = { action: 'open', count };
       else if (c.depth.down === 0 && (forest || c.downLine.has(id) || isRoot(id))) chips.down = { action: 'depth', count };

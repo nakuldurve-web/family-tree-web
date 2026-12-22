@@ -159,9 +159,7 @@ export function sibshipOf(
       ids.push(l.childId);
     }
   }
-  const keyed = ids.map((id) => ({ id, rank: fam.rankAmong(id, parentIds) }));
-  keyed.sort((a, b) => fam.compareChildren(a, b));
-  return keyed.map(({ id }) => ({ id, parentKinds: new Map(fam.parentLinks(id).map((l) => [l.parentId, l.kind])) }));
+  return fam.sortChildren(ids, (id) => ({ id, rank: fam.rankAmong(id, parentIds) })).map((id) => ({ id, parentKinds: new Map(fam.parentLinks(id).map((l) => [l.parentId, l.kind])) }));
 }
 
 export function buildUp(ctx: UpCtx, root: AUnit): UpTree {

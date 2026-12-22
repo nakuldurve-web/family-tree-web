@@ -34,7 +34,7 @@
  * Every write of a commit happens in one transactionSync: either all of it is
  * stored or none (and the engine then keeps its previous state).
  */
-import type { TreeSettings, TreeState } from '@ft/core';
+import type { ParentLink, TreeSettings, TreeState } from '@ft/core';
 import type {
   CommitInput,
   CommitRecord,
@@ -551,6 +551,20 @@ export class SqlTreeStore implements TreeStorePort, TreeLoaderPort {
   commits(afterSeq: number, toSeq: number): CommitRecord[] | undefined {
     const out = this.readCommits(afterSeq, toSeq);
     if (out) this.loaderReads += out.length;
+    return out;
+  }
+
+  /**
+   * The parent links the import put, in the file's order (importRecords commits them as
+   * server ops, batches of entity.put). Empty when there was no import or its history is pruned.
+   */
+  importedLinks(): ParentLink[] {
+    const out: ParentLink[] = [];
+    for (const { seq } of this.sql.exec<{ seq: number }>("SELECT seq FROM commits WHERE source = 'server' ORDER BY seq LIMIT 200").toArray()) {
+      const body = this.readCommits(seq - 1, seq)?.[0]?.entry;
+      if (body?.type !== 'batch') continue;
+      for (const o of body.ops) if (o.type === 'entity.put' && o.entity === 'parentLink') out.push(o.value as ParentLink);
+    }
     return out;
   }
 

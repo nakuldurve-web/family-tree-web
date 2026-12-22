@@ -1,6 +1,6 @@
 /** The four layouts, composed from descendant units (down.ts) and ancestor units (up.ts). */
 import type { Id, TreeState } from '@ft/core';
-import { buildDown, emitDown, measureDown, newDUnit, placeDown, placeForest, pruneDown, type DownCtx, type DUnit } from './down';
+import { buildDown, emitDown, MAX_REPEATS, measureDown, newDUnit, placeDown, placeForest, pruneDown, type DownCtx, type DUnit } from './down';
 import { Family } from './family';
 import { resolveOptions, type Resolved } from './options';
 import { Scene, type SBox } from './scene';
@@ -219,6 +219,8 @@ export function layoutNeighborhood(state: TreeState, rootId: Id, steps: number, 
  * there), and a person standing in two trees (for example a married-in spouse
  * in one and a child in their own parents' tree) gets a primary box in the
  * earlier tree and a duplicate with a same-person edge in the later one.
+ * With `repeatFamilies` that sharing holds between trees only: within a tree, a
+ * marriage inside the family is drawn in full in both branches (see LayoutOptions).
  * Duplicate root ids are ignored; the first root's box is `rootNodeId`.
  */
 export function layoutForest(state: TreeState, rootIds: readonly Id[], opts?: LayoutOptions): LayoutResult {
@@ -229,14 +231,23 @@ export function layoutForest(state: TreeState, rootIds: readonly Id[], opts?: La
   for (const id of ids) if (typeof id !== 'string' || !fam.isPerson(id)) throw new Error(`@ft/layout: root person "${String(id)}" not found`);
   const ctx = downCtx(s, everyone);
   const units: DUnit[] = [];
+  let repeated = 0;
   ids.forEach((id, i) => {
     if (i > 0 && ctx.expanded.has(id)) return;
+    scene.tree = i;
+    if (o.repeatFamilies) ctx.repeat = { expanded: new Set(), drawn: new Set(), placed: new Set(), left: Math.max(0, MAX_REPEATS - repeated) };
     // Boxes are created tree by tree, so a person's primary box is in the earliest tree that draws them.
     const unit = newDUnit(i === 0 ? s.rootBox : scene.box(id, 0), true);
     const tree = buildDown(ctx, [unit]);
     pruneDown(tree);
     measureDown(tree, o);
     units.push(unit);
+    if (ctx.repeat) {
+      repeated = MAX_REPEATS - ctx.repeat.left;
+      for (const x of ctx.repeat.expanded) ctx.expanded.add(x);
+      for (const x of ctx.repeat.drawn) ctx.drawn.add(x);
+      for (const x of ctx.repeat.placed) ctx.placed.add(x);
+    }
   });
   let x = 0;
   for (const unit of units) {

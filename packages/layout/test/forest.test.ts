@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import type { Id } from '@ft/core';
 import { layoutDescendants, layoutForest, LAYOUT_DEFAULTS } from '../src/index';
+import { MAX_REPEATS } from '../src/down';
 import { dagArb, pureTreeArb } from './arbitraries';
-import { boxesOf, connected, drawnPersonIds, expectWellFormed, partnered, primaryOf, TreeBuilder } from './helpers';
+import { boxesOf, connected, drawnPersonIds, expectTruthful, expectWellFormed, partnered, primaryOf, TreeBuilder } from './helpers';
 
 const RUNS = { numRuns: Number(process.env.FC_RUNS ?? 150) };
 
@@ -136,6 +137,90 @@ describe('layoutForest', () => {
         const l = layoutForest(t.state, roots);
         expectWellFormed(l);
         for (const id of drawnPersonIds(l)) expect(l.nodes.filter((n) => n.personId === id && !n.duplicateOf), id).toHaveLength(1);
+      }),
+      RUNS,
+    );
+  });
+});
+
+/** Two brothers' lines joined by a marriage: r → a, b; a → a1; b → b1 → b2; a1 + b2 → k → g. */
+function withinFamily(): TreeBuilder {
+  return new TreeBuilder()
+    .persons('a1', 'b1', 'b2', 'g')
+    .union('ur', 'r', 'rw')
+    .child('ur', 'a', { siblingRank: 1 })
+    .child('ur', 'b', { siblingRank: 2 })
+    .link('a1', 'a', 'birth')
+    .link('b1', 'b', 'birth')
+    .link('b2', 'b1', 'birth')
+    .union('uab', 'a1', 'b2')
+    .child('uab', 'k')
+    .link('g', 'k', 'birth');
+}
+
+describe('layoutForest: repeatFamilies (a marriage within the family)', () => {
+  const t = withinFamily();
+  const l = layoutForest(t.state, ['r'], { repeatFamilies: true });
+
+  it('draws the couple and everyone below them under both partners’ parents', () => {
+    expectWellFormed(l, false);
+    for (const p of ['a1', 'b2', 'k', 'g']) expect(boxesOf(l, p), p).toHaveLength(2);
+    for (const p of ['r', 'rw', 'a', 'b', 'b1']) expect(boxesOf(l, p), p).toHaveLength(1);
+    expect(l.nodes.filter((n) => n.unionId === 'uab')).toHaveLength(2);
+    // Each of the two has both partners and the child.
+    for (const u of l.nodes.filter((n) => n.unionId === 'uab')) {
+      const of = (id: string) => l.nodes.find((n) => n.id === id)?.personId;
+      expect(l.edges.filter((e) => e.kind === 'partner' && e.to === u.id).map((e) => of(e.from)).sort()).toEqual(['a1', 'b2']);
+      expect(l.edges.filter((e) => e.kind === 'union-child' && e.from === u.id).map((e) => of(e.to))).toEqual(['k']);
+    }
+    // No lines between the two drawings of one person.
+    expect(l.edges.filter((e) => e.kind === 'same-person')).toEqual([]);
+  });
+
+  it('makes the box under a person’s own parents the primary, the other the duplicate', () => {
+    for (const [child, parent] of [
+      ['a1', 'a'],
+      ['b2', 'b1'],
+    ] as const) {
+      const box = primaryOf(l, child)!;
+      expect(l.edges.some((e) => e.kind === 'parent-child' && e.to === box.id && e.from === primaryOf(l, parent)!.id), child).toBe(true);
+      expect(boxesOf(l, child).filter((n) => n.duplicateOf === box.id)).toHaveLength(1);
+    }
+    expect(boxesOf(l, 'k').filter((n) => n.duplicateOf)).toHaveLength(1);
+  });
+
+  it('keeps drawing them once without the option', () => {
+    const once = layoutForest(t.state, ['r']);
+    expect(boxesOf(once, 'k')).toHaveLength(1);
+    expect(once.nodes.filter((n) => n.unionId === 'uab')).toHaveLength(1);
+  });
+
+  it('closing one partner’s branch leaves the other’s open', () => {
+    const c = layoutForest(t.state, ['r'], { repeatFamilies: true, collapsed: ['a1'] });
+    expect(boxesOf(c, 'k')).toHaveLength(1);
+    expect(boxesOf(c, 'k')[0]!.duplicateOf).toBeUndefined();
+  });
+
+  it('ends on cyclic data and on data full of such marriages', () => {
+    const loop = new TreeBuilder().persons('x', 'y', 'z').link('y', 'x', 'birth').link('z', 'y', 'birth').link('x', 'z', 'birth');
+    expect(layoutForest(loop.state, ['x'], { repeatFamilies: true }).nodes.length).toBeLessThan(10);
+    // 14 generations in which two siblings marry: 2^14 drawings without the limit.
+    const dense = new TreeBuilder().union('u0', 'm0', 'f0');
+    for (let i = 1; i <= 14; i++) dense.child(`u${i - 1}`, `m${i}`).child(`u${i - 1}`, `f${i}`).union(`u${i}`, `m${i}`, `f${i}`);
+    const d = layoutForest(dense.state, ['m0'], { repeatFamilies: true });
+    expect(drawnPersonIds(d).size).toBe(30);
+    expect(d.nodes.length).toBeLessThan(MAX_REPEATS * 6);
+  });
+
+  it('stays well formed, and draws the same people, on any acyclic data', () => {
+    fc.assert(
+      fc.property(dagArb(), fc.array(fc.nat(), { minLength: 1, maxLength: 4 }), (dag, picks) => {
+        const roots = [...new Set(picks.map((p) => dag.ids[p % dag.ids.length] as Id))];
+        const f = layoutForest(dag.t.state, roots, { repeatFamilies: true });
+        expectWellFormed(f, false);
+        expectTruthful(f, dag.t.state);
+        expect(drawnPersonIds(f)).toEqual(drawnPersonIds(layoutForest(dag.t.state, roots)));
+        expect(layoutForest(dag.t.state, roots, { repeatFamilies: true })).toEqual(f);
       }),
       RUNS,
     );
