@@ -28,6 +28,8 @@ export interface TreeSync {
   welcomePersonId: string | null;
   /** A fatal connection error ('not-found' = no such tree or not a member). */
   fatal: SyncErrorCode | null;
+  /** Disconnects and deletes this device's copy (the user left the tree or deleted it). */
+  forget(): Promise<void>;
   /** Submits a body; returns the op, or null after reporting why it cannot apply. */
   submit(body: OpBody): Op | null;
   undo(opId: string): Op | null;
@@ -51,6 +53,7 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
   const [welcomePersonId, setWelcomePersonId] = useState<string | null>(null);
   const h = useRef(handlers);
   h.current = handlers;
+  const forgetRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     setFatal(null);
@@ -76,14 +79,18 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
         .stillMember?.()
         .then(async (member) => {
           if (member || left) return;
-          left = true;
-          c.stop();
           setFatal('not-found');
-          await c.flush();
-          await storage.remove(treeId);
+          await forget();
         })
         .catch(() => {});
     }
+    async function forget() {
+      left = true;
+      c.stop();
+      await c.flush();
+      await storage.remove(treeId);
+    }
+    forgetRef.current = forget;
     const unsub = c.subscribe((ev: SyncEvent) => {
       switch (ev.type) {
         case 'rejected':
@@ -155,6 +162,7 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
     },
     [client],
   );
+  const forget = useCallback(() => forgetRef.current(), []);
 
   const state = client && client.synced ? client.state : null;
   // The tree first: the client's role is the last connection's, and an admin may change it meanwhile.
@@ -162,8 +170,8 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
   const role = mine && mine.removedAt === undefined ? mine.role : (client?.role ?? null);
   // Recomputed on every render (the version bump), so these are current.
   return useMemo(
-    () => ({ client, state, status: client?.status ?? 'connecting', pending: client?.pending.length ?? 0, role, welcomePersonId, fatal, submit, undo }),
+    () => ({ client, state, status: client?.status ?? 'connecting', pending: client?.pending.length ?? 0, role, welcomePersonId, fatal, submit, undo, forget }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [client, state, client?.status, client?.pending.length, role, welcomePersonId, fatal, submit, undo],
+    [client, state, client?.status, client?.pending.length, role, welcomePersonId, fatal, submit, undo, forget],
   );
 }

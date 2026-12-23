@@ -13,7 +13,7 @@ import { RATE_LIMITS } from './auth/policy';
 import { enforceRateLimits } from './auth/rate-limit';
 import { sessionSecret } from './config';
 import type { Env } from './env';
-import { ApiError, internalError } from './http/errors';
+import { ApiError, internalError, refusalError } from './http/errors';
 import type { ApiRouter } from './http/router';
 import { treesOf } from './me';
 import { TREE_NOT_FOUND_MESSAGE } from './tree/types';
@@ -133,6 +133,13 @@ export function registerTreeRoutes(api: ApiRouter): void {
     const summary = await treeStub(env, params.id).summary(auth.user.id);
     if (!summary) throw treeNotFound();
     return summary;
+  });
+
+  api.on('leaveTree', async ({ env, auth, params }) => {
+    await requireListedTree(env.DB, params.id);
+    const r = await treeStub(env, params.id).leave(auth.user.id);
+    if (!r.ok) throw r.code === 'not-found' ? treeNotFound() : refusalError(r);
+    return { ok: true as const };
   });
 
   api.on('deleteTree', async ({ env, auth, params, now }) => {

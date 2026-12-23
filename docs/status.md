@@ -193,7 +193,7 @@ pnpm run check:bundle                 # deployability and bundle size
 - The sync client drops ops rejected 'clock-skew', so a device more than 10 minutes fast loses offline edits and stays ahead.
 - The server samples the projection shadow check at 1%. A missed divergence is never repaired, because no snapshot is forced.
 - Family term overrides are keyed by path, so an override for `H.M` also applies to a fiancé's mother.
-- A new invitation does not change an existing member's role (Members, in the Tree menu, does). A member cannot leave a tree by themselves short of deleting their account, and there is no screen for deleting a tree. An owner's account cannot be deleted while they are the only member of a tree.
+- A new invitation does not change an existing member's role (Members, in the Tree menu, does). Deleting a tree is final: its nightly backups go with it, and there is no grace period.
 - "Message the admin" is read in the app only (Review tab); no email is sent, because no email provider is configured. There is no site-wide admin role or screen.
 - What a user calls one person (`TermOverride.personId`) is one word in every language, visible to its author only. Google Drive album previews need the folder shared with "Anyone with the link"; the page cannot tell when Google shows nothing.
 - India kinship terms are drafts awaiting native-speaker review (16 open questions in `packs/india/REVIEW.md`).

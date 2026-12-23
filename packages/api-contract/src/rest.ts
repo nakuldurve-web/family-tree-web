@@ -876,6 +876,21 @@ export const ROUTES = {
     response: OkResponseSchema,
     responseType: 'json',
   },
+  /**
+   * The caller stops being a member. What they added and their person in the tree stay (the
+   * person unclaimed); only an invite made afterwards lets them back in. Refused with 'conflict'
+   * for the owner, who hands the tree over or deletes it.
+   */
+  leaveTree: {
+    method: 'POST',
+    path: '/trees/:id/leave',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
   /** Any member: a message the owner and admins read in the app. */
   sendAdminMessage: {
     method: 'POST',

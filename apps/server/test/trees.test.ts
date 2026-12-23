@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RouteRequest } from '@ft/api-contract';
 import { DO_SYNC_URL, INTERNAL_USER_HEADER, TREE_NOT_FOUND_MESSAGE } from '../src/tree/types';
 import { EVIL_ORIGIN, call, signIn } from './helpers';
-import { RawSocket, WAIT, addMember, createTree, engineOf, inside, membershipRow, stubOf } from './tree-helpers';
+import { RawSocket, WAIT, addMember, createTree, engineOf, inside, membershipRow, serverOp, stubOf } from './tree-helpers';
 
 async function treeRow(id: string) {
   return env.DB.prepare('SELECT id, name, owner_user_id, plan, status, deleted_at FROM trees WHERE id = ?')
@@ -105,6 +105,53 @@ describe('getTree and listTrees', () => {
     expect((await call('listTrees', { auth: outsider.web })).ok()).toEqual([]);
     (await call('getTree', { params: { id } })).error('unauthorized');
     (await call('getTree', { auth: owner.web, params: { id: 'bad id!' } })).error('validation-failed');
+  });
+});
+
+describe('leaveTree', () => {
+  it('any member but the owner can leave; their person stays, unclaimed, and only a newer invite lets them back in', async () => {
+    const owner = await signIn();
+    const member = await signIn();
+    const outsider = await signIn();
+    const id = await createTree(owner);
+    await serverOp(id, owner.user.id, { type: 'entity.put', entity: 'person', value: { id: 'p-m', sex: 'female', living: 'living', createdBy: owner.user.id, createdAt: Date.now() } });
+    const group = (await call('createInvite', { auth: owner.web, params: { id }, body: { role: 'viewer', maxUses: 5 } })).ok();
+    const own = (await call('createInvite', { auth: owner.web, params: { id }, body: { role: 'viewer', personId: 'p-m', autoApprove: true } })).ok();
+    (await call('acceptInvite', { auth: member.web, params: { code: own.code } })).ok();
+    expect(await engineOf(id, (e) => e.state.persons['p-m']?.claimedBy)).toBe(member.user.id);
+
+    (await call('leaveTree', { auth: owner.web, params: { id } })).error('conflict');
+    (await call('leaveTree', { auth: outsider.web, params: { id } })).error('not-found');
+    (await call('leaveTree', { params: { id } })).error('unauthorized');
+    (await call('leaveTree', { auth: member.web, params: { id }, origin: EVIL_ORIGIN })).error('forbidden');
+
+    const sock = await RawSocket.open(id, member);
+    await sock.hello();
+    (await call('leaveTree', { auth: member.web, params: { id } })).ok();
+    expect((await sock.waitClosed()).code).toBeGreaterThanOrEqual(4000);
+    const s = await engineOf(id, (e) => ({ m: e.state.members[member.user.id], p: e.state.persons['p-m'] }));
+    expect(s.m?.removedAt).toBeGreaterThan(0);
+    expect(s.p).toBeDefined();
+    expect(s.p?.deletedAt).toBeUndefined();
+    expect(s.p?.claimedBy).toBeUndefined();
+    expect((await call('me', { auth: member.web })).ok().trees).toEqual([]);
+    (await call('leaveTree', { auth: member.web, params: { id } })).error('not-found');
+
+    (await call('acceptInvite', { auth: member.web, params: { code: group.code } })).error('forbidden');
+    const again = (await call('createInvite', { auth: owner.web, params: { id }, body: { role: 'viewer' } })).ok();
+    (await call('acceptInvite', { auth: member.web, params: { code: again.code } })).ok();
+    expect((await call('me', { auth: member.web })).ok().trees.map((t) => t.id)).toEqual([id]);
+  });
+
+  it('withdraws a claim still waiting for an admin', async () => {
+    const owner = await signIn();
+    const member = await signIn();
+    const id = await createTree(owner);
+    await addMember(id, member, 'viewer');
+    await serverOp(id, owner.user.id, { type: 'entity.put', entity: 'person', value: { id: 'p-m', sex: 'female', living: 'living', createdBy: owner.user.id, createdAt: Date.now() } });
+    await serverOp(id, member.user.id, { type: 'claim.request', claim: { id: 'c-m', personId: 'p-m', userId: member.user.id, status: 'pending', requestedAt: Date.now() } });
+    (await call('leaveTree', { auth: member.web, params: { id } })).ok();
+    expect(await engineOf(id, (e) => e.state.claims['c-m']?.status)).toBe('rejected');
   });
 });
 

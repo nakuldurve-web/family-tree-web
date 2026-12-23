@@ -1060,7 +1060,7 @@ export class TreeDO extends DurableObject<Env> {
     const former = Object.prototype.hasOwnProperty.call(engine.state.members, a.userId) ? engine.state.members[a.userId] : undefined;
     const removedAt = store.removedAt(a.userId) ?? former?.removedAt;
     if (removedAt !== undefined && removedAt >= a.inviteCreatedAt) {
-      return refusal('forbidden', 'you were removed from this tree after this invite was made; ask an admin for a new invite');
+      return refusal('forbidden', 'you left this tree, or were removed from it, after this invite was made; ask an admin for a new invite');
     }
     const now = Date.now();
     const name = a.displayName.trim().slice(0, MAX_NAME);
@@ -1271,6 +1271,26 @@ export class TreeDO extends DurableObject<Env> {
   }
 
   // ───────────── account deletion ─────────────
+
+  /**
+   * A member leaves by their own wish: like member.remove by an admin (their approved claims
+   * are released), and their pending claims are rejected. Refused for the owner.
+   */
+  async leave(userId: string): Promise<RpcResult<{ left: true }>> {
+    const engine = this.engine;
+    const m = engine && activeMember(engine.state, userId);
+    if (!engine || !m) return refusal('not-found', 'no such tree');
+    if (m.role === 'owner') return refusal('conflict', 'the owner cannot leave the tree: hand it over to another member first, or delete it');
+    const pending = Object.values(engine.state.claims).filter((c) => c.userId === userId && c.status === 'pending');
+    const ops: OpBody[] = [...pending.map((c): OpBody => ({ type: 'claim.decide', id: c.id, status: 'rejected' })), { type: 'member.remove', userId }];
+    const out = engine.submitServerOp({ type: 'batch', ops }, { actor: userId });
+    if (out.kind === 'rejected') {
+      console.error(`[tree ${this.treeId}] a member could not leave (${describe(out)})`);
+      return refusal('unavailable', 'you could not be taken out of the tree right now; try again');
+    }
+    await this.flush();
+    return { ok: true, left: true };
+  }
 
   /**
    * Takes a deleted account out of the tree in one server batch, attributed to

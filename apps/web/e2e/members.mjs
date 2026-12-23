@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Members: roles, removing, handing over and deleting an account, by hand against a local
+ * Members: roles, removing, leaving, handing over, deleting an account and a tree, by hand against a local
  * stack (set up as for e2e/smoke.mjs; same environment variables). Fictional people only.
  */
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -184,10 +184,26 @@ async function main() {
     await pb.getByRole('heading', { name: 'Create a family tree' }).waitFor();
     step('removed while away: refused, and the copy deleted, at the next visit');
 
-    // ── back by a new invitation, then the owner ──
-    await pb.goto(await invite());
-    await pb.getByRole('button', { name: 'Join the tree' }).click();
-    await card(theirs, 'Asha').waitFor({ timeout: 15_000 });
+    // ── back by a new invitation; leaves by themselves ──
+    const rejoin = async () => {
+      await pb.goto(await invite());
+      await pb.getByRole('button', { name: 'Join the tree' }).click();
+      await card(theirs, 'Asha').waitFor({ timeout: 15_000 });
+    };
+    await rejoin();
+    await pb.getByRole('button', { name: 'Tree menu' }).click();
+    await dialogOf(pb).getByRole('button', { name: 'Leave this tree' }).click();
+    await dialogOf(pb).getByRole('heading', { name: `Leave “${TREE}”?` }).waitFor();
+    await shot(pb, '08-leave');
+    await dialogOf(pb).getByRole('button', { name: 'Leave this tree' }).click();
+    await pb.getByText(`You left “${TREE}”`).waitFor();
+    await pb.getByRole('heading', { name: 'Your family trees' }).waitFor();
+    if (await pb.locator('.tree-card').count()) throw new Error('the tree is still listed after leaving');
+    if ((await copies(pb)) !== 0) throw new Error('a copy is left after leaving');
+    step('left: back on the home screen, the tree not listed, its copy deleted');
+    await rejoin();
+
+    // ── the owner ──
     await pa.getByRole('button', { name: 'Account', exact: true }).click();
     await dialogOf(pa).getByRole('button', { name: 'Delete my account' }).click();
     await dialogOf(pa).getByText(new RegExp(`You are the owner of .*“${TREE}”`)).waitFor();
@@ -220,6 +236,25 @@ async function main() {
     await dialogOf(pb).getByRole('button', { name: 'Close' }).click();
     await card(theirs, 'Asha').waitFor();
     step('account deleted: signed out, no longer a member, still in the family tree');
+
+    // ── delete the tree ──
+    await pb.getByRole('button', { name: 'Tree menu' }).click();
+    await shot(pb, '09-menu');
+    await dialogOf(pb).getByRole('button', { name: 'Delete this tree' }).click();
+    const [file] = await Promise.all([pb.waitForEvent('download'), dialogOf(pb).getByRole('link', { name: 'Download the family details first' }).click()]);
+    const saved = JSON.parse(readFileSync(await file.path(), 'utf8'));
+    if (!JSON.stringify(saved).includes('Asha')) throw new Error('the download holds no family');
+    const forEver = dialogOf(pb).getByRole('button', { name: 'Delete for ever' });
+    if (await forEver.isEnabled()) throw new Error('deletable without typing the name');
+    await dialogOf(pb).getByLabel(/^To delete it, type/).fill('Kulkarni');
+    if (await forEver.isEnabled()) throw new Error('deletable with another name');
+    await dialogOf(pb).getByLabel(/^To delete it, type/).fill(TREE.toLowerCase());
+    await shot(pb, '10-delete-tree');
+    await forEver.click();
+    await pb.getByText(`“${TREE}” was deleted`).waitFor();
+    if (await pb.locator('.tree-card').count()) throw new Error('the tree is still listed after deleting it');
+    if ((await copies(pb)) !== 0) throw new Error('a copy is left after deleting the tree');
+    step('tree deleted: only after typing its name, with a download offered first');
   } finally {
     await browser.close();
   }

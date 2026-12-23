@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyOp, authorize, emptyTree, validateState, type OpBody, type Role, type TreeState } from '@ft/core';
-import { canManage, givableRoles, handOverOp, memberPersonId, memberRoleOp, membersOf, removeMemberOp } from '../src/domain/members';
+import { canManage, givableRoles, handOverOp, memberPersonId, memberRoleOp, membersOf, removeMemberOp, sameName } from '../src/domain/members';
 
 const NOW = Date.UTC(2026, 11, 1);
 const TODAY = { year: 2026, month: 12, day: 1 };
@@ -55,6 +55,13 @@ describe('members', () => {
     expect(membersOf(s).filter((m) => m.role === 'owner').map((m) => m.userId)).toEqual(['viewer2']);
     expect(s.members.owner?.role).toBe('admin');
     expect(handOverOp(s, 'owner', 'admin1')).toBeNull();
+  });
+
+  it('a typed name matches whatever the capitals and spaces', () => {
+    expect(sameName(' kulkarni  Family ', 'Kulkarni family')).toBe(true);
+    expect(sameName('कुलकर्णी', 'कुलकर्णी')).toBe(true);
+    expect(sameName('Kulkarni', 'Kulkarni family')).toBe(false);
+    expect(sameName('  ', ' ')).toBe(false);
   });
 
   it('links a member to their person only while that person is in the tree', () => {

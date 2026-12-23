@@ -57,3 +57,9 @@ export function handOverOp(state: TreeState, me: UserId, target: UserId): OpBody
     ],
   };
 }
+
+/** Whether a name was typed as shown; capitals and extra spaces (phone keyboards) do not matter. */
+export function sameName(typed: string, name: string): boolean {
+  const norm = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
+  return norm(typed) !== '' && norm(typed) === norm(name);
+}

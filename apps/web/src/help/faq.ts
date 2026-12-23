@@ -213,11 +213,24 @@ export const FAQ: readonly FaqSection[] = [
         a: ['Tell the admin with “Message the admin”. They can remove your details, or some of them.'],
       },
       {
+        id: 'leave',
+        q: 'How do I leave a family tree?',
+        a: ['Open the tree, tap ⋮, then “Leave this tree”. You stay in it as a relative, and what you added stays. To come back, you need a new invitation. The owner has to hand the tree over first.'],
+      },
+      {
+        id: 'delete-tree',
+        q: 'I own a family tree. How do I delete it?',
+        a: [
+          'Tap ⋮, then “Delete this tree”, and type its name. All people, photos and notes are deleted for everyone, and nobody can bring them back.',
+          'You can download the family details first. If others still use the tree, hand it over to one of them instead.',
+        ],
+      },
+      {
         id: 'delete-account',
         q: 'How do I delete my account?',
         a: [
           'Tap the round picture or letter at the top right, then “Delete my account”. Your sign-in, name and email address are deleted and you leave every tree. It cannot be undone.',
-          'You stay in the family tree as a relative, and what you added stays. If you want that removed, message the admin first. If you own a family tree, hand it over first.',
+          'You stay in the family tree as a relative, and what you added stays. If you want that removed, message the admin first. If you own a family tree, hand it over or delete it first.',
         ],
       },
       {

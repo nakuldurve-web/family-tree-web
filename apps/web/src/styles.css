@@ -3335,3 +3335,7 @@ body:has(.viewer) .toasts {
   align-items: center;
   gap: 6px;
 }
+
+.menu-item-danger {
+  color: var(--md-sys-color-error);
+}
