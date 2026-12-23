@@ -12,9 +12,11 @@ import { t, type MessageKey } from '../i18n';
 import { Modal } from '../ui/common';
 import { errorText } from '../ui/errors';
 import type { ExternalPhoto } from '@ft/import-export/portable';
+import type { TermOverride } from '@ft/core';
+import type { BackupPhoto } from '../backup/format';
 import { ImportProblem, type ParsedImport } from './types';
 
-export const IMPORT_ACCEPT = '.xlsx,.ged,.gedcom,.json';
+export const IMPORT_ACCEPT = '.zip,.xlsx,.ged,.gedcom,.json';
 
 type Problem = { message: string; issues?: string[] };
 type Step =
@@ -22,7 +24,7 @@ type Step =
   | { name: 'reading'; fileName: string }
   | { name: 'preview'; parsed: ParsedImport; problem?: Problem }
   | { name: 'sending'; parsed: ParsedImport }
-  | { name: 'done'; people: number; photos: ExternalPhoto[] };
+  | { name: 'done'; people: number; photos: ExternalPhoto[]; backup: BackupPhoto[] };
 
 const mb = (bytes: number): string => (bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0);
 
@@ -73,11 +75,15 @@ export interface ImportDialogProps {
   onFinished(view: 'people' | 'tree'): void;
   /** After a successful import whose file links photos on the old site: copy them now. */
   onCopyPhotos?(photos: ExternalPhoto[]): void;
+  /** After importing a backup with photos: add them now. */
+  onAddPhotos?(photos: BackupPhoto[]): void;
+  /** The family's words of an imported backup, for the tree. */
+  onTerms?(terms: TermOverride[]): void;
   /** After a successful import: fill in what the file could not say ("Tidy up"). */
   onTidy?(): void;
 }
 
-export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, onCopyPhotos, onTidy }: ImportDialogProps) {
+export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, onCopyPhotos, onAddPhotos, onTerms, onTidy }: ImportDialogProps) {
   const [step, setStep] = useState<Step>({ name: 'choose' });
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -86,9 +92,8 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, o
     if (!file) return;
     setStep({ name: 'reading', fileName: file.name });
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
       const { parseImportFile } = await import('./parse');
-      const parsed = await parseImportFile({ name: file.name, bytes }, { owner: ownerId, now: Date.now(), treeName });
+      const parsed = await parseImportFile({ name: file.name, data: file }, { owner: ownerId, now: Date.now(), treeName });
       setStep({ name: 'preview', parsed });
     } catch (err) {
       setStep({ name: 'choose', problem: problemOf(err) });
@@ -101,7 +106,8 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, o
     setStep({ name: 'sending', parsed });
     try {
       const res = await api.call('importTree', { params: { id: treeId }, body: { source: parsed.source, records: parsed.records } });
-      setStep({ name: 'done', people: res.counts.persons, photos: parsed.photos });
+      if (parsed.terms.length > 0) onTerms?.(parsed.terms);
+      setStep({ name: 'done', people: res.counts.persons, photos: parsed.photos, backup: parsed.backup });
     } catch (err) {
       setStep({ name: 'preview', parsed, problem: problemOf(err) });
     }
@@ -118,9 +124,9 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, o
         <div className="stack import-choose">
           <p>{t('import.intro', { tree: treeName })}</p>
           <ul className="summary-list">
+            <li>{t('import.kind.json')}</li>
             <li>{t('import.kind.legacy')}</li>
             <li>{t('import.kind.gedcom')}</li>
-            <li>{t('import.kind.json')}</li>
           </ul>
           <p className="muted small">{t('import.privacy')}</p>
           {step.problem && <ProblemBanner problem={step.problem} />}
@@ -160,6 +166,14 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, o
         <div className="stack import-done">
           <p className="lead">{t('import.done.count', { n: step.people })}</p>
           <p>{t('import.done.body')}</p>
+          {onAddPhotos && step.backup.length > 0 && (
+            <div className="card stack copy-offer">
+              <p>{t('copy.backupOffer', { n: step.backup.length })}</p>
+              <button type="button" className="button" onClick={() => onAddPhotos(step.backup)}>
+                {t('copy.backupStart', { n: step.backup.length })}
+              </button>
+            </div>
+          )}
           {onCopyPhotos && step.photos.length > 0 && (
             <div className="card stack copy-offer">
               <p>{t('copy.offerHelp', { n: step.photos.length })}</p>
@@ -206,7 +220,8 @@ function ProblemBanner({ problem }: { problem: Problem }) {
 function Preview(props: { parsed: ParsedImport; treeName: string; sending: boolean; problem: Problem | undefined; onConfirm(): void; onBack(): void }) {
   const { parsed, sending } = props;
   const facts: string[] = [];
-  if (parsed.skipped.media > 0) facts.push(t('import.skipped.media', { n: parsed.skipped.media }));
+  if (parsed.backup.length > 0) facts.push(t('import.backupPhotos', { n: parsed.backup.length }));
+  if (parsed.skipped.media > 0) facts.push(t(parsed.source === 'ft-json' ? 'import.skipped.mediaBackup' : 'import.skipped.media', { n: parsed.skipped.media }));
   if (parsed.skipped.deleted > 0) facts.push(t('import.skipped.deleted', { n: parsed.skipped.deleted }));
   if (parsed.skipped.termOverrides > 0) facts.push(t('import.skipped.terms', { n: parsed.skipped.termOverrides }));
   if (parsed.report.merged > 0) facts.push(t('import.report.merged', { n: parsed.report.merged }));

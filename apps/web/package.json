@@ -19,7 +19,8 @@
     "e2e:terms": "node e2e/terms.mjs",
     "e2e:branches": "node e2e/branches.mjs",
     "e2e:help": "node e2e/help.mjs",
-    "e2e:members": "node e2e/members.mjs"
+    "e2e:members": "node e2e/members.mjs",
+    "e2e:backup": "node e2e/backup.mjs"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.1",

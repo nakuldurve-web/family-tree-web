@@ -15,7 +15,7 @@ import { Icon } from '../ui/Icon';
 
 const HIDE_KEY = 'ft.albums.hidden';
 
-export function AlbumStrip({ state, onAll }: { state: TreeState; onAll(): void }) {
+export function AlbumStrip({ state, onAll, canEdit }: { state: TreeState; onAll?(): void; canEdit?: boolean }) {
   const albums = useMemo(() => albumsOf(state), [state]);
   const [hidden, setHidden] = useState(() => safeLocalStorage()?.getItem(HIDE_KEY) === '1');
   const [open, setOpen] = useState<Album | null>(null);
@@ -31,10 +31,16 @@ export function AlbumStrip({ state, onAll }: { state: TreeState; onAll(): void }
   return (
     <section className={hidden ? 'album-strip' : 'album-strip album-strip-pictures'} aria-label={t('albums.title')}>
       <div className="album-strip-head">
-        <button type="button" className="album-strip-all" aria-label={t('albums.open', { n: albums.length })} onClick={onAll}>
+        <button type="button" className="album-strip-all" aria-label={t('albums.open', { n: albums.length })} disabled={!onAll} onClick={onAll}>
           <Icon name="photos" />
           {t('albums.title')} ({albums.length})
         </button>
+        {canEdit && (
+          <button type="button" className="album-strip-all" onClick={onAll}>
+            <Icon name="edit" />
+            {t('notes.editLinks')}
+          </button>
+        )}
         <button type="button" className="album-strip-all" aria-expanded={!hidden} onClick={toggle}>
           <Icon name="chevron" className={hidden ? 'icon-up' : 'icon-down'} />
           {t(hidden ? 'albums.show' : 'albums.hide')}

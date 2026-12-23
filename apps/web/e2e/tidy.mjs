@@ -336,7 +336,7 @@ async function main() {
     await panel.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'People', exact: true }).click();
     await page.locator('.person-row', { has: page.locator('.person-row-name', { hasText: /^Yamuna\b/ }) }).first().click();
-    await panel.getByText('Birth name').waitFor();
+    await panel.getByText('Name before marriage').waitFor();
     await panel.getByText('Yamuna Gokhale').waitFor();
     step('person panel: Yamuna shows her birth name');
     await snap(page, 'panel-birth-name');

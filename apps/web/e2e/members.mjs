@@ -241,9 +241,8 @@ async function main() {
     await pb.getByRole('button', { name: 'Tree menu' }).click();
     await shot(pb, '09-menu');
     await dialogOf(pb).getByRole('button', { name: 'Delete this tree' }).click();
-    const [file] = await Promise.all([pb.waitForEvent('download'), dialogOf(pb).getByRole('link', { name: 'Download the family details first' }).click()]);
-    const saved = JSON.parse(readFileSync(await file.path(), 'utf8'));
-    if (!JSON.stringify(saved).includes('Asha')) throw new Error('the download holds no family');
+    const [file] = await Promise.all([pb.waitForEvent('download'), dialogOf(pb).getByRole('button', { name: 'Prepare the backup' }).click().then(() => dialogOf(pb).getByRole('link', { name: 'Save the file' }).click())]);
+    if (!readFileSync(await file.path()).includes('Asha')) throw new Error('the backup holds no family');
     const forEver = dialogOf(pb).getByRole('button', { name: 'Delete for ever' });
     if (await forEver.isEnabled()) throw new Error('deletable without typing the name');
     await dialogOf(pb).getByLabel(/^To delete it, type/).fill('Kulkarni');
@@ -254,7 +253,7 @@ async function main() {
     await pb.getByText(`“${TREE}” was deleted`).waitFor();
     if (await pb.locator('.tree-card').count()) throw new Error('the tree is still listed after deleting it');
     if ((await copies(pb)) !== 0) throw new Error('a copy is left after deleting the tree');
-    step('tree deleted: only after typing its name, with a download offered first');
+    step('tree deleted: only after typing its name, with a backup offered first');
   } finally {
     await browser.close();
   }

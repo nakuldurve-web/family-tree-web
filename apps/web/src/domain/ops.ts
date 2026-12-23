@@ -44,6 +44,19 @@ export interface PersonInput {
   others?: OtherNameInput[];
   /** Name records to delete. */
   removedNames?: Id[];
+  /**
+   * A woman's name before marriage, kept as her birth name while the main one becomes her
+   * married name. Left out or null: not edited (null: it cannot be, the main name is it).
+   */
+  maiden?: MaidenInput | null;
+}
+
+export interface MaidenInput {
+  nameId?: Id;
+  /** Left empty with a surname given: her first name stayed the same. */
+  given: string;
+  middle: string;
+  surname: string;
 }
 
 export interface OtherNameInput {
@@ -174,13 +187,18 @@ export function personInputOf(state: TreeState, personId: Id, shownNameId?: Id |
   const part = (n: Name | undefined, t: NamePart['type']): string => n?.parts.find((x) => x.type === t)?.value ?? '';
   const birth = eventOf(state, personId, 'birth');
   const death = eventOf(state, personId, 'death');
+  const others = otherNamesOf(state, personId, primary?.id);
+  // Her name before marriage has its own fields, unless the form opens on that very name.
+  const maiden = p?.sex === 'female' && primary?.kind !== 'birth' ? others.find((n) => n.kind === 'birth') : undefined;
+  const noMaiden = p?.sex !== 'female' || (primary?.kind === 'birth' && others.some((n) => n.kind === 'married'));
   return {
+    maiden: noMaiden ? null : { ...(maiden ? { nameId: maiden.id } : {}), given: part(maiden, 'given'), middle: valueOf(maiden?.parts ?? [], isMiddle), surname: part(maiden, 'surname') },
     given: part(primary, 'given'),
     surname: part(primary, 'surname'),
     ...(primary ? { nameId: primary.id } : {}),
     middle: valueOf(primary?.parts ?? [], isMiddle),
     nickname: valueOf(primary?.parts ?? [], (x) => x.type === 'nickname'),
-    others: otherNamesOf(state, personId, primary?.id).map((n) => ({
+    others: others.filter((n) => n !== maiden).map((n) => ({
       nameId: n.id,
       kind: n.kind,
       given: part(n, 'given'),
@@ -222,21 +240,37 @@ function personRecord(ctx: OpCtx, id: Id, input: Pick<PersonInput, 'sex' | 'livi
   };
 }
 
+/** The parts of a name before marriage: her own first name when only the rest was given. Empty when nothing was. */
+function maidenParts(m: MaidenInput, given: string, was: NamePart[] = []): NamePart[] {
+  if (!clean(m.given) && !clean(m.middle) && !clean(m.surname)) return [];
+  return editedParts(was, { given: clean(m.given) || given, middle: m.middle, surname: m.surname }, 'father-name');
+}
+
+const sameParts = (a: NamePart[], b: NamePart[]): boolean => JSON.stringify(a.map((p) => p.value)) === JSON.stringify(b.map((p) => p.value));
+
 /** Name and event records of a person being created (or filled in from a placeholder). */
 function detailBodies(ctx: OpCtx, personId: Id, input: PersonInput): OpBody[] {
   const ops: OpBody[] = [];
-  const parts = editedParts([], input, middleTypeOf('birth', input.sex));
+  const typed = editedParts([], input, middleTypeOf('birth', input.sex));
+  const before = input.maiden && input.sex === 'female' ? maidenParts(input.maiden, clean(input.given)) : [];
+  const married = before.length > 0 && typed.length > 0 && !sameParts(before, typed);
+  const kind: NameKind = married ? 'married' : 'birth';
+  const parts = married ? editedParts([], input, middleTypeOf(kind, input.sex)) : typed;
   if (parts.length) {
     const nameId = genId(ctx);
     const script = scriptOf(parts);
-    ops.push({ type: 'entity.put', entity: 'name', value: { id: nameId, personId, kind: 'birth', script, parts, primary: true } });
+    if (married) {
+      const s = scriptOf(before);
+      ops.push({ type: 'entity.put', entity: 'name', value: { id: genId(ctx), personId, kind: 'birth', script: s, parts: before, primary: s !== script } });
+    }
+    ops.push({ type: 'entity.put', entity: 'name', value: { id: nameId, personId, kind, script, parts, primary: true } });
     const other = nameParts(input.otherGiven, input.otherSurname);
     if (other.length) {
       const otherScript = scriptOf(other);
       ops.push({
         type: 'entity.put',
         entity: 'name',
-        value: { id: genId(ctx), personId, kind: 'birth', script: otherScript, parts: other, primary: otherScript !== script, variantOf: nameId },
+        value: { id: genId(ctx), personId, kind, script: otherScript, parts: other, primary: otherScript !== script && !(married && scriptOf(before) === otherScript), variantOf: nameId },
       });
     }
   }
@@ -466,6 +500,7 @@ export function editPersonOp(ctx: OpCtx, personId: Id, input: PersonInput): OpBo
   }
 
   ops.push(...otherNameBodies(ctx, personId, input, primary));
+  ops.push(...maidenBodies(ctx, personId, input, primary));
 
   ops.push(...eventChange(ctx, personId, 'birth', input.birth));
   ops.push(...eventChange(ctx, personId, 'death', input.living === 'deceased' ? input.death : {}));
@@ -507,6 +542,43 @@ function otherNameBodies(ctx: OpCtx, personId: Id, input: PersonInput, main: Nam
     ops.push({ type: 'entity.put', entity: 'name', value: { id: genId(ctx), personId, kind: o.kind, script, parts, primary: !scripts.has(script) } });
     scripts.add(script);
   }
+  return ops;
+}
+
+/** Sets, changes or removes a woman's name before marriage; the name she has now becomes her married one. */
+function maidenBodies(ctx: OpCtx, personId: Id, input: PersonInput, main: Name | undefined): OpBody[] {
+  const m = input.maiden;
+  if (!m || input.sex !== 'female' || !main) return [];
+  const { state } = ctx;
+  const ops: OpBody[] = [];
+  const old = m.nameId !== undefined ? state.names[m.nameId] : undefined;
+  const existing = isActive(old) && old?.personId === personId ? old : undefined;
+  if (m.nameId !== undefined && !existing) return [];
+  const given = clean(input.given) || valueOf(main.parts, (p) => p.type === 'given');
+  const parts = maidenParts(m, given, existing?.parts);
+  if (existing) {
+    if (parts.length === 0) {
+      for (const v of Object.values(state.names)) if (isActive(v) && v.variantOf === existing.id) ops.push({ type: 'entity.delete', entity: 'name', id: v.id });
+      ops.push({ type: 'entity.delete', entity: 'name', id: existing.id });
+      // The name that stays takes over as the main one.
+      if (existing.primary && !main.primary && existing.script === main.script) ops.push({ type: 'entity.patch', entity: 'name', id: main.id, patch: { primary: true } });
+    } else if (JSON.stringify(parts) !== JSON.stringify(existing.parts)) {
+      ops.push({ type: 'entity.patch', entity: 'name', id: existing.id, patch: { parts, script: scriptOf(parts) } });
+    }
+    return ops;
+  }
+  const now = editedParts(main.parts, input, middleTypeOf(main.kind, input.sex));
+  if (parts.length === 0 || sameParts(parts, now)) return [];
+  if (main.kind !== 'married') {
+    // The middle name typed for the name she has now is her husband's, unless she kept her father's.
+    const father = clean(m.middle);
+    const turned = now.map((p): NamePart => (p.type === 'father-name' && p.value !== father ? { ...p, type: 'husband-name' } : p));
+    ops.push({ type: 'entity.patch', entity: 'name', id: main.id, patch: { kind: 'married', ...(JSON.stringify(turned) !== JSON.stringify(now) ? { parts: turned } : {}) } });
+    for (const v of Object.values(state.names)) if (isActive(v) && v.variantOf === main.id && v.kind !== 'married') ops.push({ type: 'entity.patch', entity: 'name', id: v.id, patch: { kind: 'married' } });
+  }
+  const script = scriptOf(parts);
+  const taken = script === scriptOf(now) || Object.values(state.names).some((n) => isActive(n) && n.personId === personId && n.primary && n.script === script);
+  ops.push({ type: 'entity.put', entity: 'name', value: { id: genId(ctx), personId, kind: 'birth', script, parts, primary: !taken } });
   return ops;
 }
 

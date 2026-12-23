@@ -71,6 +71,10 @@ interface Props {
   onAskAdmin?(personId: Id): void;
   /** "Change siblings order": for those who may, when there are brothers or sisters. */
   onSiblings?(personId: Id): void;
+  /** "See the tree as …" (owner and admins). */
+  onViewAs?(personId: Id): void;
+  /** Seeing the tree as someone else: nothing can be changed. */
+  readOnly?: boolean;
   /** Shown right after "start with yourself". */
   onboarding?: boolean;
 }
@@ -89,7 +93,8 @@ export function PersonPanel(props: Props) {
   if (!p || p.deletedAt !== undefined) return null;
   const name = p.placeholder ? (p.sex === 'male' ? t('tree.unknownFather') : p.sex === 'female' ? t('tree.unknownMother') : t('tree.unknownParent')) : namer(personId) || t('tree.noName');
   const isSelf = personId === viewerPersonId;
-  const editable = canPropose(role) || isSelf;
+  const readOnly = props.readOnly === true;
+  const editable = canPropose(role) || (isSelf && !readOnly);
   const structural = canPropose(role);
   const term = !isSelf ? kinship(personId) : null;
   const birth = eventOf(state, personId, 'birth');
@@ -106,7 +111,7 @@ export function PersonPanel(props: Props) {
   const notes = notesOf(state.notes, personId);
   const emails = emailsOf(state, personId);
   // On their own card, the signed-in person may add the address they sign in with, or take it off.
-  const myEmail = isSelf && me ? me.user.email : null;
+  const myEmail = isSelf && me && !readOnly ? me.user.email : null;
   const myEmailOnCard = myEmail !== null ? emailOnCard(state, personId, myEmail) : null;
   const contactAudience = myEmail !== null ? contactAudienceOf(state, personId) : null;
   // Birth, married and other names besides the one shown (and its other-script copy).
@@ -206,7 +211,7 @@ export function PersonPanel(props: Props) {
         {p.placeholder ? (
           <p className="muted">{t('person.placeholder')}</p>
         ) : isSelf ? null : (
-          <KinTerm state={state} userId={userId} role={role} personId={personId} name={name} term={viewerPersonId ? term : undefined} variant={variant} onVariant={props.onVariant} submit={submit} undo={undo} />
+          <KinTerm state={state} userId={userId} role={role} personId={personId} name={name} term={viewerPersonId ? term : undefined} variant={variant} onVariant={props.onVariant} submit={submit} undo={undo} readOnly={readOnly} />
         )}
 
         {!p.placeholder && (
@@ -237,7 +242,7 @@ export function PersonPanel(props: Props) {
             )}
             {otherNames.map((n) => (
               <Fragment key={n.id}>
-                <dt>{t(`name.kind.${n.kind}` as MessageKey)}</dt>
+                <dt>{n.kind === 'birth' && p.sex === 'female' ? t('form.maiden') : t(`name.kind.${n.kind}` as MessageKey)}</dt>
                 <dd>{n.parts.map((x) => x.value).join(' ')}</dd>
               </Fragment>
             ))}
@@ -286,9 +291,9 @@ export function PersonPanel(props: Props) {
             state={state}
             personId={personId}
             name={name}
-            userId={userId}
+            userId={readOnly ? '' : userId}
             role={role}
-            viewerPersonId={viewerPersonId}
+            viewerPersonId={readOnly ? null : viewerPersonId}
             hasGooglePhoto={me?.hasGooglePhoto === true}
             submit={submit}
             undo={undo}
@@ -335,6 +340,11 @@ export function PersonPanel(props: Props) {
               {t('ask.title')}
             </button>
           )}
+          {props.onViewAs && !p.placeholder && !isSelf && (
+            <button type="button" className="button button-secondary" onClick={() => props.onViewAs?.(personId)}>
+              {t('viewAs.button', { name: namer(personId) || name })}
+            </button>
+          )}
           {props.onInvite && isAdmin(role) && !p.placeholder && !p.claimedBy && (
             <button type="button" className="button button-secondary" onClick={() => props.onInvite?.(personId)}>
               {t('person.invite', { name: namer(personId) || name })}
@@ -352,6 +362,7 @@ export function PersonPanel(props: Props) {
         <Modal title={t('form.titleEdit', { name })} onClose={() => setForm(null)}>
           <PersonForm
             initial={p.placeholder ? { ...emptyPerson(p.sex, 'unknown'), surname: '' } : personInputOf(state, personId, shownId)}
+            married={unionsOf(state, personId).some((u) => u.union.kind !== 'engagement')}
             autoMiddle={p.placeholder ? '' : computedMiddleOf(state, personId, variant, shownId)}
             onCancel={() => setForm(null)}
             onSubmit={(input) => run(() => ({ op: editPersonOp(ctx(), personId, input) }))}
@@ -480,6 +491,7 @@ function AddRelativeDialog({
       <PersonForm
         initial={initial}
         lockSex={fixedSex !== null}
+        married={relation === 'spouse' || relation === 'mother'}
         extras={extras}
         onCancel={onCancel}
         onSubmit={(input) => onSubmit(input, { otherParentId: otherParent || null, alsoParentOf, age })}

@@ -216,11 +216,11 @@ pnpm run check:bundle                 # deployability and bundle size
    relatives, kinship lookup in mr/hi/en-IN, people search, invites (copy, WhatsApp, share
    sheet) and joining, the review queue, undo of your own edits, IndexedDB storage for
    `@ft/sync`, import of a family file into a new tree (the old site's spreadsheet, GEDCOM
-   or a JSON backup, parsed in the browser in a lazily loaded chunk), and Playwright smoke
+   or a backup from this app, parsed in the browser in a lazily loaded chunk), and Playwright smoke
    and import tests; photos (add from the camera or files, resized on the device, thumbnails,
    profile photos as avatars on cards, in the panel and the People list, a full-screen viewer
-   with captions, download, delete and undo, who can see each photo), "Copy photos from the
-   old site", notes with clickable links and "Family notes & albums", and "Tidy up" (Tree menu, and
+   with captions, download, delete and undo, who can see each photo), "Add photos from the
+   old site or a backup", notes with clickable links and "Family notes & albums", and "Tidy up" (Tree menu, and
    offered after an import; owners, admins and editors): a to-do list computed from the tree as
    it is now, in five sections, one item at a time or as a list, each change an ordinary op with
    Undo: male or female (context: parents, spouses, children; a spouse of known sex is only a
@@ -235,9 +235,11 @@ pnpm run check:bundle                 # deployability and bundle size
    sisters in the imported order" for a tree imported earlier). A couple married within the family is
    drawn in both branches, one of the two greyed (`repeatFamilies` in `@ft/layout`): both cards show
    the same record. Names in Latin letters are in handwriting (Patrick Hand), and Google Drive and
-   Google Photos links in the family notes are listed below the tree. Still to do: history
-   view, privacy centre, export (download)
-   in the app, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
+   Google Photos links in the family notes are listed below the tree. The owner and admins
+   save a backup with every photo (`docs/backup-format.md`), and an import of that file brings the
+   photos back; editors add, edit and remove family notes and links; a woman's name before
+   marriage has its own fields; "See the tree as someone else" shows admins another person's
+   view, read-only (`domain/viewAs.ts`). Still to do: history view, privacy centre, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
    Before the pilot it also needs an email provider, the domain, reminder emails, moving
    the family over (an import of the old site's spreadsheet), and the legal review from
    plan §11.

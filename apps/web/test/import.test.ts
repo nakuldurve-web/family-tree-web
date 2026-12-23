@@ -91,7 +91,7 @@ function expectSendable(parsed: { source: string; records: unknown }) {
 
 describe('parseImportFile', () => {
   it('reads the old family website spreadsheet, drops its photos and makes the importer the author', async () => {
-    const parsed = await parseImportFile({ name: 'data.xlsx', bytes: await legacyWorkbook() }, ctx);
+    const parsed = await parseImportFile({ name: 'data.xlsx', data: new Blob([await legacyWorkbook() as BlobPart]) }, ctx);
     expect(parsed.source).toBe('legacy-xlsx');
     // Govind, Gangubai, Vinayak, Kamala, Shobha, Suresh, Asha, Mahesh (the Generation_1 placeholder is dropped).
     expect(parsed.counts.persons).toBe(8);
@@ -108,7 +108,7 @@ describe('parseImportFile', () => {
   });
 
   it('reads a GEDCOM file (CRLF, a photo, a source) into sendable records', async () => {
-    const parsed = await parseImportFile({ name: 'family.ged', bytes: enc(GEDCOM) }, ctx);
+    const parsed = await parseImportFile({ name: 'family.ged', data: new Blob([enc(GEDCOM) as BlobPart]) }, ctx);
     expect(parsed.source).toBe('gedcom');
     expect(parsed.counts).toMatchObject({ persons: 3, unions: 1, parentLinks: 2, places: 1 });
     expect(parsed.counts.events).toBeGreaterThanOrEqual(2);
@@ -121,7 +121,7 @@ describe('parseImportFile', () => {
   it('reads GEDCOM files in UTF-16 and in Windows-1252', async () => {
     const accented = GEDCOM.replace('Meena', 'Méena').replace('CHAR UTF-8', 'CHAR ANSI');
     const latin1 = Uint8Array.from([...accented].map((c) => c.charCodeAt(0)));
-    const a = await parseImportFile({ name: 'old.GED', bytes: latin1 }, ctx);
+    const a = await parseImportFile({ name: 'old.GED', data: new Blob([latin1 as BlobPart]) }, ctx);
     expect(a.records.names.some((n) => n.parts.some((p) => p.value === 'Méena'))).toBe(true);
     const u16 = new Uint8Array(2 + accented.length * 2);
     u16.set([0xff, 0xfe]);
@@ -129,13 +129,13 @@ describe('parseImportFile', () => {
       u16[2 + i * 2] = accented.charCodeAt(i) & 0xff;
       u16[3 + i * 2] = accented.charCodeAt(i) >> 8;
     }
-    const b = await parseImportFile({ name: 'wide.ged', bytes: u16 }, ctx);
+    const b = await parseImportFile({ name: 'wide.ged', data: new Blob([u16 as BlobPart]) }, ctx);
     expect(b.counts.persons).toBe(3);
     expect(decodeText(enc('\uFEFFhello'))).toBe('hello'); // the UTF-8 byte-order mark is dropped
   });
 
   it('reads a JSON backup of this app: media, deleted records and old authors are left behind', async () => {
-    const parsed = await parseImportFile({ name: 'Old-family.json', bytes: enc(exportJson(backupState(), NOW)) }, ctx);
+    const parsed = await parseImportFile({ name: 'Old-family.json', data: new Blob([enc(exportJson(backupState(), NOW)) as BlobPart]) }, ctx);
     expect(parsed.source).toBe('ft-json');
     expect(parsed.counts.persons).toBe(3);
     expect(parsed.skipped.media).toBe(1);
@@ -158,7 +158,7 @@ describe('parseImportFile', () => {
   it('explains files it cannot import', async () => {
     const fail = async (name: string, bytes: Uint8Array) => {
       try {
-        await parseImportFile({ name, bytes }, ctx);
+        await parseImportFile({ name, data: new Blob([bytes as BlobPart]) }, ctx);
       } catch (err) {
         expect(err).toBeInstanceOf(ImportProblem);
         return err as ImportProblem;

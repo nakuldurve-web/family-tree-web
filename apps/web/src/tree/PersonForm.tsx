@@ -35,6 +35,7 @@ export function PersonForm({
   onCancel,
   lockSex,
   autoMiddle,
+  married,
 }: {
   initial: PersonInput;
   extras?: ReactNode;
@@ -45,10 +46,14 @@ export function PersonForm({
   lockSex?: boolean;
   /** Middle name the tree fills in by itself when none is recorded. */
   autoMiddle?: string;
+  /** Opens "Name before marriage" at once (for a woman): a wife or a mother. */
+  married?: boolean;
 }) {
   const [v, setV] = useState<PersonInput>(initial);
   const [showOther, setShowOther] = useState(!!(initial.otherGiven || initial.otherSurname));
   const [showMore, setShowMore] = useState(initial.others !== undefined || !!(initial.middle || initial.nickname));
+  const [showMaiden, setShowMaiden] = useState(!!married || !!(initial.maiden?.given || initial.maiden?.middle || initial.maiden?.surname));
+  const maiden = v.maiden ?? { given: '', middle: '', surname: '' };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const id = useId();
   const set = <K extends keyof PersonInput>(k: K, val: PersonInput[K]) => setV((x) => ({ ...x, [k]: val }));
@@ -100,6 +105,29 @@ export function PersonForm({
           </Field>
         </div>
       )}
+      {v.sex === 'female' &&
+        v.maiden !== null &&
+        (!showMaiden ? (
+          <button type="button" className="link-button align-start" onClick={() => setShowMaiden(true)}>
+            + {t('form.maiden')}
+          </button>
+        ) : (
+          <fieldset className="fieldset stack maiden-name">
+            <legend>{t('form.maidenOptional')}</legend>
+            <p className="help">{t('form.maidenHelp')}</p>
+            <div className="grid-2">
+              <Field label={t('form.maidenSurname')} htmlFor={`${id}-ms`}>
+                <input id={`${id}-ms`} value={maiden.surname} onChange={(e) => set('maiden', { ...maiden, surname: e.target.value })} autoComplete="off" autoCapitalize="words" maxLength={200} />
+              </Field>
+              <Field label={t('form.maidenGiven')} htmlFor={`${id}-mg`}>
+                <input id={`${id}-mg`} value={maiden.given} onChange={(e) => set('maiden', { ...maiden, given: e.target.value })} placeholder={v.given} autoComplete="off" autoCapitalize="words" maxLength={200} />
+              </Field>
+              <Field label={t('form.maidenMiddle')} htmlFor={`${id}-mm`}>
+                <input id={`${id}-mm`} value={maiden.middle} onChange={(e) => set('maiden', { ...maiden, middle: e.target.value })} autoComplete="off" autoCapitalize="words" maxLength={200} />
+              </Field>
+            </div>
+          </fieldset>
+        ))}
       {v.others && (
         <fieldset className="fieldset stack other-names">
           <legend>{t('form.others')}</legend>

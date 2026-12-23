@@ -7,7 +7,10 @@
  * tree's (media/matcher.ts): confident matches are taken, the rest are listed
  * for review.
  *
- * Each photo is then fetched through the server (POST
+ * A backup's photos (backup/format.ts) are taken from the file itself instead, with their
+ * captions, order and who may see them; the people are the backup's own, so none are matched.
+ *
+ * Each other photo is fetched through the server (POST
  * /trees/:id/media/fetch-remote: the old hosts only, never the browser
  * directly), prepared like any added photo (upright, 2048 px JPEG + thumbnail),
  * uploaded and recorded for its people, three at a time, with pause, stop and
@@ -17,6 +20,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Id, Op, OpBody, TreeState, UserId } from '@ft/core';
 import type { ExternalPhoto } from '@ft/import-export/portable';
+import type { BackupPhoto } from '../backup/format';
+import { ZipError } from '../backup/zip';
 import { ApiError } from '../api/client';
 import type { Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
@@ -41,13 +46,38 @@ export interface CopyPhotosProps {
   onClose(): void;
   /** Photos of an import that just finished (person ids are the tree's). */
   initial?: ExternalPhoto[];
+  /** Photos of a backup that was just imported. */
+  backup?: BackupPhoto[];
 }
 
 interface Task {
+  /** Where the old site keeps it; '' for a backup's photo. */
   url: string;
+  file?: BackupPhoto;
   personIds: Id[];
   caption?: string;
   hash: string;
+}
+
+/** A backup's photos of people who are in this tree. */
+async function backupTasks(photos: readonly BackupPhoto[], state: TreeState): Promise<Task[]> {
+  const live = (p: Id) => state.persons[p] !== undefined && state.persons[p].deletedAt === undefined;
+  return Promise.all(
+    photos.map(async (file) => ({
+      url: '',
+      file,
+      personIds: file.media.personIds.filter(live),
+      ...(file.media.caption ? { caption: file.media.caption } : {}),
+      hash: file.media.sourceHash ?? (await sourceHashOf(`backup-photo:${file.media.id}`)),
+    })),
+  );
+}
+
+/** In the tree already: for the old site also when deleted since, for a backup only when it is still there. */
+function isThere(task: Task, state: TreeState): boolean {
+  if (!task.file) return copiedSources(state).has(task.hash);
+  const id = task.file.media.id;
+  return Object.values(state.media).some((m) => m.deletedAt === undefined && (m.id === id || m.sourceHash === task.hash));
 }
 
 class PersonGone extends Error {}
@@ -80,6 +110,7 @@ async function tasksOf(photos: ReadonlyArray<{ url: string; personIds: Id[]; cap
 
 function copyErrorText(err: unknown): string {
   if (err instanceof PersonGone) return t('copy.error.person');
+  if (err instanceof ZipError) return t('import.error.damaged-zip');
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'bad-request':
@@ -103,19 +134,23 @@ export function CopyPhotos(props: CopyPhotosProps) {
   const { treeId, state, namer } = props;
   const stateRef = useRef(state);
   stateRef.current = state;
-  const [step, setStep] = useState<Step>(() => (props.initial ? { name: 'preparing' } : { name: 'choose' }));
+  const [step, setStep] = useState<Step>(() => (props.initial || props.backup ? { name: 'preparing' } : { name: 'choose' }));
   const id = useId();
 
   async function prepare(photos: ReadonlyArray<{ url: string; personIds: Id[]; caption?: string }>) {
     setStep({ name: 'preparing' });
-    const all = await tasksOf(photos);
-    const done = copiedSources(stateRef.current);
-    const tasks = all.filter((x) => !done.has(x.hash));
+    ready(await tasksOf(photos));
+  }
+
+  function ready(all: Task[]) {
+    const tasks = all.filter((x) => !isThere(x, stateRef.current));
     setStep({ name: 'ready', tasks, already: all.length - tasks.length });
   }
 
   useEffect(() => {
     if (props.initial) void prepare(props.initial);
+    // Right after an import the people may still be on their way: all of the backup's are taken.
+    if (props.backup) void backupTasks(props.backup, stateRef.current).then((all) => ready(all.map((x) => ({ ...x, personIds: x.file?.media.personIds ?? [] }))));
     // Once, on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -124,9 +159,14 @@ export function CopyPhotos(props: CopyPhotosProps) {
     if (!file) return;
     setStep({ name: 'reading', fileName: file.name });
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
       const { readLegacyPhotos } = await import('../import/parse');
-      const { state: legacy, photos } = await readLegacyPhotos({ name: file.name, bytes }, { owner: props.userId, now: Date.now(), treeName: props.treeName });
+      const { state: legacy, photos, backup } = await readLegacyPhotos({ name: file.name, data: file }, { owner: props.userId, now: Date.now(), treeName: props.treeName });
+      if (backup.length > 0) {
+        const mine = (await backupTasks(backup, stateRef.current)).filter((x) => x.personIds.length > 0);
+        if (mine.length === 0) setStep({ name: 'choose', problem: t('copy.otherTree') });
+        else ready(mine);
+        return;
+      }
       if (photos.length === 0) {
         setStep({ name: 'choose', problem: t('copy.noPhotos') });
         return;
@@ -138,6 +178,7 @@ export function CopyPhotos(props: CopyPhotosProps) {
     }
   }
 
+  const fromBackup = props.backup !== undefined || ((step.name === 'ready' || step.name === 'copying') && step.tasks.some((x) => x.file));
   const [queueBusy, setQueueBusy] = useState(false);
   const close = () => {
     if (queueBusy && !window.confirm(t('copy.confirmClose'))) return;
@@ -145,7 +186,7 @@ export function CopyPhotos(props: CopyPhotosProps) {
   };
 
   return (
-    <Modal title={t('copy.title')} onClose={close} wide>
+    <Modal title={t(fromBackup ? 'copy.backupTitle' : 'copy.title')} onClose={close} wide>
       {step.name === 'choose' && (
         <div className="stack copy-choose">
           <p>{t('copy.intro')}</p>
@@ -158,7 +199,7 @@ export function CopyPhotos(props: CopyPhotosProps) {
           <label htmlFor={`${id}-file`} className="button">
             {t('copy.choose')}
           </label>
-          <input id={`${id}-file`} className="offscreen" type="file" accept=".xlsx,.ged,.gedcom,.json" aria-label={t('copy.file')} onChange={(e) => void choose(e.target.files?.[0])} />
+          <input id={`${id}-file`} className="offscreen" type="file" accept=".zip,.xlsx,.ged,.gedcom,.json" aria-label={t('copy.file')} onChange={(e) => void choose(e.target.files?.[0])} />
         </div>
       )}
       {step.name === 'reading' && (
@@ -192,7 +233,7 @@ export function CopyPhotos(props: CopyPhotosProps) {
       )}
       {step.name === 'ready' && (
         <div className="stack">
-          <p>{t('copy.intro')}</p>
+          <p>{t(step.tasks.some((x) => x.file) ? 'copy.backupIntro' : 'copy.intro')}</p>
           {step.already > 0 && <p className="muted">{t('copy.already', { n: step.already })}</p>}
           {step.tasks.length === 0 ? (
             <>
@@ -219,7 +260,7 @@ function StartButton({ state, tasks, onStart }: { state: TreeState; tasks: Task[
   const ready = tasks.some((x) => x.personIds.some((p) => state.persons[p]));
   return (
     <button type="button" className="button" disabled={!ready} aria-busy={!ready} onClick={onStart}>
-      {ready ? t('copy.start', { n: tasks.length }) : t('common.loading')}
+      {ready ? t(tasks.some((x) => x.file) ? 'copy.backupStart' : 'copy.start', { n: tasks.length }) : t('common.loading')}
     </button>
   );
 }
@@ -244,17 +285,30 @@ function Copying(props: CopyPhotosProps & { tasks: Task[]; already: number; stat
         },
         run: async (task, signal) => {
           const s = stateRef.current;
-          if (copiedSources(s).has(task.hash)) return SKIPPED;
+          if (isThere(task, s)) return SKIPPED;
           const personIds = task.personIds.filter((p) => s.persons[p] && s.persons[p].deletedAt === undefined);
           if (personIds.length === 0) throw new PersonGone();
           try {
-            const blob = await fetchRemote(treeId, task.url, signal);
+            const was = task.file?.media;
+            const blob = task.file ? await task.file.load() : await fetchRemote(treeId, task.url, signal);
             const prepared = await preparePhoto(blob);
+            // A backup's photo was prepared when it was first added: it goes back as it was.
+            if (was?.mime === 'image/jpeg') prepared.full = blob;
             const up = await uploadPhoto(treeId, prepared, personIds, { signal });
             const op = submitRef.current({
               type: 'entity.put',
               entity: 'media',
-              value: newPhotoRecord(up, { personIds, uploadedBy: userId, now: Date.now(), sourceHash: task.hash, ...(task.caption ? { caption: task.caption } : {}) }),
+              value: {
+                ...newPhotoRecord(up, {
+                  personIds,
+                  uploadedBy: userId,
+                  now: was?.createdAt ?? Date.now(),
+                  sourceHash: task.hash,
+                  ...(task.caption ? { caption: task.caption } : {}),
+                  ...(was?.profileFor ? { profileFor: was.profileFor.filter((p) => personIds.includes(p)) } : {}),
+                }),
+                ...(was?.audience !== undefined ? { audience: was.audience } : {}),
+              },
             });
             if (!op) throw new Error(t('photos.error.rejected'));
           } catch (err) {

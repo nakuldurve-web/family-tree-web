@@ -503,7 +503,7 @@ async function main() {
     await dialog.getByRole('button', { name: 'Show the tree' }).click();
     await dialog.waitFor({ state: 'detached' });
     await pa.getByRole('button', { name: 'Tree menu' }).click();
-    await pa.locator('dialog[open]').getByRole('button', { name: 'Copy photos from the old site' }).click();
+    await pa.locator('dialog[open]').getByRole('button', { name: 'Add photos from the old site or a backup' }).click();
     dialog = pa.locator('dialog[open]');
     await dialog.locator('input[type=file]').setInputFiles(xlsx);
     await dialog.getByText('5 photos of 4 people were found in the file.').waitFor({ timeout: 20_000 });
@@ -524,7 +524,7 @@ async function main() {
 
     // Again: everything already copied is skipped.
     await pa.getByRole('button', { name: 'Tree menu' }).click();
-    await pa.locator('dialog[open]').getByRole('button', { name: 'Copy photos from the old site' }).click();
+    await pa.locator('dialog[open]').getByRole('button', { name: 'Add photos from the old site or a backup' }).click();
     dialog = pa.locator('dialog[open]');
     await dialog.locator('input[type=file]').setInputFiles(xlsx);
     await dialog.getByRole('button', { name: /^Copy \d+ photos$/ }).click();

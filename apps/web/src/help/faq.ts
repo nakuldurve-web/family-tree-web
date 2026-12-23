@@ -115,6 +115,12 @@ export const FAQ: readonly FaqSection[] = [
         a: ['When names are shown the Marathi way, the tree adds the father’s name, or for a married woman her husband’s name, by itself. Fill in “Middle name” only if it should be something else.'],
       },
       {
+        id: 'maiden-name',
+        q: 'How do I write a woman’s name before marriage?',
+        steps: ['Tap her, then “Edit”.', 'Tap “Name before marriage”, or look for those fields if they are already open.', 'Type her surname before marriage. Fill in the first name only if it was changed.', 'Tap “Save”.'],
+        notes: ['This is optional. The tree goes on showing her present name; the earlier one is on her page, and “People” finds her by either.'],
+      },
+      {
         id: 'marathi-name',
         q: 'Can I write the name in Marathi as well?',
         a: ['Yes. In “Edit”, tap “Name in another script” and type it in Devanagari.'],
@@ -123,6 +129,15 @@ export const FAQ: readonly FaqSection[] = [
         id: 'add-photo',
         q: 'How do I add a photo?',
         steps: ['Tap the person.', 'Under “Photos”, tap “Add photo” and choose one from your phone.'],
+      },
+      {
+        id: 'album-links',
+        q: 'Who sees the photo albums below the tree, and how are they changed?',
+        a: [
+          'Everyone who has joined the tree sees them, unless a link is marked “Only the owner and admins”.',
+          'Editors, admins and the owner can change them: tap “Edit links” below the tree, or ⋮ and then “Family notes & albums”. There you can add, edit or remove a link.',
+          'The tree keeps only the link and its name. The pictures stay in Google Drive, so add or delete pictures there. If no pictures show, the folder’s owner has to share it in Google Drive with anyone who has the link.',
+        ],
       },
       {
         id: 'what-i-call',
@@ -135,7 +150,7 @@ export const FAQ: readonly FaqSection[] = [
       {
         id: 'mistake',
         q: 'I made a mistake. Can I spoil the tree?',
-        a: ['Do not worry. After some changes, such as deleting a person, an “Undo” button appears for a few seconds. Otherwise open “Edit” and put it right, or message the admin.'],
+        a: ['Do not worry. After some changes, such as deleting a person, an “Undo” button appears for a few seconds. Otherwise open “Edit” and put it right, or message the admin. Admins: save a backup before big changes.'],
       },
       {
         id: 'waiting',
@@ -175,6 +190,34 @@ export const FAQ: readonly FaqSection[] = [
         a: ['Yes, if you are the owner. They must have joined the tree first. Tap ⋮, then “Members”, “Change” beside their name, and “Make them the owner”. You stay on as an admin, and only they can give it back.'],
       },
       {
+        id: 'which-invitation',
+        q: 'Should I send one link to the WhatsApp group, or a link to each person?',
+        a: [
+          'A link for one person is better for close family. Under “Invite”, choose their name in “For a person in the tree”. They join as that person, so they need not search for themselves, nobody can pick the wrong name, and the tree at once shows what they call everyone. The link works once.',
+          'One link for a group is quicker for many people. Choose how many may use it, up to 20. Each of them must then find themselves and tap “This is me”, and an admin confirms it. Anyone the message is forwarded to can use it too, so choose Viewer or Contributor.',
+        ],
+      },
+      {
+        id: 'when-to-invite',
+        q: 'When should I start inviting people?',
+        steps: [
+          'First check the main branches yourself: names, who belongs to whom, and the order of brothers and sisters.',
+          'Tap ⋮ and then “See the tree as someone else”, and look at it as one person from each branch.',
+          'Tap ⋮ and then “Save a backup”.',
+          'Invite two or three people who will tell you honestly what is wrong or confusing.',
+          'Then invite the others, one branch at a time.',
+        ],
+        notes: ['It need not be complete. Relatives like to add what is missing, but they notice at once if their own family is wrong.'],
+      },
+      {
+        id: 'see-as',
+        q: 'Can I check how the tree looks to a relative before they complain?',
+        a: [
+          'Yes, if you are the owner or an admin. Tap ⋮, then “See the tree as someone else”, and choose the person. On a person’s page there is a button for it too.',
+          'You see their view, their words for everyone, and only what they may see. Nothing can be changed there. Tap “Back to my view” to return.',
+        ],
+      },
+      {
         id: 'no-invite',
         q: 'I have no invitation. Can I start my own family tree?',
         a: ['Yes. Sign in and tap “Create a family tree”. You become its owner, with full admin rights in that tree and no other. It starts empty and nobody else can see it until you invite them.'],
@@ -191,6 +234,41 @@ export const FAQ: readonly FaqSection[] = [
         id: 'other-admins',
         q: 'Can the admin of another family see our tree?',
         a: ['No. An admin’s rights end at their own tree. To see yours, they must be invited to it like anyone else.'],
+      },
+    ],
+  },
+  {
+    id: 'backup',
+    title: 'Backups and family files',
+    items: [
+      {
+        id: 'save-backup',
+        q: 'How do I save the whole tree, with photos?',
+        steps: ['You must be the owner or an admin. Tap ⋮, then “Save a backup”.', 'Tap “Prepare the backup” and wait until the photos are collected.', 'Tap “Save the file”. You get one zip file.'],
+        notes: ['Do this before big changes, and now and then. Keep the file somewhere safe: it holds private details of living people.'],
+      },
+      {
+        id: 'import-file',
+        q: '“Import a family file” is grey. How do I import a file or a backup?',
+        a: ['A file can only go into a new, empty tree, so that it can never mix with or overwrite a family that is already there. You are the owner of a tree you create, so you can always do this:'],
+        steps: ['Go back to “Your family trees” and tap “Create a family tree”.', 'In the new tree, tap “Import a family file” and choose the file.', 'Check the numbers and confirm.', 'If the file is a backup with photos, tap the button that adds the photos.'],
+        notes: ['The old tree stays as it is until you delete it. People have to be invited to the new tree again.'],
+      },
+      {
+        id: 'which-files',
+        q: 'Which files can be imported?',
+        a: [
+          'A backup from this app (zip, with photos), a GEDCOM file (ged) from another family tree program, or the spreadsheet of the old family website (xlsx). Other spreadsheets cannot be read.',
+        ],
+      },
+      {
+        id: 'inside-backup',
+        q: 'What is inside a backup?',
+        a: [
+          'A zip file with three things: tree.json holds the family, the photos folder holds the pictures with people’s names in the file names, and README.txt explains it.',
+          'In tree.json each person has a number, called an id. Names, parents and children, couples, dates, places, notes and photos are separate lists that point to those ids. That is how one person can have two names or appear in two branches without being written twice.',
+          'Not inside: who has joined and what they can do, invitations, pictures that are only linked from Google Drive, and what relatives keep to themselves.',
+        ],
       },
     ],
   },
@@ -222,7 +300,7 @@ export const FAQ: readonly FaqSection[] = [
         q: 'I own a family tree. How do I delete it?',
         a: [
           'Tap ⋮, then “Delete this tree”, and type its name. All people, photos and notes are deleted for everyone, and nobody can bring them back.',
-          'You can download the family details first. If others still use the tree, hand it over to one of them instead.',
+          'Save a backup first; the same screen offers it. If others still use the tree, hand it over to one of them instead.',
         ],
       },
       {

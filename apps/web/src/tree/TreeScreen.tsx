@@ -27,6 +27,7 @@ import { forgetExplorerPrefs, TreeExplorer } from './TreeExplorer';
 import { useTreeSync } from './useTreeSync';
 import { importBlocker, type ImportBlocker } from '../import/eligibility';
 import type { ExternalPhoto } from '@ft/import-export/portable';
+import type { BackupPhoto } from '../backup/format';
 import { profilePhotoMap } from '../domain/photos';
 
 type Tab = 'tree' | 'people' | 'invite' | 'review';
@@ -44,6 +45,9 @@ const CopyPhotos = lazy(() => import('../media/CopyPhotos').then((m) => ({ defau
 const TreeNotes = lazy(() => import('./TreeNotes').then((m) => ({ default: m.TreeNotes })));
 const Members = lazy(() => import('./Members').then((m) => ({ default: m.Members })));
 const EndTree = lazy(() => import('./EndTree').then((m) => ({ default: m.EndTree })));
+const BackupDialog = lazy(() => import('../backup/SaveBackup').then((m) => ({ default: m.BackupDialog })));
+const ViewAs = lazy(() => import('./ViewAs').then((m) => ({ default: m.ViewAs })));
+const ViewAsPicker = lazy(() => import('./ViewAs').then((m) => ({ default: m.ViewAsPicker })));
 const SiblingOrder = lazy(() => import('./SiblingOrder').then((m) => ({ default: m.SiblingOrder })));
 /** Loaded when first opened; its to-do count is computed by the same lazily loaded module. */
 const TidyScreen = lazy(() => import('./TidyScreen').then((m) => ({ default: m.TidyScreen })));
@@ -92,7 +96,10 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [invitePerson, setInvitePerson] = useState<Id | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
+  const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[]; backup?: BackupPhoto[] } | null>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
+  /** Seeing the tree as someone else: picking whom, then as them. */
+  const [viewing, setViewing] = useState<'pick' | { personId: Id } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [siblingsOpen, setSiblingsOpen] = useState<{ personId?: Id } | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -231,6 +238,14 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
     );
   }
 
+  if (viewing && viewing !== 'pick' && state && admin && state.persons[viewing.personId]) {
+    return (
+      <Suspense fallback={<div className="center-page">{t('common.loading')}</div>}>
+        <ViewAs treeId={treeId} state={state} personId={viewing.personId} variant={variant} onClose={() => setViewing(null)} />
+      </Suspense>
+    );
+  }
+
   const tabs: Tab[] = ['tree', 'people', 'invite', 'review'];
 
   return (
@@ -311,7 +326,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
               ) : (
                 <p className="content muted">{t('tree.empty')}</p>
               )}
-              <AlbumStrip state={state} onAll={() => setNotesOpen(true)} />
+              <AlbumStrip state={state} canEdit={canEditOthers(role)} onAll={() => setNotesOpen(true)} />
             </>
           )
         ) : tab === 'people' ? (
@@ -355,6 +370,14 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
                 onSiblings: () => {
                   setMenuOpen(false);
                   setSiblingsOpen({});
+                },
+                onViewAs: () => {
+                  setMenuOpen(false);
+                  setViewing('pick');
+                },
+                onBackup: () => {
+                  setMenuOpen(false);
+                  setBackupOpen(true);
                 },
               }
             : {})}
@@ -401,6 +424,16 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setTab('tree');
             setCopyOpen({ photos: list });
           }}
+          onAddPhotos={(list) => {
+            setImportOpen(false);
+            forgetExplorerPrefs(userId, treeId);
+            setImportSeq((n) => n + 1);
+            setTab('tree');
+            setCopyOpen({ backup: list });
+          }}
+          onTerms={(terms) => {
+            submit({ type: 'batch', ops: terms.map((value) => ({ type: 'entity.put', entity: 'termOverride', value })) });
+          }}
           onTidy={() => {
             setImportOpen(false);
             forgetExplorerPrefs(userId, treeId);
@@ -422,6 +455,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             submit={submit}
             onClose={() => setCopyOpen(null)}
             {...(copyOpen.photos ? { initial: copyOpen.photos } : {})}
+            {...(copyOpen.backup ? { backup: copyOpen.backup } : {})}
           />
         </Suspense>
       )}
@@ -441,6 +475,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             treeId={treeId}
             treeName={treeName}
             role={role}
+            unsent={pending}
             onDone={async () => {
               await sync.forget().catch(() => {});
               forgetExplorerPrefs(userId, treeId);
@@ -449,6 +484,16 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             }}
             onClose={() => setEndOpen(false)}
           />
+        </Suspense>
+      )}
+      {backupOpen && state && (
+        <Suspense fallback={null}>
+          <BackupDialog treeId={treeId} treeName={treeName} unsent={pending} onClose={() => setBackupOpen(false)} />
+        </Suspense>
+      )}
+      {viewing === 'pick' && state && (
+        <Suspense fallback={null}>
+          <ViewAsPicker treeId={treeId} state={state} variant={variant} namer={namer} photos={photos} viewerPersonId={viewerPersonId} onPick={(pid) => setViewing({ personId: pid })} onClose={() => setViewing(null)} />
         </Suspense>
       )}
       {membersOpen && state && (
@@ -473,7 +518,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
       {askOpen && state && <AskAdmin me={me} treeId={treeId} treeName={treeName} state={state} namer={namer} onClose={() => setAskOpen(null)} {...askOpen} />}
       {notesOpen && state && (
         <Suspense fallback={null}>
-          <TreeNotes state={state} onClose={() => setNotesOpen(false)} />
+          <TreeNotes state={state} userId={userId} role={role} submit={submit} undo={undo} onClose={() => setNotesOpen(false)} />
         </Suspense>
       )}
 
@@ -498,7 +543,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setInvitePerson(pid);
             setTab('invite');
           }}
-          {...(isAdmin(role) ? { onSiblings: (pid: Id) => setSiblingsOpen({ personId: pid }) } : {})}
+          {...(isAdmin(role) ? { onSiblings: (pid: Id) => setSiblingsOpen({ personId: pid }), onViewAs: (pid: Id) => setViewing({ personId: pid }) } : {})}
           onAskAdmin={(pid) => setAskOpen({ personId: pid })}
           onboarding={onboarded === selectedId}
           onRootHere={(pid) => {
@@ -544,6 +589,8 @@ function TreeMenu({
   onNotes,
   onOrder,
   onSiblings,
+  onViewAs,
+  onBackup,
   onAskAdmin,
   onMembers,
   owner,
@@ -561,6 +608,8 @@ function TreeMenu({
   onOrder?(): void;
   /** Owner and admins only. */
   onSiblings?(): void;
+  onViewAs?(): void;
+  onBackup?(): void;
   /** Everyone else. */
   onAskAdmin?(): void;
   onMembers(): void;
@@ -601,6 +650,18 @@ function TreeMenu({
           <button type="button" className="menu-item" onClick={onOrder}>
             <Icon name="people" />
             {t('treeMenu.order')}
+          </button>
+        )}
+        {onViewAs && (
+          <button type="button" className="menu-item" onClick={onViewAs}>
+            <Icon name="person" />
+            {t('viewAs.title')}
+          </button>
+        )}
+        {onBackup && (
+          <button type="button" className="menu-item" onClick={onBackup}>
+            <Icon name="download" />
+            {t('backup.title')}
           </button>
         )}
         <button type="button" className="menu-item" disabled={!canCopyPhotos} onClick={onCopyPhotos} aria-describedby={canCopyPhotos ? undefined : 'tree-menu-copy-why'}>

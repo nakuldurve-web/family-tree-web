@@ -1,8 +1,9 @@
 /** Notes as read-only text with clickable web links (person panel, family notes). */
+import type { ReactNode } from 'react';
 import type { Note } from '@ft/core';
 import { Linkified } from './linkify';
 
-export function NoteList({ notes }: { notes: Note[] }) {
+export function NoteList({ notes, actions }: { notes: Note[]; actions?(n: Note): ReactNode }) {
   return (
     <ul className="note-list">
       {notes.map((n) => (
@@ -10,6 +11,7 @@ export function NoteList({ notes }: { notes: Note[] }) {
           <p className="note-body">
             <Linkified text={n.body} />
           </p>
+          {actions && <div className="note-actions">{actions(n)}</div>}
         </li>
       ))}
     </ul>

@@ -28,9 +28,11 @@ interface Props {
   onVariant(v: string): void;
   submit(body: OpBody): Op | null;
   undo(opId: string): Op | null;
+  /** Seeing the tree as someone else: only their word for the relationship, without buttons. */
+  readOnly?: boolean;
 }
 
-export function KinTerm({ state, userId, role, personId, name, term, variant, onVariant, submit, undo }: Props) {
+export function KinTerm({ state, userId, role, personId, name, term, variant, onVariant, submit, undo, readOnly }: Props) {
   const id = useId();
   const toast = useToast();
   const box = useRef<HTMLElement>(null);
@@ -91,7 +93,7 @@ export function KinTerm({ state, userId, role, personId, name, term, variant, on
                   )
                 }
               />
-            ) : (
+            ) : readOnly ? null : (
               <p className="kin-actions">
                 <button type="button" className="link-button" onClick={() => setEditing('relation')}>
                   {t(term.term ? 'term.correct' : 'term.add')}
@@ -120,7 +122,7 @@ export function KinTerm({ state, userId, role, personId, name, term, variant, on
           </select>
         </div>
       </div>
-      <div className="kin-answer kin-own" role="group" aria-labelledby={`${id}-o`}>
+      {!readOnly && <div className="kin-answer kin-own" role="group" aria-labelledby={`${id}-o`}>
         <h4 id={`${id}-o`}>{t('term.forPerson', { name })}</h4>
         {own && editing !== 'person' && <p className="kin-term">{own.term}</p>}
         <p className="muted small">{t(own ? 'term.forPersonSet' : 'term.forPersonHelp')}</p>
@@ -143,7 +145,7 @@ export function KinTerm({ state, userId, role, personId, name, term, variant, on
             )}
           </p>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

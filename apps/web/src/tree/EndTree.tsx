@@ -7,8 +7,9 @@ import { t } from '../i18n';
 import { Field, Modal } from '../ui/common';
 import { errorText } from '../ui/errors';
 import { useToast } from '../ui/toast';
+import { SaveBackup } from '../backup/SaveBackup';
 
-export function EndTree({ treeId, treeName, role, onDone, onClose }: { treeId: string; treeName: string; role: Role; onDone(): Promise<void>; onClose(): void }) {
+export function EndTree({ treeId, treeName, role, unsent, onDone, onClose }: { treeId: string; treeName: string; role: Role; unsent: number; onDone(): Promise<void>; onClose(): void }) {
   const id = useId();
   const toast = useToast();
   const [typed, setTyped] = useState('');
@@ -43,12 +44,10 @@ export function EndTree({ treeId, treeName, role, onDone, onClose }: { treeId: s
         {owner && (
           <>
             <p className="muted">{t('end.deleteInstead')}</p>
-            <div>
-              <a className="button button-secondary" href={`/trees/${encodeURIComponent(treeId)}/export?format=json`} download>
-                {t('end.download')}
-              </a>
-              <p className="muted small">{t('end.downloadHelp')}</p>
-            </div>
+            <section className="card stack" aria-label={t('backup.title')}>
+              <p>{t('end.backup')}</p>
+              <SaveBackup treeId={treeId} treeName={tree} unsent={unsent} />
+            </section>
             <Field label={t('end.type', { word })} htmlFor={`${id}-word`}>
               <input id={`${id}-word`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCorrect="off" spellCheck={false} />
             </Field>

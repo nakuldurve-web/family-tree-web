@@ -3339,3 +3339,27 @@ body:has(.viewer) .toasts {
 .menu-item-danger {
   color: var(--md-sys-color-error);
 }
+
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.25rem;
+}
+.view-as-bar {
+  grid-area: bar;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+.view-as-bar > div {
+  flex: 1 1 14rem;
+}
+.view-as-bar p {
+  margin: 0;
+}
