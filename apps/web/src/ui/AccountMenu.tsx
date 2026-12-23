@@ -81,6 +81,16 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
       <AppearanceSettings />
       <hr />
       <div className="stack">
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => {
+            onClose();
+            navigate('/help');
+          }}
+        >
+          {t('help.title')}
+        </button>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void out(false)}>
           <Icon name="logout" size={20} />
           {t('account.signOut')}

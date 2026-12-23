@@ -210,6 +210,15 @@ describe('resolveName: record choice', () => {
     expect(resolveName(onlyAlias, 'q', PLAIN_RULES).text).toBe('Bablu');
   });
 
+  it('preferKindBySex replaces preferKind for that sex only', () => {
+    const rules = { ...PLAIN_RULES, preferKind: ['married' as const, 'birth' as const], preferKindBySex: { male: ['birth' as const] } };
+    const s = multiKind();
+    expect(resolveName(s, 'p', rules).text).toBe('Sunita Chitnis');
+    s.persons.p!.sex = 'male';
+    expect(resolveName(s, 'p', rules).text).toBe('Sunita Gadkari');
+    expect(resolveName(s, 'p', rules, { kind: 'married' }).text).toBe('Sunita Chitnis');
+  });
+
   it('requested script, then rules.scripts order, then primary', () => {
     const s = multiKind();
     expect(resolveName(s, 'p', PLAIN_RULES, { script: 'Deva' }).text).toBe('सुनीता गडकरी');

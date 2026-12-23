@@ -9,6 +9,7 @@
  *   /t/:treeId                 a tree
  *   /t/:treeId/p/:personId     a tree with a person open
  *   /join/:code                an invitation
+ *   /help                      help and FAQ (/help#question; no sign-in needed)
  */
 import { useSyncExternalStore } from 'react';
 import { GOOGLE_SIGNIN_ERRORS, InviteCodeSchema, IdSchema, type GoogleSignInError } from '@ft/api-contract';
@@ -18,6 +19,7 @@ export type Route =
   | { name: 'signin'; next: string }
   | { name: 'tree'; treeId: string; personId?: string }
   | { name: 'join'; code: string }
+  | { name: 'help' }
   | { name: 'not-found' };
 
 /**
@@ -57,6 +59,7 @@ export function parseRoute(pathname: string, search = ''): Route {
   const [a, b, c, d] = segs.map(decode);
   if (segs.some((s) => decode(s) === null)) return { name: 'not-found' };
   if (a === 'signin' && segs.length === 1) return { name: 'signin', next: safeNext(q.get('next')) };
+  if (a === 'help' && segs.length === 1) return { name: 'help' };
   if (a === 'join' && segs.length === 2 && b && InviteCodeSchema.safeParse(b).success) return { name: 'join', code: b };
   if (a === 't' && b && IdSchema.safeParse(b).success) {
     if (segs.length === 2) return { name: 'tree', treeId: b };
@@ -76,6 +79,8 @@ export function routePath(r: Route): string {
       return r.personId ? `/t/${encodeURIComponent(r.treeId)}/p/${encodeURIComponent(r.personId)}` : `/t/${encodeURIComponent(r.treeId)}`;
     case 'join':
       return `/join/${encodeURIComponent(r.code)}`;
+    case 'help':
+      return '/help';
     case 'not-found':
       return '/';
   }

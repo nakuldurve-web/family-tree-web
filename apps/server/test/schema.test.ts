@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { uniqueEmail } from './helpers';
 
 const TABLES = [
+  'admin_messages',
   'audit_log',
   'consents',
   'email_codes',

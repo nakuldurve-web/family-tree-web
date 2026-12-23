@@ -1,11 +1,12 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import type { LivingStatus, Sex } from '@ft/core';
-import type { PersonInput } from '../domain/ops';
+import type { LivingStatus, NameKind, Sex } from '@ft/core';
+import type { OtherNameInput, PersonInput } from '../domain/ops';
 import { isoInputOf, parseIsoInput, type DateInput } from '../domain/dates';
 import { t, type MessageKey } from '../i18n';
 import { Field } from '../ui/common';
 
 const SEXES: Sex[] = ['female', 'male', 'other', 'unknown'];
+const OTHER_KINDS: NameKind[] = ['birth', 'married', 'alias', 'nickname', 'religious'];
 const LIVING: LivingStatus[] = ['living', 'deceased', 'unknown'];
 
 export const emptyPerson = (sex: Sex = 'unknown', living: LivingStatus = 'living'): PersonInput => ({
@@ -33,6 +34,7 @@ export function PersonForm({
   onSubmit,
   onCancel,
   lockSex,
+  autoMiddle,
 }: {
   initial: PersonInput;
   extras?: ReactNode;
@@ -41,17 +43,30 @@ export function PersonForm({
   onSubmit(input: PersonInput): void;
   onCancel(): void;
   lockSex?: boolean;
+  /** Middle name the tree fills in by itself when none is recorded. */
+  autoMiddle?: string;
 }) {
   const [v, setV] = useState<PersonInput>(initial);
   const [showOther, setShowOther] = useState(!!(initial.otherGiven || initial.otherSurname));
+  const [showMore, setShowMore] = useState(initial.others !== undefined || !!(initial.middle || initial.nickname));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const id = useId();
   const set = <K extends keyof PersonInput>(k: K, val: PersonInput[K]) => setV((x) => ({ ...x, [k]: val }));
+
+  const setOther = (i: number, patch: Partial<OtherNameInput>) => set('others', v.others?.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const removeOther = (i: number) =>
+    setV((x) => {
+      const gone = x.others?.[i]?.nameId;
+      return { ...x, others: x.others?.filter((_, j) => j !== i), ...(gone ? { removedNames: [...(x.removedNames ?? []), gone] } : {}) };
+    });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (v.given.trim() === '') errs.given = t('form.givenRequired');
+    v.others?.forEach((o, i) => {
+      if (o.given.trim() === '' && o.surname.trim() === '') errs[`other${i}`] = t('form.otherEmpty');
+    });
     const b = yearProblem(v.birth);
     if (b) errs.birth = b;
     const d = v.living === 'deceased' ? yearProblem(v.death) : null;
@@ -71,6 +86,59 @@ export function PersonForm({
           <input id={`${id}-surname`} value={v.surname} onChange={(e) => set('surname', e.target.value)} autoComplete="off" autoCapitalize="words" maxLength={200} />
         </Field>
       </div>
+      {!showMore ? (
+        <button type="button" className="link-button align-start" onClick={() => setShowMore(true)}>
+          + {t('form.moreNames')}
+        </button>
+      ) : (
+        <div className="grid-2">
+          <Field label={t('form.middle')} htmlFor={`${id}-middle`} {...(autoMiddle && !v.middle ? { help: t('form.middleAuto', { name: autoMiddle }) } : {})}>
+            <input id={`${id}-middle`} value={v.middle ?? ''} onChange={(e) => set('middle', e.target.value)} autoComplete="off" autoCapitalize="words" maxLength={200} />
+          </Field>
+          <Field label={t('form.nickname')} htmlFor={`${id}-nickname`} help={t('form.nicknameHelp')}>
+            <input id={`${id}-nickname`} value={v.nickname ?? ''} onChange={(e) => set('nickname', e.target.value)} autoComplete="off" autoCapitalize="words" maxLength={200} />
+          </Field>
+        </div>
+      )}
+      {v.others && (
+        <fieldset className="fieldset stack other-names">
+          <legend>{t('form.others')}</legend>
+          <p className="help">
+            {t('form.othersHelp')} {v.sex !== 'male' && t('form.othersMarried')}
+          </p>
+          {v.others.map((o, i) => (
+            <div key={o.nameId ?? `new-${i}`} className="other-name stack" role="group" aria-label={`${t('form.others')} ${i + 1}`}>
+              <Field label={t('form.otherKind')} htmlFor={`${id}-o${i}-kind`}>
+                <select id={`${id}-o${i}-kind`} value={o.kind} onChange={(e) => setOther(i, { kind: e.target.value as NameKind })}>
+                  {OTHER_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {t(`name.kind.${k}` as MessageKey)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div className="grid-2">
+                {(['given', 'middle', 'surname', 'nickname'] as const).map((f) => (
+                  <Field key={f} label={t(`form.${f}`)} htmlFor={`${id}-o${i}-${f}`}>
+                    <input id={`${id}-o${i}-${f}`} value={o[f]} onChange={(e) => setOther(i, { [f]: e.target.value })} autoComplete="off" autoCapitalize="words" maxLength={200} />
+                  </Field>
+                ))}
+              </div>
+              {errors[`other${i}`] && (
+                <p className="error-text" role="alert">
+                  {errors[`other${i}`]}
+                </p>
+              )}
+              <button type="button" className="link-button align-start" onClick={() => removeOther(i)}>
+                {t('form.otherRemove')}
+              </button>
+            </div>
+          ))}
+          <button type="button" className="link-button align-start" onClick={() => set('others', [...(v.others ?? []), { kind: v.sex === 'female' ? 'birth' : 'alias', given: v.given, middle: '', surname: '', nickname: '' }])}>
+            + {t('form.otherAdd')}
+          </button>
+        </fieldset>
+      )}
       {!showOther ? (
         <button type="button" className="link-button align-start" onClick={() => setShowOther(true)}>
           + {t('form.other')}

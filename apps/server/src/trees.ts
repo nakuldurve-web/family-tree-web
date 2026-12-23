@@ -73,12 +73,13 @@ async function destroyTree(env: Env, treeId: string): Promise<void> {
   }
 }
 
-/** Marks a directory row deleted and drops the tree's memberships and invites (one batch). */
+/** Marks a directory row deleted and drops the tree's memberships, invites and messages (one batch). */
 function directoryDeletion(db: D1Database, treeId: string, now: number, extra: D1PreparedStatement[] = []): Promise<unknown> {
   return db.batch([
     db.prepare("UPDATE trees SET status = 'deleted', name = '(deleted)', deleted_at = coalesce(deleted_at, ?) WHERE id = ?").bind(now, treeId),
     db.prepare('DELETE FROM memberships WHERE tree_id = ?').bind(treeId),
     db.prepare('DELETE FROM invites WHERE tree_id = ?').bind(treeId),
+    db.prepare('DELETE FROM admin_messages WHERE tree_id = ?').bind(treeId),
     ...extra,
   ]);
 }

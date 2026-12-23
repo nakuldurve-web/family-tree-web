@@ -474,6 +474,7 @@ describe('invite landing page', () => {
     expect(html).toMatch(/<meta property="og:title" content="[^"]*&lt;script&gt;/);
     expect(html).toMatch(/<meta property="og:description" content="[^"]*Ravi &quot;R&quot;/);
     expect(html).toContain(`href="${APP_ORIGIN}/?invite=${code}"`);
+    expect(html).toContain('you sign in with the Google (Gmail) account you already use');
     expect(html).not.toContain('Secretname');
     expect(html).not.toMatch(/<script/i);
     const csp = res.headers.get('Content-Security-Policy') ?? '';

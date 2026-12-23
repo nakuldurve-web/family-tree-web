@@ -219,8 +219,9 @@ describe('review metadata', () => {
 describe('names', () => {
   it('pack-level rules (hi, en-IN)', () => {
     expect(indiaPack.names).toMatchObject({
-      display: { full: ['honorific', 'given', 'middle', 'surname'], short: ['given'] },
+      display: { full: ['honorific', 'given', 'middle', 'father-name', 'husband-name', 'surname'], short: ['given'] },
       preferKind: ['married', 'birth'],
+      preferKindBySex: { male: ['birth'] },
       scripts: ['Deva', 'Latn'],
     });
     expect(indiaPack.names.computed).toBeUndefined();

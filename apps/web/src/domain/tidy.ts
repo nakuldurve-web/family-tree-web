@@ -388,9 +388,12 @@ function marriedOneOf(ix: Index, personId: Id, a: ProposedName, b: ProposedName)
   return parents.length > 0 ? 1 : 0;
 }
 
-/** Sets the kinds of a pair (married / birth) when the person has a spouse; otherwise the second is an alias. */
+/**
+ * Sets the kinds of a pair (married / birth) when the person has a spouse; otherwise the second
+ * is an alias. A man keeps his name when he marries, so his second name is never a married one.
+ */
 function assignKinds(ix: Index, personId: Id, first: ProposedName, second: ProposedName): void {
-  if ((ix.spouses.get(personId) ?? []).length === 0) {
+  if ((ix.spouses.get(personId) ?? []).length === 0 || ix.state.persons[personId]?.sex === 'male') {
     second.kind = 'alias';
     second.middleType = middleTypeFor('alias');
     return;
@@ -488,6 +491,8 @@ function nicknameItem(nc: NameCtx, nameId: Id): NameItem | null {
   const asNick: NameProposal = { id: 'nickname', names: [keep] };
   // Another name in the tree has it as a surname: most likely a surname here too.
   const surnameLike = (nc.surnames.get(fold(nick)) ?? 0) > 0;
+  const man = ix.state.persons[rec.personId]?.sex === 'male';
+  if (man && !surnameLike) return null; // "Anant Joshi (Dada)": nothing to ask.
   return {
     section: 'names',
     key: `name:${rec.id}`,
@@ -495,7 +500,7 @@ function nicknameItem(nc: NameCtx, nameId: Id): NameItem | null {
     nameId: rec.id,
     reason: 'nickname',
     text: nameText(rec.parts),
-    proposals: surnameLike ? [split, asNick] : [asNick, split],
+    proposals: surnameLike && !man ? [split, asNick] : [asNick, split],
   };
 }
 
@@ -532,7 +537,7 @@ function aliasKindItem(nc: NameCtx, nameId: Id): NameItem | null {
   const { ix } = nc;
   const rec = ix.state.names[nameId];
   if (!rec || rec.kind !== 'alias' || rec.variantOf !== undefined || rec.primary) return null;
-  if ((ix.spouses.get(rec.personId) ?? []).length === 0) return null;
+  if ((ix.spouses.get(rec.personId) ?? []).length === 0 || ix.state.persons[rec.personId]?.sex === 'male') return null;
   const main = primaryNameOf(ix.state, rec.personId);
   if (!main || main.id === rec.id || main.kind === 'alias') return null;
   const alt = proposedOf(rec.parts, rec.kind, rec.id);

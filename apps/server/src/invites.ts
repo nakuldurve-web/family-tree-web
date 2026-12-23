@@ -250,7 +250,7 @@ export function escapeHtml(s: string): string {
 export const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const STYLE =
-  'body{font-family:system-ui,sans-serif;margin:0;padding:2rem 1rem;background:#f7f5f0;color:#222}main{max-width:32rem;margin:0 auto;background:#fff;padding:2rem;border-radius:12px}h1{font-size:1.5rem;margin-top:0}a.button{display:inline-block;padding:.75rem 1.25rem;background:#2f5d50;color:#fff;border-radius:8px;text-decoration:none}';
+  'body{font-family:system-ui,sans-serif;margin:0;padding:2rem 1rem;background:#f7f5f0;color:#222}main{max-width:32rem;margin:0 auto;background:#fff;padding:2rem;border-radius:12px}h1{font-size:1.5rem;margin-top:0}a.button{display:inline-block;padding:.75rem 1.25rem;background:#2f5d50;color:#fff;border-radius:8px;text-decoration:none}.small{font-size:.95rem;line-height:1.5;color:#444}';
 
 function page(status: number, title: string, meta: Record<string, string>, body: string): Response {
   const metaTags = Object.entries(meta)
@@ -298,7 +298,7 @@ export function registerInviteLandingPage(app: Hono<AppEnv>): void {
     const link = `${appOrigin(c.env)}/?invite=${encodeURIComponent(code)}`;
     const body = preview.expired
       ? `<h1>${tree}</h1>\n<p>This invitation from ${inviter} has expired or has been used up. Ask for a new link.</p>`
-      : `<h1>${tree}</h1>\n<p>${inviter} invited you to join this family tree.</p>\n<p><a class="button" href="${escapeHtml(link)}">Open the invitation</a></p>`;
+      : `<h1>${tree}</h1>\n<p>${inviter} invited you to join this family tree. You will be able to see your relatives, and add or check details.</p>\n<p><a class="button" href="${escapeHtml(link)}">Open the invitation</a></p>\n<p class="small">Next, you sign in with the Google (Gmail) account you already use. It takes about a minute, there is nothing to install, and no payment or card details are asked for. If the sender’s name is not someone you know, close this page.</p>`;
     return page(200, `Join ${preview.treeName}`, { 'og:type': 'website', 'og:title': `Join ${preview.treeName}`, 'og:description': description }, body);
   });
 }

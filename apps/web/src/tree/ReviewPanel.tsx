@@ -1,9 +1,11 @@
+import type { AdminMessage } from '@ft/api-contract';
 import type { Id, Op, OpBody, Role, TreeState, UserId } from '@ft/core';
 import type { Namer } from '../domain/culture';
 import { decideClaimOp, decideSuggestionOp } from '../domain/ops';
 import { canReview, isAdmin } from '../domain/roles';
 import { summarizeOps } from '../domain/summary';
 import type { TidyCounts, TidySection } from '../domain/tidy';
+import { mailtoHref } from '../domain/profile';
 import { t, type MessageKey } from '../i18n';
 
 /** Pending suggestions and claims the viewer can act on (and their own suggestions). */
@@ -23,6 +25,9 @@ export function ReviewPanel({
   onSelect,
   tidyCounts,
   onTidy,
+  treeName,
+  messages,
+  onMessageDone,
 }: {
   state: TreeState;
   userId: UserId;
@@ -33,6 +38,10 @@ export function ReviewPanel({
   /** Details left to check (null while counting); with onTidy, only for those who may tidy up. */
   tidyCounts?: TidyCounts | null;
   onTidy?(section: TidySection): void;
+  treeName: string;
+  /** Members' messages (empty unless the viewer is an admin). */
+  messages: AdminMessage[];
+  onMessageDone(id: string): void;
 }) {
   const member = (u: UserId) => state.members[u]?.displayName || t('review.someone');
   const suggestions = Object.values(state.suggestions)
@@ -48,7 +57,43 @@ export function ReviewPanel({
   return (
     <div className="content narrow stack">
       <h2>{t('review.title')}</h2>
-      {reviewable.length === 0 && claims.length === 0 && mine.length === 0 && <p className="muted">{t(gapTotal > 0 ? 'review.noSuggestions' : 'review.none')}</p>}
+      {reviewable.length === 0 && claims.length === 0 && mine.length === 0 && messages.length === 0 && <p className="muted">{t(gapTotal > 0 ? 'review.noSuggestions' : 'review.none')}</p>}
+
+      {messages.length > 0 && (
+        <section className="stack">
+          <h3>{t('review.messages')}</h3>
+          {messages.map((m) => {
+            const mail = mailtoHref(m.fromEmail);
+            const about = m.personId && state.persons[m.personId]?.deletedAt === undefined && state.persons[m.personId] ? m.personId : null;
+            return (
+              <div key={m.id} className="card review-card">
+                <p className="muted small">
+                  {m.fromName || t('review.someone')} · {new Date(m.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                </p>
+                {about && (
+                  <p>
+                    {t('review.messageAbout')}{' '}
+                    <button type="button" className="link-button person-name" onClick={() => onSelect(about)}>
+                      {namer(about) || t('tree.noName')}
+                    </button>
+                  </p>
+                )}
+                <p className="message-text">{m.text}</p>
+                <div className="row-end">
+                  {mail && (
+                    <a className="button button-secondary" href={`${mail}?subject=${encodeURIComponent(treeName)}`}>
+                      {t('review.messageReply')}
+                    </a>
+                  )}
+                  <button type="button" className="button" onClick={() => onMessageDone(m.id)}>
+                    {t('review.messageDone')}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       {claims.length > 0 && (
         <section className="stack">

@@ -3245,3 +3245,64 @@ body:has(.viewer) .toasts {
   min-height: var(--tap);
   padding: 0.25rem 1rem 0.25rem 0.85rem;
 }
+
+/* ── help, invitation steps, messages, other names ── */
+.help h2 {
+  margin: 28px 0 8px;
+  scroll-margin-top: 80px;
+}
+.help .chip {
+  text-decoration: none;
+}
+.faq {
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  scroll-margin-top: 80px;
+}
+.faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 4px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary .icon {
+  flex: none;
+  transform: rotate(90deg);
+}
+.faq[open] summary .icon {
+  transform: rotate(-90deg);
+}
+.faq-body {
+  padding: 0 4px 12px;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.faq-body ol,
+.join-steps ol {
+  margin: 0 0 12px;
+  padding-left: 24px;
+}
+.faq-body li,
+.join-steps li {
+  margin-bottom: 8px;
+}
+.join-steps h2 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+.message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.other-name + .other-name {
+  padding-top: 12px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}

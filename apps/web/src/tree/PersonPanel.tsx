@@ -1,6 +1,6 @@
 import { Fragment, useId, useMemo, useState } from 'react';
 import type { Id, Op, OpBody, Role, Sex, TreeState, UserId } from '@ft/core';
-import { createKinship, type Namer } from '../domain/culture';
+import { computedMiddleOf, createKinship, shownNameOf, type Namer } from '../domain/culture';
 import { eventOf, formatDate, lifeYears } from '../domain/dates';
 import {
   addChildOp,
@@ -67,6 +67,8 @@ interface Props {
   onInvite?(personId: Id): void;
   /** "Start the tree from …": the current tree view starts from this person. */
   onRootHere?(personId: Id): void;
+  /** "Message the admin" about this person: for members who are not admins. */
+  onAskAdmin?(personId: Id): void;
   /** "Change siblings order": for those who may, when there are brothers or sisters. */
   onSiblings?(personId: Id): void;
   /** Shown right after "start with yourself". */
@@ -93,6 +95,8 @@ export function PersonPanel(props: Props) {
   const birth = eventOf(state, personId, 'birth');
   const death = eventOf(state, personId, 'death');
   const primary = primaryNameOf(state, personId);
+  const shownId = shownNameOf(state, personId, variant);
+  const nickname = primary?.parts.filter((x) => x.type === 'nickname').map((x) => x.value).join(' ');
   const variantName = primary ? variantNameOf(state, personId, primary.id) : undefined;
   const parents = birthLinksOf(state, personId).map((l) => state.persons[l.parentId]);
   const hasFather = parents.some((x) => x && !x.placeholder && x.sex === 'male');
@@ -219,6 +223,12 @@ export function PersonPanel(props: Props) {
                 <dd>{formatDate(death.date)}</dd>
               </>
             )}
+            {nickname && (
+              <>
+                <dt>{t('person.nickname')}</dt>
+                <dd>{nickname}</dd>
+              </>
+            )}
             {variantName && (
               <>
                 <dt>{t('person.alsoWritten')}</dt>
@@ -320,6 +330,11 @@ export function PersonPanel(props: Props) {
               {p.placeholder ? t('person.fillIn') : t('person.edit')}
             </button>
           )}
+          {props.onAskAdmin && !isAdmin(role) && (
+            <button type="button" className="button button-secondary" onClick={() => props.onAskAdmin?.(personId)}>
+              {t('ask.title')}
+            </button>
+          )}
           {props.onInvite && isAdmin(role) && !p.placeholder && !p.claimedBy && (
             <button type="button" className="button button-secondary" onClick={() => props.onInvite?.(personId)}>
               {t('person.invite', { name: namer(personId) || name })}
@@ -336,7 +351,8 @@ export function PersonPanel(props: Props) {
       {form?.kind === 'edit' && (
         <Modal title={t('form.titleEdit', { name })} onClose={() => setForm(null)}>
           <PersonForm
-            initial={p.placeholder ? { ...emptyPerson(p.sex, 'unknown'), surname: '' } : personInputOf(state, personId)}
+            initial={p.placeholder ? { ...emptyPerson(p.sex, 'unknown'), surname: '' } : personInputOf(state, personId, shownId)}
+            autoMiddle={p.placeholder ? '' : computedMiddleOf(state, personId, variant, shownId)}
             onCancel={() => setForm(null)}
             onSubmit={(input) => run(() => ({ op: editPersonOp(ctx(), personId, input) }))}
           />

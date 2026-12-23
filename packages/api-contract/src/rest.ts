@@ -416,6 +416,32 @@ export type InviteSummary = z.infer<typeof InviteSummarySchema>;
 /** Invites of a tree that were not revoked, newest first (at most 100). */
 export const InviteListResponseSchema = z.array(InviteSummarySchema).max(100);
 
+/** Longest message to a tree's admins, and how many open ones they are shown (oldest first). */
+export const MAX_ADMIN_MESSAGE = 2000;
+export const MAX_ADMIN_MESSAGES = 100;
+
+/** A member's message to the tree's owner and admins, about a person if they say so. */
+export const AdminMessageRequestSchema = z
+  .object({ text: z.string().trim().min(1, 'write a message').max(MAX_ADMIN_MESSAGE), personId: IdSchema.optional() })
+  .strict();
+export const AdminMessageResponseSchema = z.object({ messageId: IdSchema }).strict();
+export const MessageIdParamsSchema = z.object({ id: IdSchema, messageId: IdSchema }).strict();
+
+/** An open message as the tree's admins see it; the address is there so they can reply. */
+export const AdminMessageSchema = z
+  .object({
+    id: IdSchema,
+    fromUserId: IdSchema,
+    fromName: DisplayNameSchema,
+    fromEmail: z.string().max(320),
+    personId: IdSchema.optional(),
+    text: z.string().max(MAX_ADMIN_MESSAGE),
+    createdAt: MillisSchema,
+  })
+  .strict();
+export type AdminMessage = z.infer<typeof AdminMessageSchema>;
+export const AdminMessageListSchema = z.array(AdminMessageSchema).max(MAX_ADMIN_MESSAGES);
+
 export const InviteParamsSchema = z.object({ code: InviteCodeSchema }).strict();
 
 /** Public landing-page preview: only what an invitee needs to decide (no tree data). */
@@ -845,6 +871,39 @@ export const ROUTES = {
     path: '/trees/:id/invites/:inviteId',
     auth: 'session',
     params: InviteIdParamsSchema,
+    query: null,
+    request: null,
+    response: OkResponseSchema,
+    responseType: 'json',
+  },
+  /** Any member: a message the owner and admins read in the app. */
+  sendAdminMessage: {
+    method: 'POST',
+    path: '/trees/:id/messages',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: AdminMessageRequestSchema,
+    response: AdminMessageResponseSchema,
+    responseType: 'json',
+  },
+  /** Admins and the owner only. */
+  listAdminMessages: {
+    method: 'GET',
+    path: '/trees/:id/messages',
+    auth: 'session',
+    params: TreeParamsSchema,
+    query: null,
+    request: null,
+    response: AdminMessageListSchema,
+    responseType: 'json',
+  },
+  /** Admins and the owner only: done with; the message is deleted. */
+  closeAdminMessage: {
+    method: 'DELETE',
+    path: '/trees/:id/messages/:messageId',
+    auth: 'session',
+    params: MessageIdParamsSchema,
     query: null,
     request: null,
     response: OkResponseSchema,

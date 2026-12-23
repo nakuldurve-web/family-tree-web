@@ -7,6 +7,7 @@ import { registerExportRoutes } from './export';
 import { ApiRouter } from './http/router';
 import { registerImportRoutes } from './import';
 import { registerInviteRoutes } from './invites';
+import { registerMessageRoutes } from './messages';
 import { registerMediaRoutes } from './media';
 import { registerMeRoutes } from './me';
 import { registerPublicRoutes } from './public';
@@ -20,6 +21,7 @@ export function buildApiRouter(): ApiRouter {
   registerGooglePhotoRoutes(api);
   registerTreeRoutes(api);
   registerInviteRoutes(api);
+  registerMessageRoutes(api);
   registerMediaRoutes(api);
   registerRemoteMediaRoutes(api);
   registerExportRoutes(api);

@@ -20,7 +20,7 @@ import {
 import { albumsOf, embedUrlOf } from '../src/domain/albums';
 import { familyOf, siblingFamilies, siblingOrderOp } from '../src/domain/siblings';
 import { Fam } from './fixtures/family';
-import { createKinship, createNamer } from '../src/domain/culture';
+import { createKinship, createNamer, computedMiddleOf, shownNameOf } from '../src/domain/culture';
 import { summarizeOps } from '../src/domain/summary';
 
 const OWNER = 'u-owner';
@@ -209,6 +209,59 @@ describe('editing', () => {
     s = commit(s, op!);
     expect(createNamer(s, 'india/en-IN')(me)).toBe('Asha Deshpande');
     expect(personInputOf(s, me)).toMatchObject({ surname: 'Deshpande', otherGiven: 'आशा', birth: { year: 1990, month: 5, day: 12 } });
+  });
+
+  /** Anant, married, son of Govind: his nickname was once filed as a married surname. */
+  function nicknameAsSurname() {
+    let { s, me } = familyWithSelf();
+    const dad = addParentOp(ctxFor(s), me, person('Anant', 'Joshi', 'male'));
+    s = commit(s, dad.op);
+    const id = dad.personId;
+    s = commit(s, addParentOp(ctxFor(s), id, person('Govind', 'Joshi', 'male')).op);
+    s = commit(s, addSpouseOp(ctxFor(s), id, person('Kamala', 'Joshi', 'female')).op);
+    s = commit(s, { type: 'entity.put', entity: 'name', value: { id: 'wrong', personId: id, kind: 'married', script: 'Latn', primary: false, parts: [{ type: 'given', value: 'Anant' }, { type: 'surname', value: 'Nana' }] } });
+    return { s, id };
+  }
+
+  it('shows a man under his own name, and a wrong second name can be removed and kept as a nickname', () => {
+    let { s, id } = nicknameAsSurname();
+    for (const v of ['india/mr', 'india/hi', 'india/en-IN']) expect(createNamer(s, v)(id)).not.toMatch(/Nana|नाना/);
+    const input = personInputOf(s, id, shownNameOf(s, id, 'india/mr'));
+    expect(input).toMatchObject({ given: 'Anant', surname: 'Joshi', middle: '', nickname: '', others: [{ nameId: 'wrong', kind: 'married', surname: 'Nana' }] });
+    expect(computedMiddleOf(s, id, 'india/mr', input.nameId ?? null)).toBe('Govind');
+    expect(editPersonOp(ctxFor(s), id, input)).toBeNull();
+    s = commit(s, editPersonOp(ctxFor(s), id, { ...input, nickname: 'Nana', others: [], removedNames: ['wrong'] })!);
+    expect(s.names.wrong?.deletedAt).toBe(NOW);
+    expect(personInputOf(s, id)).toMatchObject({ surname: 'Joshi', nickname: 'Nana', others: [] });
+  });
+
+  it('opens on the name the tree shows, so correcting a married name changes the tree', () => {
+    let { s, me } = familyWithSelf();
+    s = commit(s, { type: 'entity.put', entity: 'name', value: { id: 'wed', personId: me, kind: 'married', script: 'Latn', primary: false, parts: [{ type: 'honorific', value: 'Dr.' }, { type: 'given', value: 'Asha' }, { type: 'surname', value: 'Ptil' }] } });
+    const input = personInputOf(s, me, shownNameOf(s, me, 'india/en-IN'));
+    expect(input).toMatchObject({ nameId: 'wed', surname: 'Ptil', others: [{ kind: 'birth', surname: 'Kulkarni' }] });
+    s = commit(s, editPersonOp(ctxFor(s), me, { ...input, surname: 'Patil', middle: 'Vikram' })!);
+    expect(s.names.wed?.parts).toEqual([
+      { type: 'honorific', value: 'Dr.' },
+      { type: 'given', value: 'Asha' },
+      { type: 'husband-name', value: 'Vikram' },
+      { type: 'surname', value: 'Patil' },
+    ]);
+    expect(createNamer(s, 'india/en-IN')(me)).toBe('Dr. Asha Vikram Patil');
+
+    // The birth name goes; the married one becomes the main name. Then a new other name is added.
+    const birthId = input.others?.[0]?.nameId as string;
+    s = commit(s, editPersonOp(ctxFor(s), me, { ...personInputOf(s, me, 'wed'), others: [{ kind: 'alias', given: 'Ashu', middle: '', surname: '', nickname: '' }], removedNames: [birthId] })!);
+    expect(s.names.wed?.primary).toBe(true);
+    expect(personInputOf(s, me)).toMatchObject({ nameId: 'wed', others: [{ kind: 'alias', given: 'Ashu' }] });
+    expect(() => editPersonOp(ctxFor(s), me, { ...input, nameId: birthId })).toThrow(/changed by someone else/);
+  });
+
+  it('a typed middle name shows in every language', () => {
+    let { s, me } = familyWithSelf();
+    s = commit(s, editPersonOp(ctxFor(s), me, { ...personInputOf(s, me), middle: 'Ravindra' })!);
+    expect(createNamer(s, 'india/en-IN')(me)).toBe('Asha Ravindra Kulkarni');
+    expect(createNamer(s, 'india/mr')(me)).toContain('Ravindra');
   });
 
   it('marks someone deceased with a death year, and clears a birth date', () => {

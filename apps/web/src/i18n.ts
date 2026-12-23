@@ -77,6 +77,23 @@ const en = {
   'role.help.contributor': 'suggests changes; an admin or editor reviews them',
   'role.help.viewer': 'can see the tree and edit only their own profile',
 
+  'help.title': 'Help and questions',
+  'help.intro': 'Tap a question to see the answer.',
+  'help.topics': 'Topics',
+
+  'ask.title': 'Message the admin',
+  'ask.admin': 'The admin of this family tree is {names}.',
+  'ask.admins': 'The admins of this family tree are {names}.',
+  'ask.about': 'About {name}',
+  'ask.message': 'Your message',
+  'ask.placeholder': 'For example: the birth year is wrong, it should be 1952.',
+  'ask.seen': 'The admins read this in the app. They see your name and email address ({email}) so they can answer you.',
+  'ask.send': 'Send',
+  'ask.sending': 'Sending…',
+  'ask.sent': 'Sent. The admins will see it in the app.',
+  'ask.whatsapp': 'Send on WhatsApp',
+  'ask.whatsappText': 'About our family tree “{tree}”:',
+
   'account.menu': 'Account',
   'account.signedInAs': 'Signed in as {email}',
   'account.changeName': 'Change your name',
@@ -337,6 +354,7 @@ const en = {
   'person.deleted': '{name} was deleted',
   'person.placeholder': 'This is a stand-in for an unknown parent, so that brothers and sisters share parents. Add details to fill it in.',
   'person.fillIn': 'Add details',
+  'person.nickname': 'Nickname',
   'person.contributorNote': 'Your changes are sent to an admin or editor for review.',
   'person.viewerNote': 'You can view this tree. Ask an admin if you want to edit it.',
 
@@ -345,6 +363,18 @@ const en = {
   'form.titleAdd': 'Add {relation} of {name}',
   'form.given': 'First name',
   'form.surname': 'Surname',
+  'form.middle': 'Middle name',
+  'form.middleAuto': 'Shown as “{name}”, taken from the family tree. Fill in only to show something else.',
+  'form.nickname': 'Nickname',
+  'form.nicknameHelp': 'Such as Bhau or Tai. Not shown on the tree.',
+  'form.moreNames': 'Middle name or nickname',
+  'form.others': 'Other names',
+  'form.othersHelp': 'A birth or married name, or another name this person is known by.',
+  'form.othersMarried': 'For a woman, the tree shows the married name if there is one.',
+  'form.otherKind': 'Type of name',
+  'form.otherAdd': 'Add another name',
+  'form.otherRemove': 'Remove this name',
+  'form.otherEmpty': 'Enter a name, or remove it.',
   'form.other': 'Name in another script',
   'form.otherHelp': 'For example in Devanagari (आशा कुलकर्णी). Optional.',
   'form.otherGiven': 'First name (other script)',
@@ -414,16 +444,31 @@ const en = {
   'review.claims': 'People who say “this is me”',
   'review.claim': '{user} says they are',
   'review.mine': 'Your suggestions',
+  'review.messages': 'Messages from family members',
+  'review.messageAbout': 'About',
+  'review.messageReply': 'Reply by email',
+  'review.messageDone': 'Done',
+  'review.messageClosed': 'Message removed',
   'review.hiddenOps': '{n} more changes you cannot see',
   'review.someone': 'A member',
 
   'join.title': 'Invitation',
   'join.invited': '{inviter} invited you to join “{tree}”.',
-  'join.asRole': 'You will be able to: {role}.',
+  'join.can.viewer': 'You can see the tree and fill in your own details.',
+  'join.can.contributor': 'You can see the tree, and suggest additions and corrections for an admin to approve.',
+  'join.can.editor': 'You can see the tree, and add and correct anyone’s details.',
+  'join.can.admin': 'You can see and change everything in the tree, and invite others.',
   'join.isThisYou': 'The invitation is for {person}. Is this you?',
   'join.signIn': 'Sign in to join',
   'join.accept': 'Join the tree',
   'join.accepting': 'Joining…',
+  'join.otherSignIn': 'Sign in another way',
+  'join.next': 'What happens next',
+  'join.next.google': 'Google’s own page opens.',
+  'join.next.choose': 'Tap your name or Gmail address there. If Google asks for a password, it is your usual Gmail password.',
+  'join.next.back': 'You come back here. Tap “Join the tree” to see your family.',
+  'join.next.safe': 'We never see your password, emails, contacts or Google Photos. Google shares only your name, email address and profile photo with us.',
+  'join.next.help': 'Need help?',
   'join.expired': 'This invitation has expired or has been used up. Ask for a new link.',
   'join.invalid': 'This invitation link is not valid. It may have been mistyped or withdrawn.',
   'join.claimPending': 'You joined. An admin will confirm that you are {person}.',
@@ -658,6 +703,8 @@ const en = {
 
 export type MessageKey = keyof typeof en;
 export type Messages = Record<MessageKey, string>;
+/** Every UI string, for tests that check texts naming them. */
+export const STRINGS: Readonly<Messages> = en;
 
 const catalogs: Record<string, Messages> = { en };
 let active: Messages = en;

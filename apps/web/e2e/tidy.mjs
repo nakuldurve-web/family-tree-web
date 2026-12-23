@@ -169,7 +169,7 @@ async function main() {
     const before = await sectionCounts(page);
     step(`overview: ${JSON.stringify(before)}`);
     check(before['Male or female'] >= 5, 'several people with sex unknown');
-    check(before['Names'] >= 3, 'bracket, nickname and long-name items');
+    check(before['Names'] === 2, 'bracket and long-name items; a man’s nickname is not questioned');
     check(before['Marriages'] === 3, 'three current marriages');
     check(before['Living or deceased'] === 9, 'everyone living-or-deceased unknown');
     check(before['Birth dates'] === 9, 'nobody has a birth date');
@@ -206,6 +206,9 @@ async function main() {
     // ── names ──
     await openSection(page, 'Names');
     await listMode(page);
+    await card(page, 'Yamuna').first().waitFor();
+    check((await page.getByText('“Dada” is stored as a nickname').count()) === 0, 'Keshav “(Dada)” is not asked about');
+    step('names: Keshav keeps "Dada" as a nickname without being asked');
     await snap(page, 'names-list');
     const yamuna = card(page, 'Yamuna');
     await yamuna.locator('.tidy-names').getByText('Married name', { exact: true }).waitFor();
@@ -226,11 +229,6 @@ async function main() {
     await kusum.getByRole('button', { name: 'Accept', exact: true }).click();
     await kusum.waitFor({ state: 'detached' });
     step('names: Kusum (four words) split and edited, then accepted');
-    const keshav = card(page, 'Keshav');
-    await keshav.getByText('Keep as nickname').waitFor();
-    await keshav.getByRole('button', { name: 'Accept', exact: true }).click();
-    await keshav.waitFor({ state: 'detached' });
-    step('names: Keshav keeps "Dada" as a nickname (no change; settled on this device)');
     await backToSections(page);
 
     // ── marriages ──

@@ -396,6 +396,12 @@ alongside it.
    ```
 6. Reload the app. The sign-in page now offers **Sign in with Google**.
 
+**Before you invite family:** open the consent screen's **Audience** page and choose
+**Publish app**, so its status is **In production**. While it is **Testing**, an invited
+relative who is not on the test-user list may be refused ("Access blocked") or see a warning.
+The app asks only for `openid`, `email` and `profile`, which are not sensitive scopes, so no
+scope review is needed; Google may ask for a brand check before it shows a logo.
+
 If Google shows "Access blocked" or "app has not completed the Google verification
 process", the account is not on the test-user list. A `redirect_uri_mismatch` error means
 the redirect URI in step 4 does not exactly match your address plus

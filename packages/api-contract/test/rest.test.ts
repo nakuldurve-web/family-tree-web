@@ -346,6 +346,9 @@ describe('route table', () => {
         'DELETE /me',
         'GET /trees/:id/invites',
         'DELETE /trees/:id/invites/:inviteId',
+        'POST /trees/:id/messages',
+        'GET /trees/:id/messages',
+        'DELETE /trees/:id/messages/:messageId',
         // Profile and session additions.
         'POST /me',
         'POST /auth/logout-all',
@@ -473,6 +476,9 @@ const ROUTE_EXAMPLES: { [N in RouteName]: Example } = {
   deleteAccount: { response: { ok: true } },
   listInvites: { response: [{ id: 'inv-1', role: 'viewer', expiresAt: NOW, maxUses: 1, uses: 0, autoApprove: false, createdAt: NOW, expired: false }] },
   revokeInvite: { response: { ok: true } },
+  sendAdminMessage: { request: { text: 'Please correct my name', personId: 'p1' }, response: { messageId: 'msg-1' } },
+  listAdminMessages: { response: [{ id: 'msg-1', fromUserId: 'u1', fromName: 'Asha', fromEmail: 'asha@example.com', personId: 'p1', text: 'Please correct my name', createdAt: NOW }] },
+  closeAdminMessage: { response: { ok: true } },
   importTree: {
     request: {
       source: 'gedcom',

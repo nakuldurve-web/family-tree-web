@@ -12,6 +12,8 @@ describe('parseRoute', () => {
     expect(parseRoute('/t/tree-1/')).toEqual({ name: 'tree', treeId: 'tree-1' });
     expect(parseRoute('/t/tree-1/p/person_2')).toEqual({ name: 'tree', treeId: 'tree-1', personId: 'person_2' });
     expect(parseRoute(`/join/${CODE}`)).toEqual({ name: 'join', code: CODE });
+    expect(parseRoute('/help')).toEqual({ name: 'help' });
+    expect(parseRoute('/help/more')).toEqual({ name: 'not-found' });
   });
 
   it('reads the invite and sign-in error links the server sends', () => {
@@ -36,6 +38,7 @@ describe('parseRoute', () => {
       { name: 'tree' as const, treeId: 't1' },
       { name: 'tree' as const, treeId: 't1', personId: 'p1' },
       { name: 'join' as const, code: CODE },
+      { name: 'help' as const },
       { name: 'signin' as const, next: '/t/t1' },
     ]) {
       const path = routePath(r);

@@ -320,6 +320,23 @@ describe('names', () => {
     expect(it.proposals[1]?.names[1]?.kind).toBe('alias');
   });
 
+  it('never proposes a married surname for a man, and does not ask about a plain nickname', () => {
+    const tree = (nick: string) =>
+      new Tree()
+        .person('dad', 'Govind Joshi', { sex: 'male' })
+        .person('anant', [{ type: 'given', value: 'Anant' }, { type: 'surname', value: 'Joshi' }, { type: 'nickname', value: nick }], { sex: 'male' })
+        .child('anant', 'dad')
+        .person('kamala', 'Kamala Joshi', { sex: 'female' })
+        .person('x', 'Mohan Nana', { sex: 'male' })
+        .union('u', 'anant', 'kamala')
+        .check();
+    expect(find(tree('Dada')).names).toEqual([]);
+    // Someone else has the word as a surname: still a nickname first, and never "married".
+    const it = item(tree('Nana'), 'n-anant');
+    expect(it.proposals.map((p) => p.id)).toEqual(['nickname', 'split']);
+    expect(it.proposals[1]?.names.map((n) => n.kind)).toEqual(['birth', 'alias']);
+  });
+
   it('handles née, brackets in the given name, a whole name in brackets and honorifics', () => {
     const s = new Tree()
       .person('a', [

@@ -57,6 +57,8 @@ export const RATE_LIMITS = {
   createTreePerUser: { name: 'tree-create-user', limit: 20, windowMs: DAY },
   /** Invites one user creates. */
   createInvitePerUser: { name: 'invite-create-user', limit: 200, windowMs: DAY },
+  /** Messages one member sends to their trees' admins. */
+  adminMessagePerUser: { name: 'admin-message-user', limit: 20, windowMs: DAY },
   /** Public invite previews and landing pages from one client (invite codes have 144 random bits; this limits scraping). */
   invitePreviewPerIp: { name: 'invite-preview-ip', limit: 60, windowMs: HOUR },
   /** Invite acceptances by one user. */

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@ft/core';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { createCalls, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp, importOrderOp } from '../domain/ops';
 import { nameFromAccount } from '../domain/profile';
@@ -15,6 +15,8 @@ import { Icon, type IconName } from '../ui/Icon';
 import { errorText } from '../ui/errors';
 import { useToast } from '../ui/toast';
 import { AlbumStrip } from './AlbumStrip';
+import { AskAdmin } from './AskAdmin';
+import type { AdminMessage } from '@ft/api-contract';
 import { InvitePanel } from './InvitePanel';
 import { PeopleList } from './PeopleList';
 import { PersonForm, emptyPerson } from './PersonForm';
@@ -81,6 +83,8 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [siblingsOpen, setSiblingsOpen] = useState<{ personId?: Id } | null>(null);
+  const [askOpen, setAskOpen] = useState<{ personId?: Id } | null>(null);
+  const [messages, setMessages] = useState<AdminMessage[]>([]);
   const [tidyOpen, setTidyOpen] = useState<{ section?: TidySection } | null>(null);
   const [tidyCounts, setTidyCounts] = useState<TidyCounts | null>(null);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
@@ -124,11 +128,42 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   }, [treeId]);
 
   const treeName = state?.settings.name ?? me.trees.find((x) => x.id === treeId)?.name ?? '';
-  const reviewCount = state ? pendingCounts(state, userId, role) : 0;
+  const reviewCount = (state ? pendingCounts(state, userId, role) : 0) + messages.length;
   const claim = state ? pendingClaimOf(state, userId) : null;
   const blocker: ImportBlocker | null = state ? importBlocker(state, role) : 'not-owner';
 
   const canTidy = canEditOthers(role);
+
+  // Members' messages to the admins: not part of the synced tree, so fetched on opening the
+  // tree, on opening Review and on coming back to the app.
+  const admin = isAdmin(role);
+  const reviewing = tab === 'review';
+  useEffect(() => {
+    if (!admin) return;
+    let live = true;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      api
+        .call('listAdminMessages', { params: { id: treeId } })
+        .then((m) => live && setMessages(m))
+        .catch(() => {}); // Offline, say: the next visit tries again.
+    };
+    load();
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [admin, treeId, reviewing]);
+  const closeMessage = async (id: string) => {
+    try {
+      await api.call('closeAdminMessage', { params: { id: treeId, messageId: id } });
+      toast.show(t('review.messageClosed'));
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'not-found')) return toast.show(errorText(err), { kind: 'error' });
+    }
+    setMessages((ms) => ms.filter((m) => m.id !== id));
+  };
 
   /** Brothers and sisters back in the order the imported file listed them in. */
   const useImportedOrder = async () => {
@@ -270,7 +305,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         ) : tab === 'invite' ? (
           <InvitePanel treeId={treeId} treeName={treeName} state={state} role={role} namer={namer} presetPersonId={invitePerson} />
         ) : (
-          <ReviewPanel state={state} userId={userId} role={role} namer={namer} submit={submit} onSelect={select} {...(canTidy ? { tidyCounts, onTidy: (section: TidySection) => setTidyOpen({ section }) } : {})} />
+          <ReviewPanel state={state} userId={userId} role={role} namer={namer} submit={submit} onSelect={select} treeName={treeName} messages={messages} onMessageDone={(id) => void closeMessage(id)} {...(canTidy ? { tidyCounts, onTidy: (section: TidySection) => setTidyOpen({ section }) } : {})} />
         )}
       </main>
 
@@ -293,6 +328,14 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
                 onSiblings: () => {
                   setMenuOpen(false);
                   setSiblingsOpen({});
+                },
+              }
+            : {})}
+          {...(!admin && role
+            ? {
+                onAskAdmin: () => {
+                  setMenuOpen(false);
+                  setAskOpen({});
                 },
               }
             : {})}
@@ -365,6 +408,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           <SiblingOrder treeId={treeId} state={state} namer={namer} photos={photos} submit={submit} undo={undo} onClose={() => setSiblingsOpen(null)} {...siblingsOpen} />
         </Suspense>
       )}
+      {askOpen && state && <AskAdmin me={me} treeId={treeId} treeName={treeName} state={state} namer={namer} onClose={() => setAskOpen(null)} {...askOpen} />}
       {notesOpen && state && (
         <Suspense fallback={null}>
           <TreeNotes state={state} onClose={() => setNotesOpen(false)} />
@@ -393,6 +437,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
             setTab('invite');
           }}
           {...(isAdmin(role) ? { onSiblings: (pid: Id) => setSiblingsOpen({ personId: pid }) } : {})}
+          onAskAdmin={(pid) => setAskOpen({ personId: pid })}
           onboarding={onboarded === selectedId}
           onRootHere={(pid) => {
             setRootRequest((r) => ({ personId: pid, seq: (r?.seq ?? 0) + 1 }));
@@ -437,6 +482,7 @@ function TreeMenu({
   onNotes,
   onOrder,
   onSiblings,
+  onAskAdmin,
 }: {
   blocker: ImportBlocker | null;
   canCopyPhotos: boolean;
@@ -450,10 +496,18 @@ function TreeMenu({
   onOrder?(): void;
   /** Owner and admins only. */
   onSiblings?(): void;
+  /** Everyone else. */
+  onAskAdmin?(): void;
 }) {
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
       <div className="menu-list">
+        {onAskAdmin && (
+          <button type="button" className="menu-item" onClick={onAskAdmin}>
+            <Icon name="person" />
+            {t('ask.title')}
+          </button>
+        )}
         {onTidy && (
           <button type="button" className="menu-item" onClick={onTidy}>
             <Icon name="tidy" />
@@ -494,6 +548,10 @@ function TreeMenu({
             {t(blocker === 'not-owner' ? 'treeMenu.importNotOwner' : 'treeMenu.importNotEmpty')}
           </p>
         )}
+        <button type="button" className="menu-item" onClick={() => navigate('/help')}>
+          <Icon name="review" />
+          {t('help.title')}
+        </button>
       </div>
     </Modal>
   );

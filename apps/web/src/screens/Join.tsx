@@ -4,9 +4,12 @@ import { api, ApiError } from '../api/client';
 import { t, type MessageKey } from '../i18n';
 import { navigate, routePath } from '../router';
 import { useSession, type Me } from '../session';
+import { JoinSteps } from '../help/JoinSteps';
 import { AccountMenu } from '../ui/AccountMenu';
 import { errorText } from '../ui/errors';
 import { BrandMark, WelcomeArt } from '../ui/Brand';
+import { Link } from '../ui/common';
+import { googleHref } from './SignIn';
 
 type Preview = RouteResponse<'previewInvite'>;
 
@@ -15,6 +18,20 @@ export function JoinScreen({ code, me }: { code: string; me: Me | null }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [google, setGoogle] = useState<boolean | null>(null);
+
+  // Straight to Google from here where it is offered: one screen less for an invitee.
+  useEffect(() => {
+    if (me) return;
+    let live = true;
+    api
+      .authMethods()
+      .then((m) => live && setGoogle(m.google))
+      .catch(() => live && setGoogle(false));
+    return () => {
+      live = false;
+    };
+  }, [me]);
 
   useEffect(() => {
     let live = true;
@@ -55,6 +72,18 @@ export function JoinScreen({ code, me }: { code: string; me: Me | null }) {
 
   const here = routePath({ name: 'join', code });
 
+  function remember() {
+    try {
+      sessionStorage.setItem('ft.pendingInvite', code);
+    } catch {
+      // The next parameter carries it anyway.
+    }
+  }
+  const otherSignIn = () => {
+    remember();
+    navigate(routePath({ name: 'signin', next: here }));
+  };
+
   return (
     <div className="page">
       <header className="topbar">
@@ -77,7 +106,7 @@ export function JoinScreen({ code, me }: { code: string; me: Me | null }) {
           {preview && (
             <>
               <p className="lead">{t('join.invited', { inviter: preview.inviterName || t('review.someone'), tree: preview.treeName })}</p>
-              <p className="muted">{t('join.asRole', { role: t(`role.help.${preview.role}` as MessageKey) })}</p>
+              <p className="muted">{t(`join.can.${preview.role}` as MessageKey)}</p>
               {preview.personLabel && <p className="banner">{t('join.isThisYou', { person: preview.personLabel })}</p>}
               {preview.expired ? (
                 <p className="banner banner-error">{t('join.expired')}</p>
@@ -85,21 +114,30 @@ export function JoinScreen({ code, me }: { code: string; me: Me | null }) {
                 <button type="button" className="button" disabled={busy} onClick={() => void accept()}>
                   {busy ? t('join.accepting') : t('join.accept')}
                 </button>
+              ) : google === null ? (
+                <p aria-busy="true">{t('common.loading')}</p>
+              ) : google ? (
+                <>
+                  <a className="button button-google" href={googleHref(here)} onClick={remember}>
+                    <span aria-hidden="true" className="g-mark">
+                      G
+                    </span>
+                    {t('signin.google')}
+                  </a>
+                  <JoinSteps />
+                  <button type="button" className="link-button align-start" onClick={otherSignIn}>
+                    {t('join.otherSignIn')}
+                  </button>
+                </>
               ) : (
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => {
-                    try {
-                      sessionStorage.setItem('ft.pendingInvite', code);
-                    } catch {
-                      // The next parameter carries it anyway.
-                    }
-                    navigate(routePath({ name: 'signin', next: here }));
-                  }}
-                >
+                <button type="button" className="button" onClick={otherSignIn}>
                   {t('join.signIn')}
                 </button>
+              )}
+              {(me || google === false) && !preview.expired && (
+                <p className="small">
+                  <Link to="/help#joining">{t('join.next.help')}</Link>
+                </p>
               )}
             </>
           )}

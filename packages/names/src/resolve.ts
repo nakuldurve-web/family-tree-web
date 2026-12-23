@@ -15,6 +15,7 @@ import {
   type ParentLink,
   type ParentLinkKind,
   type Person,
+  type Sex,
   type TreeGraph,
   type TreeState,
   type Union,
@@ -214,16 +215,18 @@ function scriptRank(scripts: readonly string[], s: string): number {
 }
 
 /**
- * Record to display: requested kind, else rules.preferKind order, else
+ * Record to display: requested kind, else rules.preferKind order (or the
+ * list rules.preferKindBySex has for the person's sex), else
  * 'birth', else any kind; within that kind the requested script, else (when
  * a script was requested) the record that transliterates best into it, else
  * rules.scripts order, else the primary record, else any.
  */
-function pickRecord(names: readonly Name[], rules: NameRules, kind: NameKind | undefined, script: string | undefined): Name | undefined {
+function pickRecord(names: readonly Name[], rules: NameRules, sex: Sex, kind: NameKind | undefined, script: string | undefined): Name | undefined {
   const usable = names.filter(hasPart);
   if (usable.length === 0) return undefined;
   let pool = usable;
-  const kinds = [kind, ...(Array.isArray(rules.preferKind) ? rules.preferKind : []), 'birth' as const];
+  const prefer = rules.preferKindBySex?.[sex] ?? rules.preferKind;
+  const kinds = [kind, ...(Array.isArray(prefer) ? prefer : []), 'birth' as const];
   for (const k of kinds) {
     if (k === undefined) continue;
     const m = usable.filter((n) => n.kind === k);
@@ -526,7 +529,7 @@ function resolveWith(lk: Lookup, personId: Id, rules: NameRules, opts: ResolveOp
 
   const person = personOf(state, personId);
   if (!person || person.placeholder === true) return nothing;
-  const record = pickRecord(lk.namesOf(personId), rules, opts.kind, requested);
+  const record = pickRecord(lk.namesOf(personId), rules, person.sex, opts.kind, requested);
   if (!record) return nothing;
 
   const { script, parts: stored } = inScript(record, rules, requested);

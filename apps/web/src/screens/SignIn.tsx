@@ -13,7 +13,8 @@ import { navigate, safeNext } from '../router';
 import { useSession } from '../session';
 import { safeLocalStorage } from '../sync/storage';
 import { WelcomeArt } from '../ui/Brand';
-import { Field } from '../ui/common';
+import { Field, Link } from '../ui/common';
+import { JoinSteps } from '../help/JoinSteps';
 import { errorText } from '../ui/errors';
 
 const TESTER_KEY = 'ft.testerKey';
@@ -165,6 +166,7 @@ export function SignInScreen({ next, signinError }: { next: string; signinError?
                 {t('signin.google')}
               </a>
             )}
+            {methods?.google && next.startsWith('/join/') && <JoinSteps />}
             {methods?.google && emailOn && <p className="divider">{t('signin.or')}</p>}
             {emailOn && (
               <form onSubmit={start} className="stack" noValidate>
@@ -191,6 +193,9 @@ export function SignInScreen({ next, signinError }: { next: string; signinError?
                 </button>
               </form>
             )}
+            <p className="small">
+              <Link to="/help">{t('help.title')}</Link>
+            </p>
           </>
         )}
 

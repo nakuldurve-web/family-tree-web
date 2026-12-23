@@ -193,6 +193,8 @@ pnpm run check:bundle                 # deployability and bundle size
 - The sync client drops ops rejected 'clock-skew', so a device more than 10 minutes fast loses offline edits and stays ahead.
 - The server samples the projection shadow check at 1%. A missed divergence is never repaired, because no snapshot is forced.
 - Family term overrides are keyed by path, so an override for `H.M` also applies to a fiancé's mother.
+- Members cannot be removed, nor their role changed, in the app: the server has the operations, but there is no screen for them, and a new invitation does not change an existing member's role.
+- "Message the admin" is read in the app only (Review tab); no email is sent, because no email provider is configured. There is no site-wide admin role or screen.
 - What a user calls one person (`TermOverride.personId`) is one word in every language, visible to its author only. Google Drive album previews need the folder shared with "Anyone with the link"; the page cannot tell when Google shows nothing.
 - India kinship terms are drafts awaiting native-speaker review (16 open questions in `packs/india/REVIEW.md`).
 - CI runs twice for pull requests from branches in the same repository (push and pull_request).

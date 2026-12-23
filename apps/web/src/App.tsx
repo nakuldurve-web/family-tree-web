@@ -5,6 +5,7 @@ import { ToastProvider } from './ui/toast';
 import { SignInScreen } from './screens/SignIn';
 import { HomeScreen } from './screens/Home';
 import { JoinScreen } from './screens/Join';
+import { HelpScreen } from './help/HelpScreen';
 import { TreeScreen } from './tree/TreeScreen';
 import { t } from './i18n';
 import { errorText } from './ui/errors';
@@ -50,6 +51,8 @@ function Routes() {
       return <HomeScreen me={me} {...(route.signinError ? { signinError: route.signinError } : {})} />;
     case 'join':
       return <JoinScreen code={route.code} me={me} />;
+    case 'help':
+      return <HelpScreen me={me} />;
     case 'tree':
       if (!me) return null;
       return <TreeScreen key={route.treeId} me={me} treeId={route.treeId} {...(route.personId ? { personId: route.personId } : {})} />;

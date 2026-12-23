@@ -9,7 +9,8 @@
  * - rate-limit counters whose window ended more than RATE_LIMIT_RETENTION_MS
  *   ago (the longest window: such a row would restart on its next hit anyway);
  * - invites that expired, or were revoked, more than INVITE_RETENTION_MS ago
- *   (until then the landing page can still say "expired" rather than "not found").
+ *   (until then the landing page can still say "expired" rather than "not found");
+ * - messages to a tree's admins older than ADMIN_MESSAGE_RETENTION_MS.
  *
  * Each table is swept in batches of at most `batch` rows, at most
  * `maxBatches` per run, so a run stays short; whatever is left waits for the
@@ -27,6 +28,8 @@ export const SWEEP_BATCH = 500;
 export const SWEEP_MAX_BATCHES = 20;
 /** How long an expired or revoked invite is kept. */
 export const INVITE_RETENTION_MS = 30 * DAY;
+/** How long a message nobody marked done is kept. */
+export const ADMIN_MESSAGE_RETENTION_MS = 180 * DAY;
 /** Rate-limit rows are stale once the longest window has passed. */
 export const RATE_LIMIT_RETENTION_MS = Math.max(...Object.values(RATE_LIMITS).map((r) => r.windowMs));
 
@@ -35,6 +38,7 @@ export interface SweepResult {
   emailCodes: number;
   rateLimits: number;
   invites: number;
+  adminMessages: number;
   /** False when some table still had rows to sweep at the end of its budget. */
   complete: boolean;
   /** Tables whose sweep failed. */
@@ -59,6 +63,7 @@ function sweeps(now: number): Sweep[] {
     { table: 'rate_limits', key: 'rateLimits', sql: del('rate_limits', 'key', 'window_start < ?'), binds: [now - RATE_LIMIT_RETENTION_MS] },
     { table: 'invites', key: 'invites', sql: del('invites', 'code_hash', 'expires_at <= ?'), binds: [now - INVITE_RETENTION_MS] },
     { table: 'invites', key: 'invites', sql: del('invites', 'code_hash', 'revoked_at <= ?'), binds: [now - INVITE_RETENTION_MS] },
+    { table: 'admin_messages', key: 'adminMessages', sql: del('admin_messages', 'id', 'created_at <= ?'), binds: [now - ADMIN_MESSAGE_RETENTION_MS] },
   ];
 }
 
@@ -66,7 +71,7 @@ function sweeps(now: number): Sweep[] {
 export async function sweepAccounts(db: D1Database, now: number, opts: { batch?: number; maxBatches?: number } = {}): Promise<SweepResult> {
   const batch = opts.batch ?? SWEEP_BATCH;
   const maxBatches = opts.maxBatches ?? SWEEP_MAX_BATCHES;
-  const result: SweepResult = { sessions: 0, emailCodes: 0, rateLimits: 0, invites: 0, complete: true, failed: [] };
+  const result: SweepResult = { sessions: 0, emailCodes: 0, rateLimits: 0, invites: 0, adminMessages: 0, complete: true, failed: [] };
   for (const s of sweeps(now)) {
     try {
       let done = false;
@@ -92,7 +97,7 @@ export async function sweepAccounts(db: D1Database, now: number, opts: { batch?:
 /** The scheduled handler: one sweep, audited (counts only). */
 export async function runScheduled(env: Env, now: number): Promise<SweepResult> {
   const r = await sweepAccounts(env.DB, now);
-  const total = r.sessions + r.emailCodes + r.rateLimits + r.invites;
+  const total = r.sessions + r.emailCodes + r.rateLimits + r.invites + r.adminMessages;
   if (total > 0 || r.failed.length > 0) {
     try {
       await env.DB.prepare("INSERT INTO audit_log (at, actor_user_id, tree_id, action, detail_json) VALUES (?, NULL, NULL, 'cleanup.swept', ?)").bind(now, JSON.stringify(r)).run();

@@ -108,6 +108,9 @@ export function HomeScreen({ me, signinError }: { me: Me; signinError?: GoogleSi
             </button>
           </form>
         )}
+        <p>
+          <Link to="/help">{t('help.title')}</Link>
+        </p>
       </main>
     </div>
   );

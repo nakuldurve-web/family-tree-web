@@ -17,7 +17,8 @@
     "e2e:tidy": "node e2e/tidy.mjs",
     "e2e:profile": "node e2e/profile.mjs",
     "e2e:terms": "node e2e/terms.mjs",
-    "e2e:branches": "node e2e/branches.mjs"
+    "e2e:branches": "node e2e/branches.mjs",
+    "e2e:help": "node e2e/help.mjs"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.1",

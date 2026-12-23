@@ -4,7 +4,7 @@
  */
 import { createGraph, type Id, type TreeState, type UserId } from '@ft/core';
 import { computeKinship, overridesFromState, type KinshipResult } from '@ft/kinship';
-import { createNameResolver, createSearchIndex, type NameRules } from '@ft/names';
+import { computedParts, createNameResolver, createSearchIndex, resolveName, type NameRules } from '@ft/names';
 import { resolvePackVariant } from '@ft/packs';
 import { indiaPack } from '@ft/pack-india';
 import { ownWords } from './terms';
@@ -60,6 +60,21 @@ export function createNamer(state: TreeState, variant: string, context: 'full' |
   const resolve = createNameResolver(state, nameRulesFor(v));
   const script = VARIANTS.find((x) => x.id === v)?.script;
   return (personId) => resolve(personId, { context, ...(script ? { script } : {}) }).text;
+}
+
+/** The name record the tree shows for a person (null: none), so that a form edits that one. */
+export function shownNameOf(state: TreeState, personId: Id, variant: string): Id | null {
+  const v = supportedVariant(variant);
+  const script = VARIANTS.find((x) => x.id === v)?.script;
+  return resolveName(state, personId, nameRulesFor(v), script ? { script } : {}).nameId;
+}
+
+/** The middle name the tree fills in itself (the father's or husband's name), or "". */
+export function computedMiddleOf(state: TreeState, personId: Id, variant: string, nameId: Id | null): string {
+  const n = nameId ? state.names[nameId] : undefined;
+  return computedParts(state, personId, nameRulesFor(variant), n?.script ?? 'Latn', n ? { kind: n.kind } : {})
+    .map((p) => p.value)
+    .join(' ');
 }
 
 export type Kinship = (targetId: Id) => KinshipResult | null;

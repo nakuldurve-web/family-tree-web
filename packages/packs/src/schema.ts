@@ -66,6 +66,7 @@ export const NameRulesSchema = z
     separator: z.string().optional(),
     computed: z.array(ComputedPartRuleSchema).optional(),
     preferKind: z.array(z.enum(NAME_KINDS)).optional(),
+    preferKindBySex: z.record(z.enum(SEXES), z.array(z.enum(NAME_KINDS))).optional(),
     scripts: z.array(z.string().regex(SCRIPT_RE, 'must be an ISO 15924 script code such as "Deva" or "Latn"')),
   })
   .strict();

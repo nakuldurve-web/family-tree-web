@@ -1,4 +1,4 @@
-import type { NamePart, NamePartType, NameKind, ParentLinkKind, UnionStatus } from '@ft/core';
+import type { NamePart, NamePartType, NameKind, ParentLinkKind, Sex, UnionStatus } from '@ft/core';
 
 /** A display context. Packs may define more; these are the ones the UI uses. */
 export type NameContext = 'full' | 'short' | 'formal' | 'sort' | 'initials';
@@ -79,6 +79,12 @@ export interface NameRules {
   computed?: ComputedPartRule[];
   /** Which name kind to show by default: e.g. married name for married women in some cultures. */
   preferKind?: NameKind[];
+  /**
+   * `preferKind` for people of one sex, instead of the general list. In India a man keeps his
+   * name when he marries, so a record of his marked 'married' (a nickname or a second surname
+   * filed under the wrong kind) must not replace his name.
+   */
+  preferKindBySex?: Partial<Record<Sex, NameKind[]>>;
   /** Scripts this rule set expects, in priority order, e.g. ["Deva", "Latn"]. */
   scripts: string[];
 }

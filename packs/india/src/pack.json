@@ -29,6 +29,7 @@
           { "part": "husband-name", "from": "latest-husband", "sourcePart": "given", "when": "married", "sex": "female", "statuses": ["current", "widowed"] }
         ],
         "preferKind": ["married", "birth"],
+        "preferKindBySex": { "male": ["birth"] },
         "scripts": ["Deva", "Latn"]
       }
     },
@@ -339,13 +340,14 @@
   },
   "names": {
     "display": {
-      "full": ["honorific", "given", "middle", "surname"],
+      "full": ["honorific", "given", "middle", "father-name", "husband-name", "surname"],
       "short": ["given"],
       "formal": ["honorific", "given", "surname"],
       "sort": ["surname", "given", "middle"],
       "initials": ["given", "middle", "surname"]
     },
     "preferKind": ["married", "birth"],
+    "preferKindBySex": { "male": ["birth"] },
     "scripts": ["Deva", "Latn"]
   },
   "fields": [

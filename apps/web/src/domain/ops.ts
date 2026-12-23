@@ -10,6 +10,7 @@ import type {
   LifeEvent,
   LivingStatus,
   Name,
+  NameKind,
   NamePart,
   OpBody,
   ParentLink,
@@ -33,6 +34,25 @@ export interface PersonInput {
   living: LivingStatus;
   birth?: DateInput;
   death?: DateInput;
+  /** The name record given, middle, surname and nickname belong to (default: the main one). */
+  nameId?: Id;
+  /** Middle name as recorded ('' for none; the tree may show the father's or husband's name). Left out: not edited. */
+  middle?: string;
+  /** Left out: not edited. */
+  nickname?: string;
+  /** Birth, married and other names besides that record: changed ones and new ones (no nameId). */
+  others?: OtherNameInput[];
+  /** Name records to delete. */
+  removedNames?: Id[];
+}
+
+export interface OtherNameInput {
+  nameId?: Id;
+  kind: NameKind;
+  given: string;
+  middle: string;
+  surname: string;
+  nickname: string;
 }
 
 export interface OpCtx {
@@ -60,6 +80,38 @@ export function nameParts(given: string | undefined, surname: string | undefined
   if (g) parts.push({ type: 'given', value: g });
   if (s) parts.push({ type: 'surname', value: s });
   return parts;
+}
+
+const MIDDLE_TYPES: readonly NamePart['type'][] = ['middle', 'father-name', 'husband-name', 'patronymic'];
+const isMiddle = (p: NamePart): boolean => MIDDLE_TYPES.includes(p.type);
+const valueOf = (parts: readonly NamePart[], pick: (p: NamePart) => boolean): string => clean(parts.filter(pick).map((p) => p.value).join(' '));
+
+/** What a typed middle name is: the father's name, for a wife's married name her husband's. */
+function middleTypeOf(kind: NameKind, sex: Sex): NamePart['type'] {
+  return kind === 'birth' || sex === 'male' ? 'father-name' : kind === 'married' ? 'husband-name' : 'middle';
+}
+
+/** `parts` with the edited fields changed; everything else (honorifics, suffixes …) keeps its place. */
+function editedParts(parts: NamePart[], edit: { given: string; surname: string; middle?: string; nickname?: string }, middleType: NamePart['type']): NamePart[] {
+  const now = {
+    given: valueOf(parts, (p) => p.type === 'given'),
+    middle: valueOf(parts, isMiddle),
+    surname: valueOf(parts, (p) => p.type === 'surname'),
+    nickname: valueOf(parts, (p) => p.type === 'nickname'),
+  };
+  const next = { given: clean(edit.given), middle: clean(edit.middle ?? now.middle), surname: clean(edit.surname), nickname: clean(edit.nickname ?? now.nickname) };
+  if (next.given === now.given && next.middle === now.middle && next.surname === now.surname && next.nickname === now.nickname) return parts;
+  const one = (type: NamePart['type'], value: string): NamePart[] => (value ? [{ type, value }] : []);
+  const before = (p: NamePart) => p.type === 'honorific' || p.type === 'title';
+  const edited = (p: NamePart) => p.type === 'given' || p.type === 'surname' || p.type === 'nickname' || isMiddle(p);
+  return [
+    ...parts.filter(before),
+    ...one('given', next.given),
+    ...(next.middle === now.middle ? parts.filter(isMiddle) : one(parts.find(isMiddle)?.type ?? middleType, next.middle)),
+    ...one('surname', next.surname),
+    ...parts.filter((p) => !before(p) && !edited(p)),
+    ...one('nickname', next.nickname),
+  ];
 }
 
 const scriptOf = (parts: NamePart[]): string => detectScript(parts.map((p) => p.value).join(' '));
@@ -102,10 +154,22 @@ export function variantNameOf(state: TreeState, personId: Id, primaryId: Id): Na
     .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
 }
 
-/** Form values for an existing person. */
-export function personInputOf(state: TreeState, personId: Id): PersonInput {
+/** The person's names a form edits separately from `mainId`: not that record's other-script copy. */
+function otherNamesOf(state: TreeState, personId: Id, mainId: Id | undefined): Name[] {
+  return Object.values(state.names)
+    .filter((n) => isActive(n) && n.personId === personId && n.id !== mainId && n.variantOf === undefined)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/**
+ * Form values for an existing person. `shownNameId` is the name the tree shows (a married
+ * name, say): the form must open on that one, or correcting it would change nothing on screen.
+ */
+export function personInputOf(state: TreeState, personId: Id, shownNameId?: Id | null): PersonInput {
   const p = state.persons[personId];
-  const primary = primaryNameOf(state, personId);
+  const shown = shownNameId ? state.names[shownNameId] : undefined;
+  const original = shown?.variantOf !== undefined ? state.names[shown.variantOf] : shown;
+  const primary = original && isActive(original) && original.personId === personId ? original : primaryNameOf(state, personId);
   const variant = primary ? variantNameOf(state, personId, primary.id) : undefined;
   const part = (n: Name | undefined, t: NamePart['type']): string => n?.parts.find((x) => x.type === t)?.value ?? '';
   const birth = eventOf(state, personId, 'birth');
@@ -113,6 +177,17 @@ export function personInputOf(state: TreeState, personId: Id): PersonInput {
   return {
     given: part(primary, 'given'),
     surname: part(primary, 'surname'),
+    ...(primary ? { nameId: primary.id } : {}),
+    middle: valueOf(primary?.parts ?? [], isMiddle),
+    nickname: valueOf(primary?.parts ?? [], (x) => x.type === 'nickname'),
+    others: otherNamesOf(state, personId, primary?.id).map((n) => ({
+      nameId: n.id,
+      kind: n.kind,
+      given: part(n, 'given'),
+      middle: valueOf(n.parts, isMiddle),
+      surname: part(n, 'surname'),
+      nickname: valueOf(n.parts, (x) => x.type === 'nickname'),
+    })),
     otherGiven: part(variant, 'given'),
     otherSurname: part(variant, 'surname'),
     sex: p?.sex ?? 'unknown',
@@ -150,7 +225,7 @@ function personRecord(ctx: OpCtx, id: Id, input: Pick<PersonInput, 'sex' | 'livi
 /** Name and event records of a person being created (or filled in from a placeholder). */
 function detailBodies(ctx: OpCtx, personId: Id, input: PersonInput): OpBody[] {
   const ops: OpBody[] = [];
-  const parts = nameParts(input.given, input.surname);
+  const parts = editedParts([], input, middleTypeOf('birth', input.sex));
   if (parts.length) {
     const nameId = genId(ctx);
     const script = scriptOf(parts);
@@ -361,15 +436,13 @@ export function editPersonOp(ctx: OpCtx, personId: Id, input: PersonInput): OpBo
     ops.push({ type: 'entity.patch', entity: 'person', id: personId, patch: { sex: input.sex, living: input.living } });
   }
 
-  const primary = primaryNameOf(state, personId);
-  const parts = nameParts(input.given, input.surname);
+  const named = input.nameId !== undefined ? state.names[input.nameId] : undefined;
+  if (input.nameId !== undefined && (!isActive(named) || named?.personId !== personId)) throw new BuildError('This name was just changed by someone else. Close this and try again.');
+  const primary = named ?? primaryNameOf(state, personId);
+  const parts = primary ? nameParts(input.given, input.surname) : editedParts([], input, middleTypeOf('birth', input.sex));
   let primaryId = primary?.id;
   if (primary) {
-    // Keep parts this form does not edit (an imported middle name, say) between given and surname.
-    const kept = primary.parts.filter((x) => x.type !== 'given' && x.type !== 'surname');
-    const given = parts.filter((x) => x.type === 'given');
-    const surname = parts.filter((x) => x.type === 'surname');
-    const next = [...given, ...kept, ...surname];
+    const next = editedParts(primary.parts, input, middleTypeOf(primary.kind, input.sex));
     if (JSON.stringify(next) !== JSON.stringify(primary.parts) && next.length > 0) {
       ops.push({ type: 'entity.patch', entity: 'name', id: primary.id, patch: { parts: next, script: scriptOf(next) } });
     }
@@ -392,9 +465,49 @@ export function editPersonOp(ctx: OpCtx, personId: Id, input: PersonInput): OpBo
     ops.push({ type: 'entity.put', entity: 'name', value: { id: genId(ctx), personId, kind: 'birth', script: s, parts: other, primary: s !== mainScript, variantOf: primaryId } });
   }
 
+  ops.push(...otherNameBodies(ctx, personId, input, primary));
+
   ops.push(...eventChange(ctx, personId, 'birth', input.birth));
   ops.push(...eventChange(ctx, personId, 'death', input.living === 'deceased' ? input.death : {}));
   return ops.length ? batch(ops) : null;
+}
+
+/** Changes to the person's names besides the one the form opened on. */
+function otherNameBodies(ctx: OpCtx, personId: Id, input: PersonInput, main: Name | undefined): OpBody[] {
+  const { state } = ctx;
+  const ops: OpBody[] = [];
+  const mine = (id: Id): Name | undefined => {
+    const n = state.names[id];
+    return n && isActive(n) && n.personId === personId ? n : undefined;
+  };
+  for (const id of input.removedNames ?? []) {
+    const n = mine(id);
+    if (!n || id === main?.id) continue;
+    for (const v of Object.values(state.names)) if (isActive(v) && v.variantOf === id) ops.push({ type: 'entity.delete', entity: 'name', id: v.id });
+    ops.push({ type: 'entity.delete', entity: 'name', id });
+    // The name that stays takes over as the main one.
+    if (n.primary && main && !main.primary && main.script === n.script) ops.push({ type: 'entity.patch', entity: 'name', id: main.id, patch: { primary: true } });
+  }
+  const scripts = new Set(Object.values(state.names).filter((n) => isActive(n) && n.personId === personId && n.primary).map((n) => n.script));
+  if (main) scripts.add(main.script);
+  for (const o of input.others ?? []) {
+    if (o.nameId !== undefined) {
+      const n = mine(o.nameId);
+      if (!n || input.removedNames?.includes(o.nameId)) continue;
+      const next = editedParts(n.parts, o, middleTypeOf(o.kind, input.sex));
+      const patch: Partial<Name> = {};
+      if (next.length > 0 && JSON.stringify(next) !== JSON.stringify(n.parts)) Object.assign(patch, { parts: next, script: scriptOf(next) });
+      if (o.kind !== n.kind) patch.kind = o.kind;
+      if (Object.keys(patch).length) ops.push({ type: 'entity.patch', entity: 'name', id: n.id, patch });
+      continue;
+    }
+    const parts = editedParts([], o, middleTypeOf(o.kind, input.sex));
+    if (parts.length === 0) continue;
+    const script = scriptOf(parts);
+    ops.push({ type: 'entity.put', entity: 'name', value: { id: genId(ctx), personId, kind: o.kind, script, parts, primary: !scripts.has(script) } });
+    scripts.add(script);
+  }
+  return ops;
 }
 
 /** Ops that set (or, with no date, clear) a person's birth or death date, reusing the event they have. */
