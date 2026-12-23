@@ -108,6 +108,26 @@ function runSequence(cmds: Array<{ k: number; seed: number }>): void {
 const commands = fc.array(fc.record({ k: fc.nat(CLOSURE_TABLE.length - 1), seed: fc.integer() }), { minLength: 10, maxLength: 60, size: 'max' });
 
 describe('projection closure', () => {
+  // Found by the property below: the ranks were judged on the links left after the whole batch.
+  it('a batch that reorders children and then removes one', () => {
+    const link = (id: string, childId: string, siblingRank?: number) => put('parentLink', { id, childId, parentId: 'pc', kind: 'birth', ...(siblingRank ? { siblingRank } : {}) } as never);
+    const s = deepFreeze(apply(start(), put('person', person('pd')), link('la', 'pa', 2), link('lb', 'pb', 1), link('ld', 'pd')));
+    const reorder: OpBody = { type: 'siblings.reorder', parentId: 'pc', childIds: ['pa', 'pb', 'pd'] };
+    const bodies: OpBody[] = ['la', 'lb', 'ld'].flatMap((id): OpBody[] => {
+      const del: OpBody = { type: 'entity.delete', entity: 'parentLink', id };
+      return [
+        { type: 'batch', ops: [reorder, del] },
+        { type: 'batch', ops: [del, { ...reorder, childIds: reorder.childIds.filter((c) => c !== `p${id[1]}`) }] },
+        { type: 'batch', ops: [{ type: 'batch', ops: [reorder, del] }, { ...reorder, childIds: [] }] },
+      ];
+    });
+    for (const body of bodies) {
+      const r = applyOp(s, body, { actor: OWNER, now: NOW + 1 });
+      expect(opAffectsVisibility(body)).toBe(false);
+      checkClosure('batch', body, s, deepFreeze(r.state), NOW + 1);
+    }
+  });
+
   it('projectOp applied to the projected state gives the projection of the next state', () => {
     fc.assert(fc.property(commands, runSequence), { numRuns: Number(process.env.CLOSURE_RUNS ?? 150) });
   }, 180_000);

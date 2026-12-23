@@ -677,6 +677,22 @@ class OpProjection {
     return h;
   }
 
+  /** Parent links that the parts replayed so far created, restored (true) or deleted (false). */
+  private readonly linkActive = new Map<Id, boolean>();
+
+  private noteLink(kind: EntityKind, id: Id, active: boolean): void {
+    if (kind === 'parentLink') this.linkActive.set(id, active);
+  }
+
+  /** Whether a parent link is active at this point of the body (not only at its end). */
+  private linkActiveNow(id: Id): boolean {
+    const noted = this.linkActive.get(id);
+    if (noted !== undefined) return noted;
+    if (!this.before) return !this.created.has(`parentLink\u0000${id}`);
+    const rec: unknown = getOwn(this.before.parentLinks, id);
+    return isObj(rec) && rec.deletedAt === undefined;
+  }
+
   setHeld(kind: EntityKind, id: Id, h: boolean): void {
     this.held.set(`${kind}\u0000${id}`, h);
   }
@@ -768,6 +784,7 @@ class OpProjection {
         // Only a put that was applied: the record exists in `after`.
         const fin: unknown = getOwn(s[ENTITY_COLLECTION[kind]] as Obj, id);
         if (!isObj(fin)) return [];
+        this.noteLink(kind, id, true);
         // A record a later part deletes again never reaches a non-editor's copy.
         if (fin.deletedAt !== undefined && !v.isEditor) {
           this.setHeld(kind, id, false);
@@ -818,6 +835,7 @@ class OpProjection {
         const kind = body.entity;
         const rec: unknown = getOwn(s[ENTITY_COLLECTION[kind]] as Obj, body.id);
         if (!isObj(rec)) return [];
+        this.noteLink(kind, body.id, false);
         if (kind === 'place') {
           // A place is announced only to viewers who can (or could, before deletion) see it.
           const refs = placeRefs(v);
@@ -850,6 +868,7 @@ class OpProjection {
         const kind = body.entity;
         const rec: unknown = getOwn(s[ENTITY_COLLECTION[kind]] as Obj, body.id);
         if (!isObj(rec)) return [];
+        this.noteLink(kind, body.id, true);
         let visible: boolean;
         if (kind === 'place') {
           const refs = placeRefs(v);
@@ -859,17 +878,21 @@ class OpProjection {
       }
       case 'siblings.reorder': {
         if (typeof body.parentId !== 'string') return [];
+        // Inside a batch, later parts may add or delete links: only `after` is known, so the
+        // final ranks are sent, to the links that are active at this point. A link that a later
+        // part deletes keeps its rank on an editor's tombstone; others forget it.
+        const part = depth > 0;
         const links = valuesOf(s.parentLinks).filter(
-          (l) => isObj(l) && l.parentId === body.parentId && l.deletedAt === undefined && isObj(getOwn(s.persons, l.childId)),
+          (l) => isObj(l) && l.parentId === body.parentId && (part ? this.linkActiveNow(l.id) : l.deletedAt === undefined) && isObj(getOwn(s.persons, l.childId)),
         );
-        const visible = links.filter((l) => v.relVisible(l.childId, l.parentId));
+        const visible = links.filter((l) => v.relVisible(l.childId, l.parentId) && (!part || (this.holds('parentLink', l.id) && (l.deletedAt === undefined || v.isEditor))));
         if (visible.length === 0) return [];
-        if (visible.length === links.length) {
+        if (!part && visible.length === links.length) {
           // Forwarded even when no child is listed: unlisted ranked children are renumbered too.
           const childIds = strings(body.childIds).filter((c) => visible.some((l) => l.childId === c));
           return [{ type: 'siblings.reorder', parentId: body.parentId, childIds }];
         }
-        // Some siblings are hidden: send the resulting ranks of the visible links instead.
+        // In a batch, or when some siblings are hidden: send the resulting ranks of the visible links instead.
         const ops = visible
           .sort((a, b) => (a.id < b.id ? -1 : 1))
           .map((l) => ({ type: 'entity.patch', entity: 'parentLink', id: l.id, ...(l.siblingRank !== undefined ? { patch: { siblingRank: l.siblingRank } } : { patch: {}, unset: ['siblingRank'] }) }) as unknown as OpBody);
