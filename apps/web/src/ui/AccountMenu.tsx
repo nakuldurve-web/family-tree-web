@@ -10,6 +10,7 @@ import { Icon } from './Icon';
 import { navigate } from '../router';
 import { useSession, type Me } from '../session';
 import { Field, Modal } from './common';
+import { DeleteAccount } from './DeleteAccount';
 import { errorText } from './errors';
 import { useToast } from './toast';
 
@@ -32,6 +33,7 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
   const photo = useGooglePhoto(me);
   const [name, setName] = useState(me.user.displayName);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
 
@@ -61,6 +63,14 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
     await signOut(everywhere);
     onClose();
     navigate('/signin', { replace: true });
+  }
+
+  if (deleting) {
+    return (
+      <Modal title={t('account.delete')} onClose={onClose}>
+        <DeleteAccount me={me} onCancel={() => setDeleting(false)} onDeleted={onClose} />
+      </Modal>
+    );
   }
 
   return (
@@ -97,6 +107,9 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
         </button>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void out(true)}>
           {t('account.signOutAll')}
+        </button>
+        <button type="button" className="button button-danger" disabled={busy} onClick={() => setDeleting(true)}>
+          {t('account.delete')}
         </button>
       </div>
     </Modal>

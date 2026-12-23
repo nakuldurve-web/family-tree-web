@@ -113,6 +113,15 @@ export class IdbSyncStorage implements SyncStorage {
     tx.objectStore(STORE).put(data, keyOf(this.userId, treeId));
     await done(tx);
   }
+
+  /** Deletes this device's copy of one tree (the user is no longer a member). */
+  async remove(treeId: string): Promise<void> {
+    const db = await this.db();
+    if (!db) return;
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(keyOf(this.userId, treeId));
+    await done(tx);
+  }
 }
 
 /** Deletes every tree copy stored for a user (sign-out on a shared device). */

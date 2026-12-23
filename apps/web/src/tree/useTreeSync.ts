@@ -39,6 +39,8 @@ export interface TreeSyncHandlers {
   onUnauthorized(): void;
   /** Repeated failures to connect: the session may have ended (a refused handshake is invisible to scripts). */
   onConnectTrouble?(): void;
+  /** Asks the server whether the user is still a member; false only when it says no. */
+  stillMember?(): Promise<boolean>;
   onError?(message: string): void;
 }
 
@@ -60,11 +62,28 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
         if (info.attempts >= 3 && !troubleReported) {
           troubleReported = true;
           h.current.onConnectTrouble?.();
+          checkMembership();
         }
         return true;
       },
     });
-    const c = new SyncClient({ treeId, userId, nodeId: deviceNodeId(), storage: new IdbSyncStorage(userId), transport });
+    const storage = new IdbSyncStorage(userId);
+    const c = new SyncClient({ treeId, userId, nodeId: deviceNodeId(), storage, transport });
+    // Someone taken out of the tree must not keep its copy on their device.
+    let left = false;
+    function checkMembership() {
+      void h.current
+        .stillMember?.()
+        .then(async (member) => {
+          if (member || left) return;
+          left = true;
+          c.stop();
+          setFatal('not-found');
+          await c.flush();
+          await storage.remove(treeId);
+        })
+        .catch(() => {});
+    }
     const unsub = c.subscribe((ev: SyncEvent) => {
       switch (ev.type) {
         case 'rejected':
@@ -80,7 +99,10 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
         case 'error':
           if (ev.fatal) {
             if (ev.code === 'unauthorized') h.current.onUnauthorized();
-            else setFatal(ev.code);
+            else {
+              setFatal(ev.code);
+              if (ev.code === 'forbidden' || ev.code === 'not-found') checkMembership();
+            }
           } else if (ev.code === 'storage') h.current.onError?.(ev.message);
           break;
         default:
@@ -93,7 +115,7 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
 
     // Come back quickly after the phone wakes up or the network returns.
     const kick = () => {
-      if (document.visibilityState === 'visible' && c.status !== 'open' && navigator.onLine !== false) {
+      if (document.visibilityState === 'visible' && c.status !== 'open' && !left && navigator.onLine !== false) {
         c.stop();
         void c.start();
       }
@@ -135,7 +157,9 @@ export function useTreeSync(treeId: string, userId: string, handlers: TreeSyncHa
   );
 
   const state = client && client.synced ? client.state : null;
-  const role = client?.role ?? (state ? (state.members[userId]?.role ?? null) : null);
+  // The tree first: the client's role is the last connection's, and an admin may change it meanwhile.
+  const mine = state?.members[userId];
+  const role = mine && mine.removedAt === undefined ? mine.role : (client?.role ?? null);
   // Recomputed on every render (the version bump), so these are current.
   return useMemo(
     () => ({ client, state, status: client?.status ?? 'connecting', pending: client?.pending.length ?? 0, role, welcomePersonId, fatal, submit, undo }),

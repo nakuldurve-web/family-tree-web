@@ -37,6 +37,17 @@ describe('IdbSyncStorage', () => {
     expect((await a2.load('t1'))?.confirmed.settings.name).toBe('B');
   });
 
+  it('removes one tree of one user', async () => {
+    const a = new IdbSyncStorage('u1');
+    await a.save('t1', tree('A'));
+    await a.save('t2', tree('B'));
+    await new IdbSyncStorage('u2').save('t1', tree('C'));
+    await a.remove('t1');
+    expect(await a.load('t1')).toBeNull();
+    expect((await a.load('t2'))?.confirmed.settings.name).toBe('B');
+    expect((await new IdbSyncStorage('u2').load('t1'))?.confirmed.settings.name).toBe('C');
+  });
+
   it('falls back to memory without IndexedDB', async () => {
     const s = new IdbSyncStorage('u1', null);
     await s.save('t1', tree('Memory'));

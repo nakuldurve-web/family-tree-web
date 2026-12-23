@@ -42,6 +42,7 @@ const ImportDialog = lazy(() => import('../import/ImportDialog').then((m) => ({ 
 /** Loaded when first opened, like the import. */
 const CopyPhotos = lazy(() => import('../media/CopyPhotos').then((m) => ({ default: m.CopyPhotos })));
 const TreeNotes = lazy(() => import('./TreeNotes').then((m) => ({ default: m.TreeNotes })));
+const Members = lazy(() => import('./Members').then((m) => ({ default: m.Members })));
 const SiblingOrder = lazy(() => import('./SiblingOrder').then((m) => ({ default: m.SiblingOrder })));
 /** Loaded when first opened; its to-do count is computed by the same lazily loaded module. */
 const TidyScreen = lazy(() => import('./TidyScreen').then((m) => ({ default: m.TidyScreen })));
@@ -69,6 +70,16 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         }
       }).catch(() => {});
     },
+    stillMember: async () => {
+      try {
+        await api.call('getTree', { params: { id: treeId } });
+      } catch (err) {
+        if (!(err instanceof ApiError && err.code === 'not-found')) return true;
+        void refresh(); // The tree leaves the home screen too.
+        return false;
+      }
+      return true;
+    },
     onError: (message) => toast.show(message, { kind: 'error' }),
   });
   const { state, status, pending, role, fatal, submit, undo } = sync;
@@ -83,6 +94,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [copyOpen, setCopyOpen] = useState<{ photos?: ExternalPhoto[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [siblingsOpen, setSiblingsOpen] = useState<{ personId?: Id } | null>(null);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [askOpen, setAskOpen] = useState<{ personId?: Id } | null>(null);
   const [messages, setMessages] = useState<AdminMessage[]>([]);
   const [tidyOpen, setTidyOpen] = useState<{ section?: TidySection } | null>(null);
@@ -303,7 +315,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         ) : tab === 'people' ? (
           <PeopleList treeId={treeId} photos={photos} state={state} variant={variant} namer={namer} calls={calls} viewerPersonId={viewerPersonId} onSelect={select} />
         ) : tab === 'invite' ? (
-          <InvitePanel treeId={treeId} treeName={treeName} state={state} role={role} namer={namer} presetPersonId={invitePerson} />
+          <InvitePanel treeId={treeId} treeName={treeName} state={state} role={role} namer={namer} presetPersonId={invitePerson} onMembers={() => setMembersOpen(true)} />
         ) : (
           <ReviewPanel state={state} userId={userId} role={role} namer={namer} submit={submit} onSelect={select} treeName={treeName} messages={messages} onMessageDone={(id) => void closeMessage(id)} {...(canTidy ? { tidyCounts, onTidy: (section: TidySection) => setTidyOpen({ section }) } : {})} />
         )}
@@ -313,6 +325,10 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         <TreeMenu
           blocker={blocker}
           canCopyPhotos={isAdmin(role)}
+          onMembers={() => {
+            setMenuOpen(false);
+            setMembersOpen(true);
+          }}
           tidyCount={tidyCount}
           onTidy={
             canTidy
@@ -408,6 +424,25 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           <SiblingOrder treeId={treeId} state={state} namer={namer} photos={photos} submit={submit} undo={undo} onClose={() => setSiblingsOpen(null)} {...siblingsOpen} />
         </Suspense>
       )}
+      {membersOpen && state && (
+        <Suspense fallback={null}>
+          <Members
+            treeId={treeId}
+            treeName={treeName}
+            state={state}
+            userId={userId}
+            namer={namer}
+            photos={photos}
+            submit={submit}
+            undo={undo}
+            onSelect={(pid) => {
+              setMembersOpen(false);
+              select(pid);
+            }}
+            onClose={() => setMembersOpen(false)}
+          />
+        </Suspense>
+      )}
       {askOpen && state && <AskAdmin me={me} treeId={treeId} treeName={treeName} state={state} namer={namer} onClose={() => setAskOpen(null)} {...askOpen} />}
       {notesOpen && state && (
         <Suspense fallback={null}>
@@ -483,6 +518,7 @@ function TreeMenu({
   onOrder,
   onSiblings,
   onAskAdmin,
+  onMembers,
 }: {
   blocker: ImportBlocker | null;
   canCopyPhotos: boolean;
@@ -498,6 +534,7 @@ function TreeMenu({
   onSiblings?(): void;
   /** Everyone else. */
   onAskAdmin?(): void;
+  onMembers(): void;
 }) {
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
@@ -508,6 +545,10 @@ function TreeMenu({
             {t('ask.title')}
           </button>
         )}
+        <button type="button" className="menu-item" onClick={onMembers}>
+          <Icon name="people" />
+          {t('members.title')}
+        </button>
         {onTidy && (
           <button type="button" className="menu-item" onClick={onTidy}>
             <Icon name="tidy" />

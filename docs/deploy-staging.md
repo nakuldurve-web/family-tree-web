@@ -21,8 +21,7 @@ differ slightly from what you see.
 
 ## The easy way: automatic deploys from GitHub
 
-With this set up, every push to `main` (or to the `claude/vibrant-faraday-yboyab` branch
-until it is merged) type-checks and tests everything and then deploys the app. You do not
+With this set up, every push to `main` type-checks and tests everything and then deploys the app. You do not
 install anything or type commands on your computer: you add a few **secrets** to the
 GitHub repository once. The first deploy creates the database (D1) and the media bucket
 (R2) and works out your `workers.dev` address by itself.

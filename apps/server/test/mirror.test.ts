@@ -63,6 +63,39 @@ describe('membership mirror', () => {
     r.close();
   });
 
+  it('a tree handed over belongs to the new owner everywhere, and the former one may delete their account', async () => {
+    const owner = await signIn();
+    const heir = await signIn();
+    const id = await createTree(owner);
+    await addMember(id, heir, 'viewer');
+    const h = await RawSocket.open(id, heir);
+    await h.hello();
+    const swap = (from: string, to: string) => ({
+      type: 'batch' as const,
+      ops: [
+        { type: 'member.patch' as const, userId: to, patch: { role: 'owner' as const } },
+        { type: 'member.patch' as const, userId: from, patch: { role: 'admin' as const } },
+      ],
+    });
+    expect(await send(h, swap(owner.user.id, heir.user.id), heir.user.id)).toMatchObject({ t: 'reject' });
+    const o = await RawSocket.open(id, owner);
+    await o.hello();
+    expect(await send(o, swap(owner.user.id, heir.user.id), owner.user.id)).toMatchObject({ t: 'ack' });
+    await vi.waitFor(async () => {
+      const row = await env.DB.prepare('SELECT owner_user_id FROM trees WHERE id = ?').bind(id).first<{ owner_user_id: string }>();
+      expect(row?.owner_user_id).toBe(heir.user.id);
+      expect(await membershipRow(id, owner.user.id)).toMatchObject({ role: 'admin' });
+    }, WAIT);
+    // Not theirs to take back.
+    expect(await send(o, swap(heir.user.id, owner.user.id), owner.user.id)).toMatchObject({ t: 'reject' });
+    (await call('deleteTree', { auth: owner.web, params: { id } })).error('forbidden');
+    (await call('deleteAccount', { auth: heir.web })).error('conflict');
+    (await call('deleteAccount', { auth: owner.web })).ok();
+    expect((await call('getTree', { auth: heir.web, params: { id } })).ok()).toMatchObject({ role: 'owner', memberCount: 1 });
+    o.close();
+    h.close();
+  });
+
   it('mirrors renames into the tree directory', async () => {
     const owner = await signIn();
     const id = await createTree(owner, { name: 'Fictional old name' });

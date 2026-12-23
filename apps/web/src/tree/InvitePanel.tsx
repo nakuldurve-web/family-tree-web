@@ -3,6 +3,7 @@ import type { InviteSummary, RouteResponse } from '@ft/api-contract';
 import type { Id, Role, TreeState } from '@ft/core';
 import { api } from '../api/client';
 import type { Namer } from '../domain/culture';
+import { membersOf } from '../domain/members';
 import { isAdmin, realPersons } from '../domain/roles';
 import { t, type MessageKey } from '../i18n';
 import { CopyButton, Field } from '../ui/common';
@@ -25,6 +26,7 @@ export function InvitePanel({
   role,
   namer,
   presetPersonId,
+  onMembers,
 }: {
   treeId: string;
   treeName: string;
@@ -32,6 +34,7 @@ export function InvitePanel({
   role: Role | null;
   namer: Namer;
   presetPersonId?: Id | null;
+  onMembers(): void;
 }) {
   const id = useId();
   const toast = useToast();
@@ -106,6 +109,9 @@ export function InvitePanel({
     <div className="content narrow stack">
       <h2>{t('invite.title')}</h2>
       <p className="muted">{t('invite.intro')}</p>
+      <button type="button" className="button button-secondary align-start" onClick={onMembers}>
+        {t('members.count', { n: membersOf(state).length })}
+      </button>
       {created ? (
         <div className="card stack invite-result">
           <Field label={t('invite.link')} help={t('invite.linkHelp', { date: fmtDate(created.expiresAt) })} htmlFor={`${id}-link`}>

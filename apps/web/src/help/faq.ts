@@ -159,8 +159,20 @@ export const FAQ: readonly FaqSection[] = [
         q: 'Who can change what?',
         a: [
           'The person who invites you chooses what you can do.',
-          'Viewer: sees the tree and edits only their own details. Contributor: suggests changes, which someone approves. Editor: adds and edits anyone. Admin: also invites people and approves requests. Owner: the person who started the tree; can do everything.',
+          'Viewer: sees the tree and edits only their own details. Contributor: suggests changes, which someone approves. Editor: adds and edits anyone. Admin: also invites people and approves requests. Owner: can do everything. This is the person who started the tree, unless they handed it over.',
+          'To see who has joined and what each person can do, tap ⋮ and then “Members”.',
         ],
+      },
+      {
+        id: 'manage-members',
+        q: 'I am the owner or an admin. How do I change what someone can do, or remove them?',
+        steps: ['Open the family tree, tap ⋮, then “Members”.', 'Tap “Change” beside the person.', 'Choose what they can do and tap “Save”. To take them out, tap “Remove from this tree”.'],
+        notes: ['Removing someone only stops them opening the tree. Their place in the family and everything they added stay. Only the owner can change another admin.'],
+      },
+      {
+        id: 'hand-over',
+        q: 'Can I hand the family tree over to someone else?',
+        a: ['Yes, if you are the owner. They must have joined the tree first. Tap ⋮, then “Members”, “Change” beside their name, and “Make them the owner”. You stay on as an admin, and only they can give it back.'],
       },
       {
         id: 'no-invite',
@@ -199,6 +211,14 @@ export const FAQ: readonly FaqSection[] = [
         id: 'remove-me',
         q: 'I do not want to be in the tree',
         a: ['Tell the admin with “Message the admin”. They can remove your details, or some of them.'],
+      },
+      {
+        id: 'delete-account',
+        q: 'How do I delete my account?',
+        a: [
+          'Tap the round picture or letter at the top right, then “Delete my account”. Your sign-in, name and email address are deleted and you leave every tree. It cannot be undone.',
+          'You stay in the family tree as a relative, and what you added stays. If you want that removed, message the admin first. If you own a family tree, hand it over first.',
+        ],
       },
       {
         id: 'sign-out',

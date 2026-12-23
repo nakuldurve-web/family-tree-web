@@ -1,5 +1,5 @@
 # Deploys the app (web app + API Worker) to Cloudflare as the "staging" environment
-# on every push to the branches below, after type-checking and testing everything.
+# on every push to main, after type-checking and testing everything.
 #
 # Setup (once): add the repository secrets listed in docs/deploy-staging.md
 # ("Automatic deploys from GitHub"). Until CLOUDFLARE_API_TOKEN is set, this workflow
@@ -13,8 +13,6 @@ on:
   push:
     branches:
       - main
-      # Lets the app be tried before this branch is merged; remove after merging.
-      - claude/vibrant-faraday-yboyab
   # "Run workflow" button in the Actions tab (shown once this file is on the default branch).
   workflow_dispatch:
 
