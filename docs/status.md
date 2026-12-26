@@ -237,7 +237,8 @@ pnpm run check:bundle                 # deployability and bundle size
    the same record. Names in Latin letters are in handwriting (Patrick Hand), and Google Drive and
    Google Photos links in the family notes are listed below the tree. The owner and admins
    save a backup with every photo (`docs/backup-format.md`), and an import of that file brings the
-   photos back; editors add, edit and remove family notes and links; a woman's name before
+   photos back; the tree can also be saved as a spreadsheet, whose empty template a new family
+   downloads, fills in and imports; editors add, edit and remove family notes and links; a woman's name before
    marriage has its own fields; "See the tree as someone else" shows admins another person's
    view, read-only (`domain/viewAs.ts`). Still to do: history view, privacy centre, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
    Before the pilot it also needs an email provider, the domain, reminder emails, moving

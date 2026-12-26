@@ -5,6 +5,8 @@
  * megabyte) is a further chunk, loaded only for a spreadsheet.
  *
  * Supported:
+ * - the family spreadsheet (.xlsx; the template, a tree saved as a spreadsheet, or a family's
+ *   own list with the same columns: importSheet);
  * - the old family website's spreadsheet (.xlsx; parseLegacyWorkbook and
  *   importLegacy, Marathi naming rules: that site was one Marathi family's);
  * - GEDCOM 5.5.1 and 7 (.ged / .gedcom), as Ancestry, MyHeritage,
@@ -15,7 +17,7 @@
  */
 import { MAX_IMPORT_BODY_BYTES, type ImportSource } from '@ft/api-contract';
 import type { TreeState, UserId } from '@ft/core';
-import { externalPhotos, ImportError, importGedcom, importJson, importLegacy, toImportRecords, type ExternalPhoto, type ImportReport } from '@ft/import-export/portable';
+import { externalPhotos, ImportError, importGedcom, importJson, importLegacy, importSheet, SheetError, toImportRecords, type ExternalPhoto, type ImportReport } from '@ft/import-export/portable';
 import { backupPhotos, openBackup, ownTerms, storedMedia, type BackupPhoto } from '../backup/format';
 import { readZip, ZipError } from '../backup/zip';
 import { ImportProblem, type ParsedImport } from './types';
@@ -40,12 +42,12 @@ export interface ParseContext {
 const lower = (s: string): string => s.toLowerCase();
 
 /** The kind of file, from its name and first bytes; null when it is none of the supported ones. */
-export function detectSource(name: string, bytes: Uint8Array): ImportSource | 'xls' | 'zip' | null {
+export function detectSource(name: string, bytes: Uint8Array): 'xlsx' | 'xls' | 'zip' | 'gedcom' | 'ft-json' | null {
   const n = lower(name);
   const zip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
   const ole = bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0;
   if (zip && n.endsWith('.zip')) return 'zip';
-  if (zip && (n.endsWith('.xlsx') || !/\.(ged|gedcom|json)$/.test(n))) return 'legacy-xlsx';
+  if (zip && (n.endsWith('.xlsx') || !/\.(ged|gedcom|json)$/.test(n))) return 'xlsx';
   if (ole || n.endsWith('.xls')) return 'xls';
   if (n.endsWith('.ged') || n.endsWith('.gedcom')) return 'gedcom';
   if (n.endsWith('.json')) return 'ft-json';
@@ -77,6 +79,7 @@ function reportFacts(report: ImportReport | null): ParsedImport['report'] {
 
 function rethrow(err: unknown): never {
   if (err instanceof ImportProblem) throw err;
+  if (err instanceof SheetError) throw new ImportProblem('sheet', err.message, err.issues);
   if (err instanceof ImportError) {
     // The first line is the summary; the issues follow in `issues`.
     throw new ImportProblem('unreadable', err.message.split('\n')[0] ?? err.message, err.issues);
@@ -107,11 +110,15 @@ async function readState(file: ImportFile, ctx: ParseContext): Promise<{ source:
   const bytes = new Uint8Array(await file.data.arrayBuffer());
   try {
     const base = { owner: ctx.owner, now: ctx.now, treeName: ctx.treeName || 'Family tree' };
-    if (source === 'legacy-xlsx') {
-      const { parseLegacyWorkbook } = await import('./workbook');
-      const data = await parseLegacyWorkbook(bytes);
-      const r = importLegacy(data, { ...base, variant: 'india/mr' });
-      return { source, state: r.state, report: r.report, backup: [] };
+    if (source === 'xlsx') {
+      const { readFamilyWorkbook } = await import('./workbook');
+      const wb = await readFamilyWorkbook(bytes);
+      if (wb.kind === 'sheet') {
+        const r = importSheet(wb.data, base);
+        return { source: 'spreadsheet', state: r.state, report: r.report, backup: [] };
+      }
+      const r = importLegacy(wb.data, { ...base, variant: 'india/mr' });
+      return { source: 'legacy-xlsx', state: r.state, report: r.report, backup: [] };
     }
     if (source === 'gedcom') {
       const r = importGedcom(decodeText(bytes), base);

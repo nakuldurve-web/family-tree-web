@@ -36,7 +36,7 @@ export interface ParsedImport {
   photos: ExternalPhoto[];
 }
 
-export type ImportProblemCode = 'unsupported' | 'xls' | 'unreadable' | 'empty' | 'file-too-large' | 'too-large' | 'no-people' | 'damaged-zip';
+export type ImportProblemCode = 'unsupported' | 'xls' | 'unreadable' | 'empty' | 'file-too-large' | 'too-large' | 'no-people' | 'damaged-zip' | 'sheet';
 
 /** Why a file cannot be imported. `issues` are the importer's own findings (ImportError). */
 export class ImportProblem extends Error {

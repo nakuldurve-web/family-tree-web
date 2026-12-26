@@ -27,10 +27,10 @@ export function mediaFileName(m: MediaItem, name: string): string {
   return `photos/${clean ? `${clean} ` : ''}${m.id}.${EXT[m.mime] ?? 'bin'}`;
 }
 
-export function backupFileName(treeName: string, now: Date): string {
+export function backupFileName(treeName: string, now: Date, ext: 'zip' | 'xlsx' = 'zip'): string {
   const clean = treeName.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${clean || 'Family tree'} backup ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.zip`;
+  return `${clean || 'Family tree'} backup ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.${ext}`;
 }
 
 export function readmeText(treeName: string, now: Date, counts: { people: number; photos: number }): string {

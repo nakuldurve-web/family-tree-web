@@ -5,6 +5,7 @@ import { AccountMenu } from '../ui/AccountMenu';
 import { BrandMark } from '../ui/Brand';
 import { Link } from '../ui/common';
 import { Icon } from '../ui/Icon';
+import { TemplateLink } from '../import/TemplateLink';
 import { FAQ, type Faq } from './faq';
 
 /** Help & FAQ (/help, /help#question). Open to everyone: invitees read it before signing in. */
@@ -90,6 +91,7 @@ function Answer({ f }: { f: Faq }) {
           </ol>
         )}
         {f.notes?.map((p) => <p key={p}>{p}</p>)}
+        {f.template && <TemplateLink />}
       </div>
     </details>
   );

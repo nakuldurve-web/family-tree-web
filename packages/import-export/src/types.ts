@@ -114,7 +114,7 @@ export interface StoredMiddleName extends PersonRef {
 }
 
 export interface ImportReport {
-  source: 'legacy-xlsx' | 'gedcom';
+  source: 'legacy-xlsx' | 'gedcom' | 'spreadsheet';
   counts: ImportCounts;
   inferredSexes: InferredSex[];
   unknownSexes: UnknownSex[];

@@ -51,7 +51,7 @@ describe('importTree route', () => {
   });
 
   it('accepts every importable kind and each source', () => {
-    for (const source of ['legacy-xlsx', 'gedcom', 'ft-json'] as const) {
+    for (const source of ['legacy-xlsx', 'spreadsheet', 'gedcom', 'ft-json'] as const) {
       expect(ImportTreeRequestSchema.safeParse({ source, records: full() }).success).toBe(true);
     }
     expect(ImportTreeRequestSchema.safeParse({ source: 'gedcom', records: empty() }).success).toBe(true);

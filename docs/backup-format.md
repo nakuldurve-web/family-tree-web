@@ -36,5 +36,27 @@ suggestions, settings, deleted records and other members' own words. Photos only
 Google Drive are never in the file; their links are.
 
 A zip that was unpacked and packed again still works (compressed, or inside a folder).
+## The family spreadsheet
+
+The same dialog saves the tree as a spreadsheet, and `/family-tree-template.xlsx` is the empty one a
+new family fills in (made by `pnpm template` in `apps/web`). Both have the layout in
+`packages/import-export/src/sheet/columns.ts` and are read by the same import:
+
+- **People:** one row per person: number, names, male or female, father, mother, husband or wife,
+  living, dates, towns, name before marriage, phone, email, notes, names in Marathi or Hindi. A
+  relative is written as their number ("12" or "12 Asha Kulkarni") or as a name only one person has.
+- **Couples:** wedding date and place, and whether they are married, divorced, separated or widowed.
+- **Links and notes:** the whole family's.
+- **How to fill in**, and in the template an **Example** (neither is read).
+
+Anything the import cannot be sure of (a number nobody has, a name two people share, someone who
+would be their own ancestor) stops it with a list of rows to correct. A name without a row becomes a
+new person and is listed in the preview. Brothers and sisters are ordered by birth date when all have
+one, otherwise by their rows, eldest first.
+
+It is a copy for reading and starting, not the full backup: photos, other life events, second
+spellings, notes only some may see, and choices about who may see a detail are not in it, and the
+app says how many such details were left out.
+
 The importer also reads `tree.json` alone (without photos), GEDCOM 5.5.1 and 7, and the old
 family website's spreadsheet.

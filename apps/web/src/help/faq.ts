@@ -13,6 +13,8 @@ export interface Faq {
   steps?: string[];
   /** Closing remarks, after the steps. */
   notes?: string[];
+  /** Ends with the button that downloads the empty family spreadsheet. */
+  template?: true;
 }
 
 export interface FaqSection {
@@ -255,10 +257,35 @@ export const FAQ: readonly FaqSection[] = [
         notes: ['The old tree stays as it is until you delete it. People have to be invited to the new tree again.'],
       },
       {
+        id: 'spreadsheet',
+        q: 'Can I start our family tree from a spreadsheet?',
+        steps: [
+          'Tap “Download the template” below, and open the file in Excel or Google Sheets.',
+          'On the sheet People, write one row for each person. For the father, the mother, and the husband or wife, write that person’s number from the first column. The first sheet explains every column, and the last one shows a finished example.',
+          'Write brothers and sisters one below the other, the eldest first.',
+          'Save it as an Excel file (xlsx). In Google Sheets: File, Download, Microsoft Excel.',
+          'On this website, tap “Create a family tree”, then “Import a family file”, and choose your file.',
+        ],
+        notes: [
+          'If something does not fit, such as a number nobody has, the website lists the rows to correct and imports nothing. Correct them and choose the file again.',
+          'Your own list works too if its first row names the columns as the template does. Photos are added in the tree afterwards.',
+        ],
+        template: true,
+      },
+      {
+        id: 'save-spreadsheet',
+        q: 'Can I get our tree as a spreadsheet?',
+        a: [
+          'Yes, if you are the owner or an admin. Tap ⋮, then “Save a backup”, then “Prepare the spreadsheet” and “Save the spreadsheet”.',
+          'It is good for reading, printing and checking names together. It has no photos and not every detail, so it does not replace the backup with photos.',
+          'Changes you make in the spreadsheet do not reach this tree by themselves: a file can only be imported into a new, empty tree.',
+        ],
+      },
+      {
         id: 'which-files',
         q: 'Which files can be imported?',
         a: [
-          'A backup from this app (zip, with photos), a GEDCOM file (ged) from another family tree program, or the spreadsheet of the old family website (xlsx). Other spreadsheets cannot be read.',
+          'A family spreadsheet laid out like our template (xlsx), a backup from this app (zip, with photos), a GEDCOM file (ged) from another family tree program, or the spreadsheet of the old family website (xlsx).',
         ],
       },
       {

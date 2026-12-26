@@ -1,8 +1,9 @@
 /*
  * PUBLIC API (portable): everything in the package index except the legacy
- * family-site workbook reader, so it runs anywhere (a Cloudflare Worker, a
+ * family-site and family-spreadsheet workbooks, so it runs anywhere (a Cloudflare Worker, a
  * browser) without bundling exceljs. Left out: parseLegacyWorkbook
- * (legacy/workbook.ts imports exceljs); import it from the package root
+ * (legacy/workbook.ts imports exceljs), readFamilyWorkbook and writeFamilyWorkbook
+ * (sheet/workbook.ts, likewise); import them from the package root
  * ("@ft/import-export") in Node tools. The legacy importer itself
  * (importLegacy, isGenerationPlaceholder) and the sheet names (LEGACY_SHEETS,
  * legacy/sheets.ts) are here: they never touch exceljs.
@@ -21,6 +22,10 @@ export { LEGACY_SHEETS } from './legacy/sheets';
 export { importLegacy, isGenerationPlaceholder } from './legacy/import';
 export { parseLegacyName, type ParsedLegacyName } from './legacy/names';
 export { classifyTooltip, isTooltipPlaceholder, type TooltipParts } from './legacy/tooltip';
+
+export { importSheet, SheetError } from './sheet/import';
+export { toSheet, type SheetExport } from './sheet/export';
+export { SHEETS, type SheetData } from './sheet/columns';
 
 export { formatImportReport, type FormatReportOptions } from './report';
 export { externalPhotos, toImportRecords, type ExternalPhoto, type PreparedImport } from './records';

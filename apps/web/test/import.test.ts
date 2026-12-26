@@ -150,7 +150,7 @@ describe('parseImportFile', () => {
   it('recognises files by their content when the name says nothing', () => {
     expect(detectSource('download', enc('0 HEAD\n1 GEDC'))).toBe('gedcom');
     expect(detectSource('download', enc('  {"format":"ft-tree"}'))).toBe('ft-json');
-    expect(detectSource('download', Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1, 2]))).toBe('legacy-xlsx');
+    expect(detectSource('download', Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1, 2]))).toBe('xlsx');
     expect(detectSource('family.xls', Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0]))).toBe('xls');
     expect(detectSource('notes.txt', enc('hello'))).toBeNull();
   });
@@ -173,12 +173,12 @@ describe('parseImportFile', () => {
     expect(notOurs.code).toBe('unreadable');
     expect(notOurs.message).toMatch(/not a family-tree backup/);
     expect((await fail('empty.ged', enc('0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 TRLR\n'))).code).toBe('no-people');
-    // A workbook without the site's Main sheet.
+    // A workbook that is neither the template nor the old site's.
     const wb = new ExcelJS.Workbook();
     wb.addWorksheet('Sheet1').addRow(['a', 'b']);
     const other = await fail('budget.xlsx', new Uint8Array((await wb.xlsx.writeBuffer()) as ArrayBuffer));
     expect(other.code).toBe('unreadable');
-    expect(other.message).toMatch(/Main/);
+    expect(other.message).toMatch(/not laid out like the template/);
   });
 });
 

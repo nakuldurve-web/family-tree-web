@@ -14,5 +14,10 @@ export { importLegacy, isGenerationPlaceholder } from './legacy/import';
 export { parseLegacyName, type ParsedLegacyName } from './legacy/names';
 export { classifyTooltip, isTooltipPlaceholder, type TooltipParts } from './legacy/tooltip';
 
+export { importSheet, SheetError } from './sheet/import';
+export { toSheet, type SheetExport } from './sheet/export';
+export { SHEETS, type SheetData } from './sheet/columns';
+export { readFamilyWorkbook, writeFamilyWorkbook, type FamilyWorkbook } from './sheet/workbook';
+
 export { formatImportReport, type FormatReportOptions } from './report';
 export { externalPhotos, toImportRecords, type ExternalPhoto, type PreparedImport } from './records';

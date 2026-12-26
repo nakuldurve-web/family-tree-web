@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
     "theme": "tsx scripts/gen-theme.ts",
+    "template": "tsx scripts/gen-template.ts",
     "e2e": "node e2e/smoke.mjs",
     "e2e:import": "node e2e/import.mjs",
     "e2e:explorer": "node e2e/tree-explorer.mjs",
@@ -20,7 +21,8 @@
     "e2e:branches": "node e2e/branches.mjs",
     "e2e:help": "node e2e/help.mjs",
     "e2e:members": "node e2e/members.mjs",
-    "e2e:backup": "node e2e/backup.mjs"
+    "e2e:backup": "node e2e/backup.mjs",
+    "e2e:spreadsheet": "node e2e/spreadsheet.mjs"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.1",

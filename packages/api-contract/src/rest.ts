@@ -575,7 +575,7 @@ export const CheckoutResponseSchema = z.object({ url: HttpUrlSchema }).strict();
 // ───────────── import ─────────────
 
 /** Where an import's records came from (converted in the browser; the server never sees the file). */
-export const IMPORT_SOURCES = ['legacy-xlsx', 'gedcom', 'ft-json'] as const;
+export const IMPORT_SOURCES = ['legacy-xlsx', 'spreadsheet', 'gedcom', 'ft-json'] as const;
 export const ImportSourceSchema = z.enum(IMPORT_SOURCES);
 export type ImportSource = z.infer<typeof ImportSourceSchema>;
 

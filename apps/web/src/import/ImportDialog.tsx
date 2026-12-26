@@ -14,6 +14,7 @@ import { errorText } from '../ui/errors';
 import type { ExternalPhoto } from '@ft/import-export/portable';
 import type { TermOverride } from '@ft/core';
 import type { BackupPhoto } from '../backup/format';
+import { TemplateLink } from './TemplateLink';
 import { ImportProblem, type ParsedImport } from './types';
 
 export const IMPORT_ACCEPT = '.zip,.xlsx,.ged,.gedcom,.json';
@@ -32,6 +33,8 @@ const mb = (bytes: number): string => (bytes / 1_000_000).toFixed(bytes < 10_000
 export function problemOf(err: unknown): Problem {
   if (err instanceof ImportProblem) {
     switch (err.code) {
+      case 'sheet':
+        return { message: t('import.error.sheet'), issues: err.issues };
       case 'unreadable':
         return { message: t('import.error.unreadable', { message: err.message }), ...(err.issues.length ? { issues: err.issues } : {}) };
       case 'too-large':
@@ -122,14 +125,19 @@ export function ImportDialog({ treeId, treeName, ownerId, onClose, onFinished, o
     <Modal title={step.name === 'done' ? t('import.done.title') : t('import.title')} onClose={close} wide>
       {step.name === 'choose' && (
         <div className="stack import-choose">
+          {step.problem && <ProblemBanner problem={step.problem} />}
           <p>{t('import.intro', { tree: treeName })}</p>
           <ul className="summary-list">
+            <li>{t('import.kind.sheet')}</li>
             <li>{t('import.kind.json')}</li>
             <li>{t('import.kind.legacy')}</li>
             <li>{t('import.kind.gedcom')}</li>
           </ul>
+          <section className="card stack" aria-label={t('template.title')}>
+            <p>{t('template.help')}</p>
+            <TemplateLink />
+          </section>
           <p className="muted small">{t('import.privacy')}</p>
-          {step.problem && <ProblemBanner problem={step.problem} />}
           <label htmlFor={`${id}-file`} className="button">
             {t('import.choose')}
           </label>
@@ -211,6 +219,7 @@ function ProblemBanner({ problem }: { problem: Problem }) {
           {problem.issues.slice(0, 20).map((m, i) => (
             <li key={i}>{m}</li>
           ))}
+          {problem.issues.length > 20 && <li>{t('import.moreWarnings', { n: problem.issues.length - 20 })}</li>}
         </ul>
       )}
     </div>

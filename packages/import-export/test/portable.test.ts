@@ -40,16 +40,16 @@ describe('portable entry', () => {
     expect('parseLegacyWorkbook' in portable).toBe(false);
   });
 
-  it('never reaches exceljs, while the index still does through the workbook reader', () => {
+  it('never reaches exceljs, while the index still does through the workbook modules', () => {
     const graph = importGraph('portable.ts');
     expect([...graph.keys()].map((f) => path.relative(SRC, f))).toContain(path.join('legacy', 'import.ts'));
     const offenders = [...graph.entries()].filter(([, bare]) => bare.includes('exceljs')).map(([f]) => path.relative(SRC, f));
     expect(offenders).toEqual([]);
     const full = importGraph('index.ts');
-    expect([...full.entries()].filter(([, bare]) => bare.includes('exceljs')).map(([f]) => path.relative(SRC, f))).toEqual([path.join('legacy', 'workbook.ts')]);
+    expect([...full.entries()].filter(([, bare]) => bare.includes('exceljs')).map(([f]) => path.relative(SRC, f)).sort()).toEqual([path.join('legacy', 'workbook.ts'), path.join('sheet', 'workbook.ts')]);
   });
 
-  it('keeps the package index exports unchanged (plus toImportRecords and externalPhotos)', () => {
+  it('keeps to the listed package index exports', () => {
     expect(Object.keys(index).sort()).toEqual(
       [
         'BACKUP_FORMAT',
@@ -58,6 +58,8 @@ describe('portable entry', () => {
         'GEDCOM_SCHEMA_BASE',
         'ImportError',
         'LEGACY_SHEETS',
+        'SHEETS',
+        'SheetError',
         'classifyTooltip',
         'decodeParts',
         'encodeParts',
@@ -69,6 +71,7 @@ describe('portable entry', () => {
         'importGedcom',
         'importJson',
         'importLegacy',
+        'importSheet',
         'isGenerationPlaceholder',
         'isTooltipPlaceholder',
         'nameLine',
@@ -76,7 +79,10 @@ describe('portable entry', () => {
         'parseGedcomLines',
         'parseLegacyName',
         'parseLegacyWorkbook',
+        'readFamilyWorkbook',
         'toImportRecords',
+        'toSheet',
+        'writeFamilyWorkbook',
         'writeGedcom',
       ].sort(),
     );

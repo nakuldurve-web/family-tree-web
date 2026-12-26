@@ -28,6 +28,7 @@ import { useTreeSync } from './useTreeSync';
 import { importBlocker, type ImportBlocker } from '../import/eligibility';
 import type { ExternalPhoto } from '@ft/import-export/portable';
 import type { BackupPhoto } from '../backup/format';
+import { TemplateLink } from '../import/TemplateLink';
 import { profilePhotoMap } from '../domain/photos';
 
 type Tab = 'tree' | 'people' | 'invite' | 'review';
@@ -566,6 +567,8 @@ function Onboarding({ accountName, canAdd, onSubmit, onImport }: { accountName: 
           <button type="button" className="button button-secondary" onClick={onImport}>
             {t('onboard.import')}
           </button>
+          <p className="muted">{t('onboard.template')}</p>
+          <TemplateLink />
         </div>
       )}
       <div className="card stack">

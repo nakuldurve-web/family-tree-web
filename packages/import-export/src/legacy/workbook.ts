@@ -20,7 +20,7 @@ const MAIN_COLUMNS = ['person', 'person_full', 'parent', 'tooltip', 'spouse', 's
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 /** Text of a cell value of any exceljs type; for hyperlinks, the link target when `preferLink`. */
-function cellText(v: ExcelJS.CellValue, preferLink: boolean, onError: (e: string) => void): string {
+export function cellText(v: ExcelJS.CellValue, preferLink: boolean, onError: (e: string) => void): string {
   if (v === null || v === undefined) return '';
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
@@ -90,11 +90,11 @@ function readSheet(ws: ExcelJS.Worksheet, linkColumns: readonly string[], warnin
   return { header, rows };
 }
 
-function findSheet(wb: ExcelJS.Workbook, name: string): ExcelJS.Worksheet | undefined {
+export function findSheet(wb: ExcelJS.Workbook, name: string): ExcelJS.Worksheet | undefined {
   return wb.worksheets.find((w) => w.name.trim().toLowerCase() === name.toLowerCase());
 }
 
-export async function parseLegacyWorkbook(bytes: Uint8Array): Promise<LegacyData> {
+export async function loadWorkbook(bytes: Uint8Array): Promise<ExcelJS.Workbook> {
   if (!(bytes instanceof Uint8Array)) throw new ImportError('The workbook must be given as bytes (Uint8Array).');
   const wb = new ExcelJS.Workbook();
   try {
@@ -104,6 +104,14 @@ export async function parseLegacyWorkbook(bytes: Uint8Array): Promise<LegacyData
   } catch (e) {
     throw new ImportError(`The file is not a readable .xlsx workbook: ${e instanceof Error ? e.message : String(e)}`);
   }
+  return wb;
+}
+
+export async function parseLegacyWorkbook(bytes: Uint8Array): Promise<LegacyData> {
+  return readLegacyWorkbook(await loadWorkbook(bytes));
+}
+
+export function readLegacyWorkbook(wb: ExcelJS.Workbook): LegacyData {
   const warnings: string[] = [];
   const data: LegacyData = { main: [], images: [], links: [], gdrives: [], warnings };
 
