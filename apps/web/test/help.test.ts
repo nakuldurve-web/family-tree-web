@@ -4,7 +4,7 @@ import { STRINGS } from '../src/i18n';
 
 const all = FAQ.flatMap((s) => s.items);
 /** Quoted words that are not this app's: the server's invitation page, and what Google shows. */
-const ELSEWHERE = new Set(['Open the invitation', 'Access blocked']);
+const ELSEWHERE = new Set(['Open the invitation', 'Access blocked', 'Create account']);
 
 describe('help page', () => {
   it('has one address per question and an answer to each', () => {

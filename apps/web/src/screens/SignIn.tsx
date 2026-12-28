@@ -31,7 +31,7 @@ function signinErrorKey(code: GoogleSignInError | 'unknown'): MessageKey {
   return `signin.error.${code}` as MessageKey;
 }
 
-export function SignInScreen({ next, signinError }: { next: string; signinError?: GoogleSignInError | 'unknown' }) {
+export function SignInScreen({ next, signinError, usedInvite }: { next: string; signinError?: GoogleSignInError | 'unknown'; usedInvite?: boolean }) {
   const { refresh, me } = useSession();
   const [methods, setMethods] = useState<AuthMethodsResponse | null>(null);
   const [methodsError, setMethodsError] = useState<string | null>(null);
@@ -149,7 +149,7 @@ export function SignInScreen({ next, signinError }: { next: string; signinError?
         <h1 className="brand">{t('app.name')}</h1>
         {step.name === 'email' && (
           <>
-            <p className="muted">{t('signin.intro')}</p>
+            {usedInvite ? <p className="banner">{t('join.used.signin')}</p> : <p className="muted">{t('signin.intro')}</p>}
             {error && (
               <p className="banner banner-error" role="alert">
                 {error}
@@ -166,7 +166,7 @@ export function SignInScreen({ next, signinError }: { next: string; signinError?
                 {t('signin.google')}
               </a>
             )}
-            {methods?.google && next.startsWith('/join/') && <JoinSteps />}
+            {methods?.google && !usedInvite && next.startsWith('/join/') && <JoinSteps />}
             {methods?.google && emailOn && <p className="divider">{t('signin.or')}</p>}
             {emailOn && (
               <form onSubmit={start} className="stack" noValidate>

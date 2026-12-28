@@ -11,7 +11,7 @@ import { Field, Link } from '../ui/common';
 import { Icon } from '../ui/Icon';
 import { errorText } from '../ui/errors';
 
-export function HomeScreen({ me, signinError }: { me: Me; signinError?: GoogleSignInError | 'unknown' }) {
+export function HomeScreen({ me, signinError, usedInvite }: { me: Me; signinError?: GoogleSignInError | 'unknown'; usedInvite?: boolean }) {
   const { refresh } = useSession();
   const [name, setName] = useState('');
   const [variant, setVariant] = useState('india/mr');
@@ -57,6 +57,7 @@ export function HomeScreen({ me, signinError }: { me: Me; signinError?: GoogleSi
       </header>
       <main className="content narrow home">
         {signinError && <p className="banner banner-error">{t(`signin.error.${signinError}` as MessageKey)}</p>}
+        {usedInvite && <p className="banner">{t('join.used.home')}</p>}
         <div className="hero">
           <WelcomeArt />
           <div>

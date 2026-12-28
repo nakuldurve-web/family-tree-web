@@ -60,6 +60,7 @@ interface Props {
   viewerPersonId: Id | null;
   selectedId: Id | null;
   namer: Namer;
+  birthNamer: Namer;
   calls: Calls;
   variant: string;
   onVariant(v: string): void;
@@ -219,6 +220,7 @@ export function TreeExplorer(props: Props) {
         focusAt={kind === 'ancestors' ? 0.72 : kind === 'descendants' ? 0.2 : 0.42}
         focusId={view.focusId}
         namer={namer}
+        birthNamer={props.birthNamer}
         calls={calls}
         selectedId={selectedId}
         viewerPersonId={viewerPersonId}

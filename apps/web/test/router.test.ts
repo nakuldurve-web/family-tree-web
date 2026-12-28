@@ -21,6 +21,7 @@ describe('parseRoute', () => {
     expect(parseRoute('/', '?signin-error=cancelled')).toEqual({ name: 'home', signinError: 'cancelled' });
     expect(parseRoute('/', '?signin-error=weird')).toEqual({ name: 'home', signinError: 'unknown' });
     expect(parseRoute('/', '?invite=x')).toEqual({ name: 'home' });
+    expect(parseRoute('/', '?used-invite=x')).toEqual({ name: 'home' });
   });
 
   it('refuses malformed ids and unknown paths', () => {
@@ -35,6 +36,7 @@ describe('parseRoute', () => {
   it('builds paths that parse back', () => {
     for (const r of [
       { name: 'home' as const },
+      { name: 'home' as const, usedInvite: CODE },
       { name: 'tree' as const, treeId: 't1' },
       { name: 'tree' as const, treeId: 't1', personId: 'p1' },
       { name: 'join' as const, code: CODE },

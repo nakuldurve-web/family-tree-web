@@ -49,6 +49,21 @@ export const FAQ: readonly FaqSection[] = [
         ],
       },
       {
+        id: 'no-google',
+        q: 'I do not have a Google account. How do I join?',
+        steps: [
+          'Open the invitation and tap “Continue with Google”.',
+          'On Google’s page tap “Create account”, and choose that it is for your personal use.',
+          'Fill in your name and date of birth.',
+          'When Google suggests a new Gmail address, you can choose to use your existing email instead. Google sends a code to that address; type it in.',
+          'Choose a password. You come back to the family tree; if not, open the invitation link again. Tap “Join the tree”.',
+        ],
+        notes: [
+          'It is free. Google may also ask for a mobile number, to check that you are a real person.',
+          'If you do not want an account, ask the person who invited you to add your details for you. You can join later.',
+        ],
+      },
+      {
         id: 'google-problem',
         q: 'Google shows an error or says “Access blocked”',
         a: [
@@ -59,7 +74,10 @@ export const FAQ: readonly FaqSection[] = [
       {
         id: 'link-expired',
         q: 'The link says it has expired or was already used',
-        a: ['Links stop working after some days, and many work only once. Ask the person who invited you for a new one.'],
+        a: [
+          'If you have already joined, sign in with the same Google account: you go to your family tree, and need no new link.',
+          'If not, ask the person who invited you for a new one. Links stop working after some days, and many work only once.',
+        ],
       },
       {
         id: 'install',

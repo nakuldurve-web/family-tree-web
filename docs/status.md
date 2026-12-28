@@ -213,7 +213,7 @@ pnpm run check:bundle                 # deployability and bundle size
 1. **Phase 3, web MVP (`apps/web`).** A React and Vite SPA served as Worker static assets.
    Built: sign-in (email code, on-screen test codes for an allowlist, Google), trees, tree
    views from `@ft/layout`, "start with yourself" onboarding, person editing and adding
-   relatives, kinship lookup in mr/hi/en-IN, people search, invites (copy, WhatsApp, share
+   relatives, kinship lookup in mr/hi/en-IN, people search, invites (a used-up link leads to the tree or the home page; copy, WhatsApp, share
    sheet) and joining, the review queue, undo of your own edits, IndexedDB storage for
    `@ft/sync`, import of a family file into a new tree (the old site's spreadsheet, GEDCOM
    or a backup from this app, parsed in the browser in a lazily loaded chunk), and Playwright smoke

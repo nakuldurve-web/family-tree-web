@@ -484,6 +484,25 @@ describe('invite landing page', () => {
     expect(res.headers.get('Referrer-Policy')).toBe('no-referrer');
   });
 
+  it('sends a used-up or expired link on to the app instead of a dead end', async () => {
+    const owner = await signIn();
+    const id = await createTree(owner, { name: 'Fictional family' });
+    const used = await invite(owner, id);
+    const guest = await signIn();
+    (await call('acceptInvite', { auth: guest.web, params: { code: used.code } })).ok();
+    const late = await invite(owner, id);
+    await env.DB.prepare('UPDATE invites SET expires_at = 1 WHERE id = ?').bind(late.inviteId as string).run();
+    for (const { code } of [used, late]) {
+      const res = await raw(`/invite/${code}`, { redirect: 'manual' });
+      expect(res.status).toBe(302);
+      expect(res.headers.get('Location')).toBe(`${APP_ORIGIN}/?invite=${code}`);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+    }
+    // Whoever joined gets their tree again from the same link, also once it is spent; others do not.
+    expect((await call('acceptInvite', { auth: guest.web, params: { code: used.code } })).ok().treeId).toBe(id);
+    (await call('acceptInvite', { auth: (await signIn()).web, params: { code: used.code } })).error('conflict');
+  });
+
   it('answers unknown, revoked and malformed codes with a page that reveals nothing', async () => {
     const owner = await signIn();
     const id = await createTree(owner, { name: 'Fictional Hidden family' });

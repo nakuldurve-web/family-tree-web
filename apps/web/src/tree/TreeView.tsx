@@ -104,6 +104,8 @@ interface Props {
   /** Height (0–1 of the free area) at which the focus person is placed. */
   focusAt?: number;
   namer: Namer;
+  /** A woman's name before marriage, for her card ("": none). */
+  birthNamer: Namer;
   calls: Calls;
   selectedId: Id | null;
   viewerPersonId: Id | null;
@@ -125,7 +127,7 @@ const reducedMotion = (): boolean => typeof window !== 'undefined' && !!window.m
 const transformOf = (v: View): string => `translate(${v.x.toFixed(2)},${v.y.toFixed(2)}) scale(${v.k.toFixed(5)})`;
 
 export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(props, ref) {
-  const { state, treeId, photos, layout, viewKey, namer, calls, selectedId, viewerPersonId, line, chips, onSelect, panelOpen } = props;
+  const { state, treeId, photos, layout, viewKey, namer, birthNamer, calls, selectedId, viewerPersonId, line, chips, onSelect, panelOpen } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const zoomLabel = useRef<HTMLSpanElement>(null);
@@ -594,6 +596,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
                   photoId={n.personId && n.kind !== 'hidden' && (detail !== 'box' || visible.nodes.length <= MAX_BOX_PHOTOS) ? (photos?.get(n.personId) ?? null) : null}
                   detail={detail}
                   name={n.personId ? namer(n.personId) : ''}
+                  before={detail === 'full' && n.personId ? birthNamer(n.personId) : ''}
                   term={detail === 'full' && n.personId && n.personId !== viewerPersonId ? calls(n.personId) : ''}
                   selected={!!n.personId && n.personId === selectedId}
                   isViewer={!!n.personId && n.personId === viewerPersonId}
@@ -773,6 +776,7 @@ const Card = memo(function Card({
   photoId,
   detail,
   name,
+  before,
   term,
   selected,
   isViewer,
@@ -787,6 +791,8 @@ const Card = memo(function Card({
   photoId: Id | null;
   detail: Detail;
   name: string;
+  /** Her name before marriage, or "". */
+  before: string;
   term: string;
   selected: boolean;
   isViewer: boolean;
@@ -828,7 +834,8 @@ const Card = memo(function Card({
       onSelect(node.personId);
     }
   };
-  const a11y = [label, lifeYears(state, node.personId ?? ''), isViewer ? t('tree.you') : term].filter(Boolean).join(', ');
+  const nee = !hidden && !placeholder && before ? t('tree.nee', { name: before }) : '';
+  const a11y = [label, nee && t('tree.neeLong', { name: before }), lifeYears(state, node.personId ?? ''), isViewer ? t('tree.you') : term].filter(Boolean).join(', ');
 
   const { src: photoSrc } = useThumb(treeId, photoId);
   // Every real person has a picture on their card: their photo, or their initial. A zoomed-out box is
@@ -841,11 +848,20 @@ const Card = memo(function Card({
   let chip: { text: string; y: number; you: boolean } | null = null;
   let top = 0;
   if (detail === 'full') {
-    // Name (one or two lines), years, term chip: stacked and centred vertically.
+    // Name (one or two lines), name before marriage, years, term chip: stacked and centred vertically.
     let y = 0;
-    for (const part of wrapName(label, withAvatar ? 13 : 19)) {
+    const nameLines = wrapName(label, withAvatar ? 13 : 19);
+    for (const part of nameLines) {
       y += 18;
       lines.push({ text: part, cls: 'card-name', y });
+    }
+    if (nee) {
+      // A second line only where the card has room for it.
+      const max = withAvatar ? 15 : 22;
+      for (const part of nameLines.length === 1 || !years ? wrapName(nee, max) : [clip(nee, max)]) {
+        y += 15;
+        lines.push({ text: part, cls: 'card-years card-nee', y });
+      }
     }
     if (years) {
       y += 16;

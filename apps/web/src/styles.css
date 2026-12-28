@@ -1727,6 +1727,10 @@ textarea:focus-visible {
   font-size: 13px;
   fill: var(--md-sys-color-on-surface-variant);
 }
+.card-nee {
+  font-family: var(--font-name);
+  font-size: 13.5px;
+}
 .card-viewer .card-name {
   fill: var(--md-sys-color-on-primary-container);
 }
@@ -3286,6 +3290,19 @@ body:has(.viewer) .toasts {
   line-height: 1.6;
 }
 .faq-body ol,
+.join-no-google {
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-high);
+}
+.join-no-google h3 {
+  margin: 0 0 4px;
+  font: var(--md-sys-typescale-title-small);
+}
+.join-no-google p {
+  margin: 0;
+}
 .join-steps ol {
   margin: 0 0 12px;
   padding-left: 24px;

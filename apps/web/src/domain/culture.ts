@@ -2,7 +2,7 @@
  * Culture-pack glue: the India pack's variants, display names (@ft/names with the
  * variant's name rules) and kinship terms (@ft/kinship with the pack's rules).
  */
-import { createGraph, type Id, type TreeState, type UserId } from '@ft/core';
+import { createGraph, type Id, type Name, type TreeState, type UserId } from '@ft/core';
 import { computeKinship, overridesFromState, type KinshipResult } from '@ft/kinship';
 import { computedParts, createNameResolver, createSearchIndex, resolveName, type NameRules } from '@ft/names';
 import { resolvePackVariant } from '@ft/packs';
@@ -60,6 +60,34 @@ export function createNamer(state: TreeState, variant: string, context: 'full' |
   const resolve = createNameResolver(state, nameRulesFor(v));
   const script = VARIANTS.find((x) => x.id === v)?.script;
   return (personId) => resolve(personId, { context, ...(script ? { script } : {}) }).text;
+}
+
+/**
+ * A woman's name before marriage as her card shows it, or "": her surname then, with her first
+ * name too when that changed. Nothing when the tree already shows her by that name.
+ */
+export function createBirthNamer(state: TreeState, variant: string): Namer {
+  const v = supportedVariant(variant);
+  const resolve = createNameResolver(state, nameRulesFor(v));
+  const script = VARIANTS.find((x) => x.id === v)?.script;
+  const births = new Map<Id, Name[]>();
+  for (const n of Object.values(state.names)) {
+    if (n.kind !== 'birth' || n.deletedAt !== undefined || state.persons[n.personId]?.sex !== 'female') continue;
+    births.set(n.personId, [...(births.get(n.personId) ?? []), n]);
+  }
+  const part = (n: Name, type: Name['parts'][number]['type']) => n.parts.find((x) => x.type === type)?.value.trim() ?? '';
+  return (personId) => {
+    const all = births.get(personId);
+    if (!all) return '';
+    const shownId = resolve(personId, { context: 'full', ...(script ? { script } : {}) }).nameId;
+    const shown = shownId ? state.names[shownId] : undefined;
+    if (!shown || shown.kind === 'birth') return '';
+    const n = all.find((x) => x.script === shown.script) ?? all.find((x) => x.variantOf === undefined) ?? all[0]!;
+    const surname = part(n, 'surname');
+    const given = part(n, 'given');
+    if (!surname) return n.parts.map((x) => x.value.trim()).filter(Boolean).join(' ');
+    return given && n.script === shown.script && given !== part(shown, 'given') ? `${given} ${surname}` : surname;
+  };
 }
 
 /** The name record the tree shows for a person (null: none), so that a form edits that one. */

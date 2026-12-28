@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyOp, emptyTree, type OpBody, type TreeState } from '@ft/core';
-import { createKinship, createNamer, createSearch, supportedVariant } from '../src/domain/culture';
+import { createBirthNamer, createKinship, createNamer, createSearch, supportedVariant } from '../src/domain/culture';
 import { addParentOp, addSelfOp, type PersonInput } from '../src/domain/ops';
 import { formatDate, fromFamilyDate, lifeYears, toFamilyDate } from '../src/domain/dates';
 import { syncUrl } from '../src/tree/useTreeSync';
@@ -21,6 +21,26 @@ function family(): { s: TreeState; me: string; dad: string } {
   apply(dad.op);
   return { s, me: me.personId, dad: dad.personId };
 }
+
+describe('name before marriage on the card', () => {
+  const wife = (maiden: PersonInput['maiden'], extra: Partial<PersonInput> = {}) => {
+    let s = emptyTree({ name: 'Kulkarni family', packs: ['india'], defaultVariant: 'india/mr' }, O, NOW);
+    const input: PersonInput = { given: 'Kamala', surname: 'Kulkarni', sex: 'female', living: 'living', ...(maiden ? { maiden } : {}), ...extra };
+    const r = addSelfOp({ state: s, userId: O, now: NOW }, input, 'owner');
+    s = applyOp(s, r.op, { actor: O, now: NOW }).state;
+    return (v: string) => createBirthNamer(s, v)(r.personId);
+  };
+  it('is her surname then, with the first name only if that changed too', () => {
+    expect(wife({ given: '', middle: 'Vishnu', surname: 'Patil' })('india/mr')).toBe('Patil');
+    expect(wife({ given: 'Sudha', middle: '', surname: 'Patil' })('india/mr')).toBe('Sudha Patil');
+    expect(wife({ given: 'Sudha', middle: '', surname: '' })('india/en-IN')).toBe('Sudha');
+  });
+  it('is nothing for men, and for women shown by the name they were born with', () => {
+    const { s, me, dad } = family();
+    expect([me, dad].map(createBirthNamer(s, 'india/mr'))).toEqual(['', '']);
+    expect(wife(null)('india/mr')).toBe('');
+  });
+});
 
 describe('display names', () => {
   it('uses the variant: Devanagari for Marathi (with the computed father name), Latin for English', () => {

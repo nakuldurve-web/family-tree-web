@@ -92,6 +92,15 @@ async function main() {
     await addRelative(pa, 'Father', 'Govind');
     await pa.locator('.panel').getByRole('button', { name: 'Close' }).click();
     await card(svg, 'Ravi').tap();
+    await addRelative(pa, 'Mother', 'Kamala', async (d) => {
+      await d.getByLabel('Surname', { exact: true }).fill('Kulkarni');
+      await d.getByLabel('Surname before marriage').fill('Patil');
+    });
+    await pa.locator('.panel').getByRole('button', { name: 'Close' }).click();
+    await card(svg, 'Kamala').locator('text.card-nee', { hasText: 'née Patil' }).waitFor();
+    await pa.screenshot({ path: join(SHOTS, '00-nee.png') });
+    step('the name before marriage is on her card');
+    await card(svg, 'Ravi').tap();
     await pa.locator('.panel').getByRole('button', { name: 'Edit', exact: true }).click();
     const dialog = pa.locator('dialog[open]');
     await dialog.getByText('Shown as “Govind”').waitFor();
@@ -135,6 +144,7 @@ async function main() {
     const href = await google.getAttribute('href');
     if (!/\/join\//.test(decodeURIComponent(href ?? ''))) throw new Error(`Google would not return to the invitation: ${href}`);
     await pb.getByRole('heading', { name: 'What happens next' }).waitFor();
+    await pb.getByRole('heading', { name: 'No Google account?' }).waitFor();
     await pb.screenshot({ path: join(SHOTS, '03-join.png'), fullPage: true });
     step('invitation: steps shown beside “Continue with Google”, which returns to the invitation');
 
@@ -153,11 +163,38 @@ async function main() {
     await direct.close();
     step('help page: open to all, topics, direct link to an answer, Back returns to the invitation');
 
-    await pb.getByRole('button', { name: 'Sign in another way' }).click();
+    await pb.getByRole('button', { name: 'I have a tester key' }).click();
     await signIn(pb, GUEST, 'Ravi Kulkarni');
     await pb.getByRole('button', { name: 'Join the tree' }).click();
     const theirs = pb.locator('svg.tree-svg');
     await card(theirs, 'Asha').waitFor({ timeout: 15_000 });
+
+    // ── the same link again, now used up ──
+    const again = await b.newPage();
+    await again.goto(link);
+    await again.waitForURL('**/t/**', { timeout: 15_000 });
+    await again.close();
+    const c = await browser.newContext(phone);
+    const pc = await c.newPage();
+    watch(pc, 'used link');
+    await pc.goto(link);
+    await pc.getByText('This invitation link has already been used or has expired. If you have joined before').waitFor();
+    await pc.screenshot({ path: join(SHOTS, '08-used-signed-out.png'), fullPage: true });
+    await signIn(pc, GUEST, 'Ravi Kulkarni');
+    await pc.waitForURL('**/t/**', { timeout: 15_000 });
+    await c.close();
+    const d = await browser.newContext(phone);
+    const pd = await d.newPage();
+    watch(pd, 'stranger');
+    await pd.goto(BASE + '/signin');
+    await signIn(pd, 'meera@example.com', 'Meera Joshi');
+    await pd.getByRole('heading', { name: 'Your family trees' }).waitFor();
+    await pd.goto(link);
+    await pd.getByText('To join that family tree, ask the person who invited you for a new link.').waitFor();
+    await pd.getByRole('heading', { name: 'Your family trees' }).waitFor();
+    await pd.screenshot({ path: join(SHOTS, '09-used-home.png'), fullPage: true });
+    await d.close();
+    step('a used-up link: members go to their tree (after signing in, if needed), others to the home page');
 
     // ── message the admin ──
     await card(theirs, 'Ravi').tap();
@@ -186,7 +223,7 @@ async function main() {
   } finally {
     await browser.close();
   }
-  const real = problems.filter((p) => !/WebSocket connection .* failed|Failed to load resource: the server responded with a status of 401/.test(p));
+  const real = problems.filter((p) => !/WebSocket connection .* failed|Failed to load resource: the server responded with a status of (401|409)/.test(p));
   if (real.length) {
     console.log('\nBrowser errors:');
     for (const p of real) console.log(`  ${p}`);

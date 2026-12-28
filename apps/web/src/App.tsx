@@ -26,7 +26,7 @@ function Routes() {
   const q = key.indexOf('?');
   const route = parseRoute(q >= 0 ? key.slice(0, q) : key, q >= 0 ? key.slice(q) : '');
 
-  const needsSession = route.name === 'tree' || (route.name === 'home' && !route.signinError);
+  const needsSession = route.name === 'tree' || (route.name === 'home' && !route.signinError && !route.usedInvite);
   useEffect(() => {
     if (me === null && needsSession && !loadError) navigate(routePath({ name: 'signin', next: route.name === 'home' ? '/' : key }), { replace: true });
   }, [me, needsSession, loadError, key, route.name]);
@@ -47,8 +47,10 @@ function Routes() {
     case 'signin':
       return <SignInScreen next={route.next} />;
     case 'home':
+      // After an old invitation: whoever joined with it goes on to their tree once signed in.
+      if (!me && route.usedInvite) return <SignInScreen next={routePath({ name: 'join', code: route.usedInvite })} usedInvite />;
       if (!me) return <SignInScreen next="/" {...(route.signinError ? { signinError: route.signinError } : {})} />;
-      return <HomeScreen me={me} {...(route.signinError ? { signinError: route.signinError } : {})} />;
+      return <HomeScreen me={me} usedInvite={!!route.usedInvite} {...(route.signinError ? { signinError: route.signinError } : {})} />;
     case 'join':
       return <JoinScreen code={route.code} me={me} />;
     case 'help':

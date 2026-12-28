@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { Id, TreeState } from '@ft/core';
-import { createCalls, createNamer, type Namer } from '../domain/culture';
+import { createBirthNamer, createCalls, createNamer, type Namer } from '../domain/culture';
 import { profilePhotoMap } from '../domain/photos';
 import { todayUtc } from '../domain/tidy';
 import { viewAs } from '../domain/viewAs';
@@ -36,6 +36,7 @@ export function ViewAs({ treeId, state, personId, variant: initialVariant, onClo
   const [selected, setSelected] = useState<Id | null>(null);
   const [root, setRoot] = useState<{ personId: Id; seq: number } | null>(null);
   const namer = useMemo(() => createNamer(seen.state, variant), [seen.state, variant]);
+  const birthNamer = useMemo(() => createBirthNamer(seen.state, variant), [seen.state, variant]);
   const calls = useMemo(() => createCalls(seen.state, personId, variant, seen.userId), [seen, personId, variant]);
   const photos = useMemo(() => {
     const out = new Map<Id, Id>();
@@ -69,6 +70,7 @@ export function ViewAs({ treeId, state, personId, variant: initialVariant, onClo
           viewerPersonId={personId}
           selectedId={shown}
           namer={namer}
+          birthNamer={birthNamer}
           calls={calls}
           variant={variant}
           onVariant={setVariant}

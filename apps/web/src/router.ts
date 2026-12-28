@@ -4,7 +4,7 @@
  * Worker serves the API and this app from one origin.
  *
  * Routes:
- *   /                          home (tree list); also /?invite=CODE and /?signin-error=CODE
+ *   /                          home (tree list); also /?invite=CODE, /?used-invite=CODE and /?signin-error=CODE
  *   /signin                    sign-in (optional ?next=/path to return to)
  *   /t/:treeId                 a tree
  *   /t/:treeId/p/:personId     a tree with a person open
@@ -15,7 +15,8 @@ import { useSyncExternalStore } from 'react';
 import { GOOGLE_SIGNIN_ERRORS, InviteCodeSchema, IdSchema, type GoogleSignInError } from '@ft/api-contract';
 
 export type Route =
-  | { name: 'home'; signinError?: GoogleSignInError | 'unknown' }
+  /** `usedInvite`: the code of an invitation that is used up or expired, which brought them here. */
+  | { name: 'home'; signinError?: GoogleSignInError | 'unknown'; usedInvite?: string }
   | { name: 'signin'; next: string }
   | { name: 'tree'; treeId: string; personId?: string }
   | { name: 'join'; code: string }
@@ -49,6 +50,8 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (segs.length === 0) {
     const invite = q.get('invite');
     if (invite !== null && InviteCodeSchema.safeParse(invite).success) return { name: 'join', code: invite };
+    const used = q.get('used-invite');
+    if (used !== null && InviteCodeSchema.safeParse(used).success) return { name: 'home', usedInvite: used };
     const err = q.get('signin-error');
     if (err !== null) {
       const known = (GOOGLE_SIGNIN_ERRORS as readonly string[]).includes(err) ? (err as GoogleSignInError) : 'unknown';
@@ -72,7 +75,7 @@ export function parseRoute(pathname: string, search = ''): Route {
 export function routePath(r: Route): string {
   switch (r.name) {
     case 'home':
-      return '/';
+      return r.usedInvite ? `/?used-invite=${encodeURIComponent(r.usedInvite)}` : '/';
     case 'signin':
       return r.next && r.next !== '/' ? `/signin?next=${encodeURIComponent(r.next)}` : '/signin';
     case 'tree':

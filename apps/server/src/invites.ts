@@ -21,7 +21,9 @@
  *   contributor, so the limit never stops anyone claiming their own node.
  * - listInvites / revokeInvite (owner and admins).
  * - GET /invite/:code: an HTML landing page with Open Graph tags (tree name and
- *   inviter only, escaped; no script; not indexed) linking to the web app.
+ *   inviter only, escaped; no script; not indexed) linking to the web app. A spent
+ *   invite (used up or expired) redirects there instead: the app opens the tree for
+ *   those who joined and its home page, with a word of explanation, for the rest.
  *
  * Audit: invite.created, invite.accepted, invite.revoked (claims and members
  * are audited by the TreeDO's mirror). Codes never appear in audit details.
@@ -279,8 +281,8 @@ ${body}
   });
 }
 
-function invalidPage(): Response {
-  return page(404, 'Invitation not found', {}, '<h1>This invitation link is not valid</h1>\n<p>It may have been mistyped or withdrawn. Ask the person who invited you for a new link.</p>');
+function invalidPage(home: string): Response {
+  return page(404, 'Invitation not found', {}, '<h1>This invitation link is not valid</h1>\n<p>It may have been mistyped or withdrawn. Ask the person who invited you for a new link.</p>\n' + `<p><a class="button" href="${escapeHtml(home)}/">Go to the home page</a></p>`);
 }
 
 /** GET /invite/:code: the landing page an invite link opens (and link previews read). */
@@ -288,17 +290,17 @@ export function registerInviteLandingPage(app: Hono<AppEnv>): void {
   app.get('/invite/:code', async (c) => {
     const now = Date.now();
     const code = c.req.param('code');
-    if (!InviteCodeSchema.safeParse(code).success) return invalidPage();
+    if (!InviteCodeSchema.safeParse(code).success) return invalidPage(appOrigin(c.env));
     await limitPreviews(c.env, c.req.header('CF-Connecting-IP')?.trim() ?? '', now);
     const preview = await previewOf(c.env, code, now);
-    if (!preview) return invalidPage();
+    if (!preview) return invalidPage(appOrigin(c.env));
+    const link = `${appOrigin(c.env)}/?invite=${encodeURIComponent(code)}`;
+    // Used up or expired: the app takes whoever already joined to their tree, and anyone else to its home page.
+    if (preview.expired) return new Response(null, { status: 302, headers: { Location: link, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
     const tree = escapeHtml(preview.treeName);
     const inviter = escapeHtml(preview.inviterName || 'A family member');
     const description = `${preview.inviterName || 'A family member'} invited you to join this family tree.`;
-    const link = `${appOrigin(c.env)}/?invite=${encodeURIComponent(code)}`;
-    const body = preview.expired
-      ? `<h1>${tree}</h1>\n<p>This invitation from ${inviter} has expired or has been used up. Ask for a new link.</p>`
-      : `<h1>${tree}</h1>\n<p>${inviter} invited you to join this family tree. You will be able to see your relatives, and add or check details.</p>\n<p><a class="button" href="${escapeHtml(link)}">Open the invitation</a></p>\n<p class="small">Next, you sign in with the Google (Gmail) account you already use. It takes about a minute, there is nothing to install, and no payment or card details are asked for. If the sender’s name is not someone you know, close this page.</p>`;
+    const body = `<h1>${tree}</h1>\n<p>${inviter} invited you to join this family tree. You will be able to see your relatives, and add or check details.</p>\n<p><a class="button" href="${escapeHtml(link)}">Open the invitation</a></p>\n<p class="small">Next, you sign in with the Google (Gmail) account you already use, or make one free. It takes about a minute, there is nothing to install, and no payment or card details are asked for. If the sender’s name is not someone you know, close this page.</p>`;
     return page(200, `Join ${preview.treeName}`, { 'og:type': 'website', 'og:title': `Join ${preview.treeName}`, 'og:description': description }, body);
   });
 }

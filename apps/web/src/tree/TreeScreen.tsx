@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@ft/core';
 import { api, ApiError } from '../api/client';
-import { createCalls, createNamer, supportedVariant } from '../domain/culture';
+import { createBirthNamer, createCalls, createNamer, supportedVariant } from '../domain/culture';
 import { addSelfOp, importOrderOp } from '../domain/ops';
 import { nameFromAccount } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
@@ -126,6 +126,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
 
   const viewerPersonId = state ? viewerPersonOf(state, userId, sync.welcomePersonId) : null;
   const namer = useMemo(() => (state ? createNamer(state, variant) : () => ''), [state, variant]);
+  const birthNamer = useMemo(() => (state ? createBirthNamer(state, variant) : () => ''), [state, variant]);
   const calls = useMemo(() => (state ? createCalls(state, viewerPersonId, variant, userId) : () => ''), [state, viewerPersonId, variant, userId]);
   const people = useMemo(() => (state ? realPersons(state) : []), [state]);
   /** Profile photo per person, for avatars (only photos with a thumbnail: avatars never load a full photo). */
@@ -315,6 +316,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
                   viewerPersonId={viewerPersonId}
                   selectedId={selectedId}
                   namer={namer}
+                  birthNamer={birthNamer}
                   calls={calls}
                   variant={variant}
                   onVariant={setVariant}
