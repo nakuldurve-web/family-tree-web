@@ -44,7 +44,7 @@ import {
   type TidyMarks,
   type TidySection,
 } from '../domain/tidy';
-import { t, type MessageKey } from '../i18n';
+import { localMessage, num, t, type MessageKey } from '../i18n';
 import { safeLocalStorage } from '../sync/storage';
 import { Modal } from '../ui/common';
 import { Icon } from '../ui/Icon';
@@ -189,7 +189,7 @@ function Overview({ list, marks, onOpen }: { list: TidyList; marks: TidyMarks; o
                 <span className="muted small">{t(`tidy.section.${s}.short` as MessageKey)}</span>
               </span>
               <span className={n > 0 ? 'badge tidy-count' : 'tidy-count tidy-count-zero'} aria-label={t('tidy.left', { n })}>
-                {n > 0 ? n : '✓'}
+                {n > 0 ? num(n) : '✓'}
               </span>
             </button>
           </li>
@@ -377,7 +377,7 @@ function NameCard({ item, a }: { item: NameItem; a: Actions }) {
     try {
       return { body: nameFixOp(a.ctx(), item, draft) };
     } catch (err) {
-      return { body: null, error: err instanceof Error ? err.message : String(err) };
+      return { body: null, error: localMessage(err instanceof Error ? err.message : String(err)) };
     }
   }, [a.state, item, draft]); // eslint-disable-line react-hooks/exhaustive-deps
   const ok = op.error !== undefined || a.allowed(op.body);
@@ -407,7 +407,7 @@ function NameCard({ item, a }: { item: NameItem; a: Actions }) {
       }
       if (a.apply(body)) setEditing(false);
     } catch (err) {
-      setError(err instanceof BuildError || err instanceof Error ? err.message : String(err));
+      setError(localMessage(err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -560,7 +560,7 @@ function LivingCard({ item, a }: { item: LivingItem; a: Actions }) {
     try {
       a.apply(deceasedOp(a.ctx(), item.personId, n));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(localMessage(err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -630,7 +630,7 @@ function BirthCard({ item, a }: { item: BirthItem; a: Actions }) {
     try {
       a.apply(birthOp(a.ctx(), item.personId, date));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(localMessage(err instanceof Error ? err.message : String(err)));
     }
   }
 

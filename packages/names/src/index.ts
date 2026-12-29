@@ -3,6 +3,7 @@ export * from './types';
 
 export { resolveName, createNameResolver, computedParts, activeNames, type ResolveOptions, type ComputedPartsOptions } from './resolve';
 export { formatParts, orderParts, splitFullName } from './format';
+export { devanagariName, isListedName } from './deva-names';
 export { transliterate, romanize, canTransliterate, type RomanizeStyle } from './transliterate';
 export {
   detectScript,

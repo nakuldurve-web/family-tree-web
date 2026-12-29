@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { ProfileNameSchema } from '@ft/api-contract';
 import { api } from '../api/client';
 import { useGooglePhoto } from '../media/googlePhoto';
-import { t, type MessageKey } from '../i18n';
+import { localMessage, t, type MessageKey } from '../i18n';
 import { setAppearance, TEXT_SIZES, THEME_MODES, useAppearance } from '../theme/appearance';
 import { SEEDS } from '../theme/seeds';
 import { initialOf } from './Avatar';
@@ -12,6 +12,7 @@ import { useSession, type Me } from '../session';
 import { Field, Modal } from './common';
 import { DeleteAccount } from './DeleteAccount';
 import { errorText } from './errors';
+import { LanguageButton } from './LanguageButton';
 import { useToast } from './toast';
 
 export function AccountMenu({ me }: { me: Me }) {
@@ -41,7 +42,7 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
     e.preventDefault();
     const parsed = ProfileNameSchema.safeParse(name);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? t('common.error'));
+      setError(localMessage(parsed.error.issues[0]?.message ?? t('common.error'), 'validation-failed'));
       return;
     }
     setBusy(true);
@@ -79,6 +80,7 @@ function AccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
         {photo && <img src={photo} alt="" width={56} height={56} draggable={false} />}
         <p className="muted">{t('account.signedInAs', { email: me.user.email })}</p>
       </div>
+      <LanguageButton long />
       <form onSubmit={saveName} className="stack">
         <Field label={t('account.changeName')} htmlFor={`${id}-name`} error={error}>
           <input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="name" required />

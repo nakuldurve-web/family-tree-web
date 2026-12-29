@@ -240,7 +240,10 @@ pnpm run check:bundle                 # deployability and bundle size
    photos back; the tree can also be saved as a spreadsheet, whose empty template a new family
    downloads, fills in and imports; editors add, edit and remove family notes and links; a woman's name before
    marriage has its own fields; "See the tree as someone else" shows admins another person's
-   view, read-only (`domain/viewAs.ts`). Still to do: history view, privacy centre, reminders settings, and Hindi and Marathi UI strings (the `i18n` package).
+   view, read-only (`domain/viewAs.ts`). The whole site switches to Marathi in Devanagari and back
+   (`src/locales`, loaded when chosen, kept per device), with names typed in Latin letters written in
+   Devanagari (`packages/names/src/deva-names.ts`: a list of common names, then rules); the Marathi
+   still needs a native speaker's reading. Still to do: history view, privacy centre, reminders settings, and Hindi UI strings.
    Before the pilot it also needs an email provider, the domain, reminder emails, moving
    the family over (an import of the old site's spreadsheet), and the legal review from
    plan §11.

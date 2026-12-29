@@ -30,10 +30,18 @@ describe('name before marriage on the card', () => {
     s = applyOp(s, r.op, { actor: O, now: NOW }).state;
     return (v: string) => createBirthNamer(s, v)(r.personId);
   };
-  it('is her surname then, with the first name only if that changed too', () => {
-    expect(wife({ given: '', middle: 'Vishnu', surname: 'Patil' })('india/mr')).toBe('Patil');
+  it('is the whole name: first name, father’s name and surname', () => {
+    expect(wife({ given: '', middle: 'Vishnu', surname: 'Patil' })('india/mr')).toBe('Kamala Vishnu Patil');
     expect(wife({ given: 'Sudha', middle: '', surname: 'Patil' })('india/mr')).toBe('Sudha Patil');
     expect(wife({ given: 'Sudha', middle: '', surname: '' })('india/en-IN')).toBe('Sudha');
+  });
+  it('takes the father’s name from the tree, in every language', () => {
+    let s = emptyTree({ name: 'Kulkarni family', packs: ['india'], defaultVariant: 'india/mr' }, O, NOW);
+    const add = (r: { op: Parameters<typeof applyOp>[1] }) => void (s = applyOp(s, r.op, { actor: O, now: NOW }).state);
+    const her = addSelfOp({ state: s, userId: O, now: NOW }, { given: 'Kamala', surname: 'Kulkarni', sex: 'female', living: 'living', maiden: { given: 'Sudha', middle: '', surname: 'Patil' } }, 'owner');
+    add(her);
+    add(addParentOp({ state: s, userId: O, now: NOW }, her.personId, { given: 'Vishnu', surname: 'Patil', sex: 'male', living: 'living' }));
+    for (const v of ['india/mr', 'india/hi', 'india/en-IN']) expect(createBirthNamer(s, v)(her.personId)).toBe('Sudha Vishnu Patil');
   });
   it('is nothing for men, and for women shown by the name they were born with', () => {
     const { s, me, dad } = family();

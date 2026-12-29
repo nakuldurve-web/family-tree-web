@@ -27,7 +27,7 @@ import type { Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { copiedSources, newPhotoRecord, sourceHashOf } from '../domain/photos';
 import { realPersons } from '../domain/roles';
-import { t } from '../i18n';
+import { localeTag, t } from '../i18n';
 import { problemOf } from '../import/ImportDialog';
 import { Modal } from '../ui/common';
 import { fetchRemote, photoErrorText, preparePhoto, uploadPhoto } from './addPhoto';
@@ -422,7 +422,7 @@ function Review({
 }) {
   const [choice, setChoice] = useState<Map<Id, Id | ''>>(() => new Map(matches.map((m) => [m.legacyId, m.personId ?? ''])));
   const everyone = useMemo(() => {
-    const coll = new Intl.Collator(undefined, { sensitivity: 'base' });
+    const coll = new Intl.Collator(localeTag(), { sensitivity: 'base' });
     return realPersons(state)
       .map((pid) => ({ pid, label: [namer(pid) || t('tree.noName'), lifeYears(state, pid)].filter(Boolean).join(' · ') }))
       .sort((a, b) => coll.compare(a.label, b.label));

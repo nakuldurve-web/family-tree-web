@@ -1,5 +1,5 @@
 import { ApiError } from '../api/client';
-import { t } from '../i18n';
+import { localMessage, t } from '../i18n';
 
 /** "3 minutes" / "a minute" for a Retry-After in seconds. */
 export function waitText(seconds: number | undefined): string {
@@ -16,13 +16,13 @@ export function errorText(err: unknown): string {
       case 'rate-limited':
         return t('common.rateLimited', { wait: waitText(err.retryAfter) });
       case 'validation-failed':
-        return err.issues?.[0]?.message ? `${err.message}: ${err.issues[0].message}` : err.message;
+        return localMessage(err.issues?.[0]?.message ? `${err.message}: ${err.issues[0].message}` : err.message, err.code);
       case 'internal':
       case 'bad-response':
         return t('common.error');
       default:
-        return err.message || t('common.error');
+        return localMessage(err.message || t('common.error'), err.code);
     }
   }
-  return err instanceof Error && err.message ? err.message : t('common.error');
+  return err instanceof Error && err.message ? localMessage(err.message) : t('common.error');
 }

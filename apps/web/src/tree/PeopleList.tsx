@@ -3,7 +3,7 @@ import type { Id, TreeState } from '@ft/core';
 import { createSearch, type Calls, type Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { realPersons } from '../domain/roles';
-import { t } from '../i18n';
+import { localeTag, t } from '../i18n';
 import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 
@@ -32,7 +32,7 @@ export function PeopleList({
   const id = useId();
   const all = useMemo(() => {
     const ids = realPersons(state).map((pid) => ({ pid, name: namer(pid) }));
-    const coll = new Intl.Collator(undefined, { sensitivity: 'base' });
+    const coll = new Intl.Collator(localeTag(), { sensitivity: 'base' });
     return ids.sort((a, b) => coll.compare(a.name, b.name));
   }, [state, namer]);
   const search = useMemo(() => createSearch(state, variant), [state, variant]);

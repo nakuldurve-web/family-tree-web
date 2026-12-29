@@ -1,7 +1,8 @@
 /**
  * The help page's questions and answers, for relatives who rarely use apps: short, one step
  * at a time, naming buttons exactly as the screen shows them (test/help.test.ts checks that).
- * Say only what the app does today. English only, like i18n.ts.
+ * Say only what the app does today. The Marathi page is
+ * src/locales/faq.mr.ts: change both together.
  */
 export interface Faq {
   /** Address of the question: /help#id. */
@@ -102,6 +103,14 @@ export const FAQ: readonly FaqSection[] = [
         a: ['Drag with one finger to move. Pinch with two fingers to zoom, or use the + and − buttons. Tap a person to see their details.'],
       },
       {
+        id: 'marathi-site',
+        q: 'Can I see the whole website in Marathi?',
+        a: [
+          'Yes. Tap the button “मराठी” at the top of the first page. Inside a family tree, tap ⋮ and then “मराठीत पाहा (Marathi)”. Tap “English” in the same places to go back.',
+          'Only your own phone or computer changes; others go on seeing the language they chose.',
+        ],
+      },
+      {
         id: 'first-things',
         q: 'What should I fill in first?',
         a: ['Your own birth date and a photo, then your husband or wife, your children and your parents. A year is enough if you do not know the exact date.'],
@@ -138,12 +147,12 @@ export const FAQ: readonly FaqSection[] = [
         id: 'maiden-name',
         q: 'How do I write a woman’s name before marriage?',
         steps: ['Tap her, then “Edit”.', 'Tap “Name before marriage”, or look for those fields if they are already open.', 'Type her surname before marriage. Fill in the first name only if it was changed.', 'Tap “Save”.'],
-        notes: ['This is optional. The tree goes on showing her present name; the earlier one is on her page, and “People” finds her by either.'],
+        notes: ['This is optional. The tree goes on showing her present name, with her whole name before marriage below it in the box. “People” finds her by either.'],
       },
       {
         id: 'marathi-name',
         q: 'Can I write the name in Marathi as well?',
-        a: ['Yes. In “Edit”, tap “Name in another script” and type it in Devanagari.'],
+        a: ['Yes. In “Edit”, tap “Name in another script” and type it in Devanagari. When the website is shown in Marathi, names typed in English letters appear in Devanagari by themselves; correct one here if it comes out wrong.'],
       },
       {
         id: 'add-photo',

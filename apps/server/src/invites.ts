@@ -282,7 +282,7 @@ ${body}
 }
 
 function invalidPage(home: string): Response {
-  return page(404, 'Invitation not found', {}, '<h1>This invitation link is not valid</h1>\n<p>It may have been mistyped or withdrawn. Ask the person who invited you for a new link.</p>\n' + `<p><a class="button" href="${escapeHtml(home)}/">Go to the home page</a></p>`);
+  return page(404, 'Invitation not found', {}, '<h1>This invitation link is not valid</h1>\n<p>It may have been mistyped or withdrawn. Ask the person who invited you for a new link.</p>\n<p lang="mr">ही आमंत्रणाची लिंक योग्य नाही. आमंत्रण देणाऱ्या व्यक्तीकडून नवी लिंक मागा.</p>\n' + `<p><a class="button" href="${escapeHtml(home)}/">Go to the home page</a></p>`);
 }
 
 /** GET /invite/:code: the landing page an invite link opens (and link previews read). */
@@ -300,7 +300,7 @@ export function registerInviteLandingPage(app: Hono<AppEnv>): void {
     const tree = escapeHtml(preview.treeName);
     const inviter = escapeHtml(preview.inviterName || 'A family member');
     const description = `${preview.inviterName || 'A family member'} invited you to join this family tree.`;
-    const body = `<h1>${tree}</h1>\n<p>${inviter} invited you to join this family tree. You will be able to see your relatives, and add or check details.</p>\n<p><a class="button" href="${escapeHtml(link)}">Open the invitation</a></p>\n<p class="small">Next, you sign in with the Google (Gmail) account you already use, or make one free. It takes about a minute, there is nothing to install, and no payment or card details are asked for. If the sender’s name is not someone you know, close this page.</p>`;
+    const body = `<h1>${tree}</h1>\n<p>${inviter} invited you to join this family tree. You will be able to see your relatives, and add or check details.</p>\n<p><a class="button" href="${escapeHtml(link)}">Open the invitation</a></p>\n<p class="small">Next, you sign in with the Google (Gmail) account you already use, or make one free. It takes about a minute, there is nothing to install, and no payment or card details are asked for. If the sender’s name is not someone you know, close this page.</p>\n<div lang="mr">\n<p>${escapeHtml(preview.inviterName || 'कुटुंबातील एका सदस्या')} यांनी तुम्हाला या वंशवृक्षात सामील होण्याचे आमंत्रण दिले आहे.</p>\n<p><a class="button" href="${escapeHtml(link)}&amp;lang=mr">आमंत्रण उघडा</a></p>\n<p class="small">पुढे तुमच्या नेहमीच्या Google (Gmail) खात्याने साइन इन करा किंवा मोफत नवे खाते तयार करा. काहीही इन्स्टॉल करावे लागत नाही आणि पैसे किंवा कार्डची माहिती विचारली जात नाही. पाठवणारी व्यक्ती ओळखीची नसेल तर हे पान बंद करा.</p>\n</div>`;
     return page(200, `Join ${preview.treeName}`, { 'og:type': 'website', 'og:title': `Join ${preview.treeName}`, 'og:description': description }, body);
   });
 }

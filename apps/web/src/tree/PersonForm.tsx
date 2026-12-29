@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { LivingStatus, NameKind, Sex } from '@ft/core';
+import { devanagariName } from '@ft/names';
 import type { OtherNameInput, PersonInput } from '../domain/ops';
 import { isoInputOf, parseIsoInput, type DateInput } from '../domain/dates';
 import { t, type MessageKey } from '../i18n';
@@ -7,6 +8,8 @@ import { Field } from '../ui/common';
 
 const SEXES: Sex[] = ['female', 'male', 'other', 'unknown'];
 const OTHER_KINDS: NameKind[] = ['birth', 'married', 'alias', 'nickname', 'religious'];
+/** How the site writes a name typed in English letters in Devanagari, or "". */
+const guess = (name: string | undefined): string => (name && /[A-Za-z]/.test(name) ? devanagariName(name) : '');
 const LIVING: LivingStatus[] = ['living', 'deceased', 'unknown'];
 
 export const emptyPerson = (sex: Sex = 'unknown', living: LivingStatus = 'living'): PersonInput => ({
@@ -177,10 +180,10 @@ export function PersonForm({
           <p className="help">{t('form.otherHelp')}</p>
           <div className="grid-2">
             <Field label={t('form.otherGiven')} htmlFor={`${id}-og`}>
-              <input id={`${id}-og`} value={v.otherGiven ?? ''} onChange={(e) => set('otherGiven', e.target.value)} autoComplete="off" lang="hi" maxLength={200} />
+              <input id={`${id}-og`} value={v.otherGiven ?? ''} placeholder={guess(v.given)} onChange={(e) => set('otherGiven', e.target.value)} autoComplete="off" lang="hi" maxLength={200} />
             </Field>
             <Field label={t('form.otherSurname')} htmlFor={`${id}-os`}>
-              <input id={`${id}-os`} value={v.otherSurname ?? ''} onChange={(e) => set('otherSurname', e.target.value)} autoComplete="off" lang="hi" maxLength={200} />
+              <input id={`${id}-os`} value={v.otherSurname ?? ''} placeholder={guess(v.surname)} onChange={(e) => set('otherSurname', e.target.value)} autoComplete="off" lang="hi" maxLength={200} />
             </Field>
           </div>
         </fieldset>

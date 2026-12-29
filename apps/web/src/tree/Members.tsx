@@ -6,7 +6,7 @@ import { useId, useState } from 'react';
 import type { Id, Member, Op, OpBody, TreeState, UserId } from '@ft/core';
 import type { Namer } from '../domain/culture';
 import { canManage, givableRoles, handOverOp, memberPersonId, memberRoleOp, membersOf, removeMemberOp, type GivenRole } from '../domain/members';
-import { t, type MessageKey } from '../i18n';
+import { dayText, t, type MessageKey } from '../i18n';
 import { Avatar } from '../ui/Avatar';
 import { Modal } from '../ui/common';
 import { Icon } from '../ui/Icon';
@@ -29,7 +29,6 @@ interface Props {
 type Step = 'edit' | 'remove' | 'handOver';
 
 const nameOf = (m: Member) => m.displayName || t('review.someone');
-const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function Members(props: Props) {
   const { treeId, state, userId, namer, photos, onSelect, onClose } = props;
@@ -61,7 +60,7 @@ export function Members(props: Props) {
                   {m.userId === userId && <span className="muted"> {t('members.you')}</span>}
                 </span>
                 <span className="muted small">
-                  {t(`role.${m.role}` as MessageKey)} · {t('members.joined', { date: fmtDate(m.joinedAt) })}
+                  {t(`role.${m.role}` as MessageKey)} · {t('members.joined', { date: dayText(m.joinedAt) })}
                 </span>
                 {person ? (
                   <button type="button" className="link-button align-start person-name" onClick={() => onSelect(person)}>

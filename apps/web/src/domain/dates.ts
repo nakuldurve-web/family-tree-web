@@ -5,6 +5,7 @@
  */
 import { isValidGregorian, type FamilyDate } from '@ft/dates';
 import type { Id, LifeEvent, TreeState } from '@ft/core';
+import { num, t, type MessageKey } from '../i18n';
 
 export interface DateInput {
   year?: number;
@@ -49,17 +50,15 @@ export function yearOf(d: FamilyDate | undefined): number | undefined {
   return d.approx?.year;
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
 /** "1950", "March 1950", "12 March 1950", "about 1950". */
 export function formatDate(d: FamilyDate | undefined): string {
   if (!d) return '';
   const i = fromFamilyDate(d);
   if (i.year === undefined) return d.original ?? '';
-  let s = String(i.year);
-  if (i.month !== undefined) s = `${MONTHS[i.month - 1]} ${s}`;
-  if (i.day !== undefined) s = `${i.day} ${s}`;
-  return i.about ? `about ${s}` : s;
+  let s = num(i.year);
+  if (i.month !== undefined) s = `${t(`date.month.${i.month}` as MessageKey)} ${s}`;
+  if (i.day !== undefined) s = `${num(i.day)} ${s}`;
+  return i.about ? t('date.about', { date: s }) : s;
 }
 
 /**
@@ -99,9 +98,9 @@ export function lifeYears(state: TreeState, personId: Id): string {
   const deathEvent = eventOf(state, personId, 'death');
   const d = yearOf(deathEvent?.date);
   const deceased = state.persons[personId]?.living === 'deceased';
-  if (b !== undefined && d !== undefined) return `${b}–${d}`;
-  if (b !== undefined) return deceased ? `${b}–?` : `b. ${b}`;
-  if (d !== undefined) return `d. ${d}`;
+  if (b !== undefined && d !== undefined) return `${num(b)}–${num(d)}`;
+  if (b !== undefined) return deceased ? `${num(b)}–?` : t('date.born', { year: b });
+  if (d !== undefined) return t('date.died', { year: d });
   return '';
 }
 

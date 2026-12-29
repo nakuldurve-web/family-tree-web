@@ -58,7 +58,7 @@ export interface ExplorerPrefs {
 }
 
 export const CARD_W = 176;
-export const CARD_H = 100;
+export const CARD_H = 118;
 const LAYOUT_OPTS: LayoutOptions = { nodeWidth: CARD_W, nodeHeight: CARD_H, hGap: 20, partnerGap: 14, vGap: 56, treeGap: 120 };
 
 /** Depths after "Expand all". */

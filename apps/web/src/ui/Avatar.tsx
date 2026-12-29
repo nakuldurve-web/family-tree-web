@@ -7,9 +7,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { Id } from '@ft/core';
 import { useThumb } from '../media/cache';
+import { letters } from './letters';
 
 export function initialOf(name: string): string {
-  const first = [...name.trim()][0];
+  // In Devanagari the first syllable (सु, श्री): its signs mean nothing without their letter.
+  const first = letters(name.trim())[0];
   return first ? first.toLocaleUpperCase() : '?';
 }
 

@@ -26,10 +26,11 @@ import { visibleIn, type LayoutEdge, type LayoutNode, type LayoutResult } from '
 import type { Calls, Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
 import { useThumb } from '../media/cache';
-import { t } from '../i18n';
+import { num, t } from '../i18n';
 import { CARD_H, CARD_W, type Chip, type ChipAction, type Chips } from './explorer';
 import { Icon } from '../ui/Icon';
 import { initialOf } from '../ui/Avatar';
+import { letters, letterWidth, textWidth } from '../ui/letters';
 import {
   clamp,
   cullRect,
@@ -55,27 +56,34 @@ import {
 export { CARD_H, CARD_W };
 
 /**
- * Splits a name over at most two lines of about `max` characters, breaking between words
- * (Marathi full names carry three parts); the second line is clipped.
+ * Splits a name over at most two lines as wide as about `max` English letters, breaking between
+ * words (Marathi full names carry three parts); the second line is clipped.
  */
 export function wrapName(text: string, max: number): string[] {
-  if (Array.from(text).length <= max) return [text];
+  if (textWidth(text) <= max) return [text];
   const words = text.split(' ');
   let first = '';
   let i = 0;
   for (; i < words.length; i++) {
     const next = first ? `${first} ${words[i]}` : (words[i] ?? '');
-    if (Array.from(next).length > max && first) break;
+    if (textWidth(next) > max && first) break;
     first = next;
   }
   if (i >= words.length) return [clip(first, max)];
   return [clip(first, max), clip(words.slice(i).join(' '), max)];
 }
 
-/** Cuts text to about `max` characters (grapheme-safe enough for names), adding "…". */
+/** Cuts text to the width of about `max` English letters, between letters as they are read, adding "…". */
 export function clip(text: string, max: number): string {
-  const chars = Array.from(text);
-  return chars.length <= max ? text : `${chars.slice(0, Math.max(1, max - 1)).join('').trimEnd()}…`;
+  if (textWidth(text) <= max) return text;
+  let out = '';
+  let w = 0;
+  for (const x of letters(text)) {
+    w += letterWidth(x);
+    if (out && w > max - 1) break;
+    out += x;
+  }
+  return `${out.trimEnd()}…`;
 }
 
 /** What the canvas should do after its layout changes. */
@@ -190,7 +198,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
     const v = viewRef.current;
     gRef.current?.setAttribute('transform', transformOf(v));
     gRef.current?.parentElement?.setAttribute('data-zoom', v.k.toFixed(3));
-    if (zoomLabel.current) zoomLabel.current.textContent = `${Math.round(v.k * 100)}%`;
+    if (zoomLabel.current) zoomLabel.current.textContent = `${num(Math.round(v.k * 100))}%`;
     commit();
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => propsRef.current.onViewChange?.(viewRef.current), 400);
@@ -623,7 +631,7 @@ export const TreeView = forwardRef<TreeViewHandle, Props>(function TreeView(prop
           <Icon name="add" />
         </button>
         <span className="zoom-level" aria-hidden="true" ref={zoomLabel}>
-          {Math.round(viewRef.current.k * 100)}%
+          {num(Math.round(viewRef.current.k * 100))}%
         </span>
         <button type="button" className="icon-button raised" aria-label={t('tree.zoomOut')} title={t('tree.zoomOut')} onClick={() => zoomBy(1 / 1.4)}>
           <Icon name="remove" />
@@ -726,14 +734,17 @@ const round1 = (n: number): number => Math.round(n * 10) / 10;
 
 /**
  * About how wide `text` is in the card chip font (Baloo 2, 12.5px, semibold; scale by size/12.5 for other sizes), for sizing
- * the chip behind it: Devanagari vowel signs and viramas add no width of their own.
+ * the chip behind it: Devanagari signs above and below a letter add no width, and a joined letter adds half.
  */
 export function chipTextWidth(text: string): number {
   let w = 0;
+  let last = 0;
   for (const ch of text) {
     const c = ch.codePointAt(0) ?? 0;
-    if ((c >= 0x0900 && c <= 0x0903) || (c >= 0x093a && c <= 0x094f && c !== 0x093d) || (c >= 0x0951 && c <= 0x0957) || c === 0x0962 || c === 0x0963) w += c === 0x093f || c === 0x0940 ? 2.5 : 0;
-    else if (c >= 0x0900 && c <= 0x097f) w += 8.6;
+    const joined = last === 0x094d;
+    last = c;
+    if ((c >= 0x0900 && c <= 0x0903) || (c >= 0x093a && c <= 0x094f && c !== 0x093d) || (c >= 0x0951 && c <= 0x0957) || c === 0x0962 || c === 0x0963) w += c === 0x093f || c === 0x0940 ? 2.5 : c === 0x093e || (c >= 0x0949 && c <= 0x094c) ? 3.6 : 0;
+    else if (c >= 0x0900 && c <= 0x097f) w += joined ? 4.5 : 8.6;
     else if (ch === ' ') w += 3.2;
     else if (/[A-Z]/.test(ch)) w += 7.4;
     else if (/[mw]/.test(ch)) w += 9.2;
@@ -768,6 +779,8 @@ const AVATAR: Record<Detail, { cx: number; r: number }> = {
 /** With more people than this on screen, zoomed-out boxes stay plain rather than load a photo each. */
 const MAX_BOX_PHOTOS = 600;
 const CHIP_H = 19;
+/** A line of the name before marriage. */
+const NEE_H = 15;
 
 const Card = memo(function Card({
   node,
@@ -844,24 +857,20 @@ const Card = memo(function Card({
   const { cx, r } = AVATAR[detail];
   const textX = withAvatar ? cx + r + 8 : detail === 'full' ? 14 : 18;
   const room = node.width - textX - 8;
+  // Her whole name before marriage runs across the bottom of the card, below everything else.
+  const neeLines = nee && detail === 'full' ? wrapName(nee, /[\u0900-\u097f]/.test(nee) ? 30 : 27) : [];
+  const upper = node.height - (neeLines.length > 0 ? neeLines.length * NEE_H + 7 : 0);
+  const cy = upper / 2;
   const lines: Array<{ text: string; cls: string; y: number }> = [];
   let chip: { text: string; y: number; you: boolean } | null = null;
   let top = 0;
   if (detail === 'full') {
-    // Name (one or two lines), name before marriage, years, term chip: stacked and centred vertically.
+    // Name (one or two lines), years, term chip: stacked and centred beside the picture.
     let y = 0;
     const nameLines = wrapName(label, withAvatar ? 13 : 19);
     for (const part of nameLines) {
-      y += 18;
+      y += /[\u0900-\u097f]/.test(part) ? 19.5 : 18; // Devanagari has signs above and below the line.
       lines.push({ text: part, cls: 'card-name', y });
-    }
-    if (nee) {
-      // A second line only where the card has room for it.
-      const max = withAvatar ? 15 : 22;
-      for (const part of nameLines.length === 1 || !years ? wrapName(nee, max) : [clip(nee, max)]) {
-        y += 15;
-        lines.push({ text: part, cls: 'card-years card-nee', y });
-      }
     }
     if (years) {
       y += 16;
@@ -872,7 +881,7 @@ const Card = memo(function Card({
       chip = { text: isViewer ? t('tree.you') : clip(term, withAvatar ? 15 : 22), y, you: isViewer };
       y += CHIP_H;
     }
-    top = (node.height - y) / 2 - 2;
+    top = (upper - y) / 2 - 1;
   } else if (detail === 'name') {
     const parts = wrapName(label, withAvatar ? 9 : 10);
     let y = 0;
@@ -894,28 +903,33 @@ const Card = memo(function Card({
       <rect className="card-bg" width={node.width} height={node.height} rx={16} />
       {withAvatar && (
         <g className="card-avatar">
-          <circle cx={cx} cy={node.height / 2} r={r} />
+          <circle cx={cx} cy={cy} r={r} />
           {photoSrc ? (
             <image
               href={photoSrc}
               x={cx - r}
-              y={node.height / 2 - r}
+              y={cy - r}
               width={r * 2}
               height={r * 2}
               preserveAspectRatio="xMidYMid slice"
               clipPath="url(#ft-avatar-clip)"
             />
           ) : (
-            <text fontSize={Math.round(r * 0.95)} x={cx} y={node.height / 2 + r * 0.36} textAnchor="middle">
+            <text fontSize={Math.round(r * 0.95)} x={cx} y={cy + r * 0.36} textAnchor="middle">
               {initialOf(label)}
             </text>
           )}
-          {photoSrc && <circle className="card-avatar-ring" cx={cx} cy={node.height / 2} r={r} />}
+          {photoSrc && <circle className="card-avatar-ring" cx={cx} cy={cy} r={r} />}
         </g>
       )}
       {lines.map((l, i) => (
         <text key={i} className={l.cls} x={textX} y={top + l.y}>
           {l.text}
+        </text>
+      ))}
+      {neeLines.map((l, i) => (
+        <text key={`nee${i}`} className="card-years card-nee" x={node.width / 2} y={upper + (i + 1) * NEE_H - 5} textAnchor="middle">
+          {l}
         </text>
       ))}
       {chip && (

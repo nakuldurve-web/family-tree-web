@@ -7,7 +7,7 @@ import { HomeScreen } from './screens/Home';
 import { JoinScreen } from './screens/Join';
 import { HelpScreen } from './help/HelpScreen';
 import { TreeScreen } from './tree/TreeScreen';
-import { t } from './i18n';
+import { t, useLocale } from './i18n';
 import { errorText } from './ui/errors';
 
 export function App() {
@@ -22,6 +22,7 @@ export function App() {
 
 function Routes() {
   const key = useLocationKey();
+  const locale = useLocale(); // Everything below is drawn again when the language changes.
   const { me, loadError, refresh } = useSession();
   const q = key.indexOf('?');
   const route = parseRoute(q >= 0 ? key.slice(0, q) : key, q >= 0 ? key.slice(q) : '');
@@ -57,7 +58,7 @@ function Routes() {
       return <HelpScreen me={me} />;
     case 'tree':
       if (!me) return null;
-      return <TreeScreen key={route.treeId} me={me} treeId={route.treeId} {...(route.personId ? { personId: route.personId } : {})} />;
+      return <TreeScreen key={`${route.treeId} ${locale}`} me={me} treeId={route.treeId} {...(route.personId ? { personId: route.personId } : {})} />;
     case 'not-found':
       return (
         <div className="center-page">

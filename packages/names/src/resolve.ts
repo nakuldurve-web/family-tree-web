@@ -23,6 +23,7 @@ import {
 } from '@ft/core';
 import { cleanValue, orderParts } from './format';
 import { canonicalScript, isIndicScript } from './scripts';
+import { devanagariName } from './deva-names';
 import { canTransliterate, transliterate } from './transliterate';
 import type { ComputedPartRule, NameContext, NameRules, ResolvedName } from './types';
 
@@ -253,6 +254,10 @@ function pickRecord(names: readonly Name[], rules: NameRules, sex: Sex, kind: Na
   return [...pool].sort(primaryFirst)[0];
 }
 
+/** A name part in another script: Latin into Devanagari as names are spelt there, the rest letter by letter. */
+const convertName = (value: string, from: string, to: string): string =>
+  canonicalScript(from) === 'Latn' && canonicalScript(to) === 'Deva' ? devanagariName(value) : transliterate(value, from, to);
+
 /** The script to show `record` in, and its parts converted to that script. */
 function inScript(record: Name, rules: NameRules, requested: string | undefined): { script: string; parts: NamePart[] } {
   const from = canonicalScript(record.script);
@@ -261,7 +266,7 @@ function inScript(record: Name, rules: NameRules, requested: string | undefined)
   if (acceptable.includes(from)) return { script: from, parts };
   const target = acceptable.find((t) => canTransliterate(from, t));
   if (target === undefined) return { script: from, parts };
-  return { script: target, parts: parts.map((p) => ({ type: p.type, value: transliterate(p.value, from, target) })) };
+  return { script: target, parts: parts.map((p) => ({ type: p.type, value: convertName(p.value, from, target) })) };
 }
 
 // ───────────────────────────── Computed parts ─────────────────────────────
@@ -367,7 +372,7 @@ function sourceValue(lk: Lookup, sourceId: Id, part: ComputedPartRule['sourcePar
     );
   for (const n of others) {
     const v = valueIn(n);
-    if (v) return transliterate(v, n.script, script);
+    if (v) return convertName(v, n.script, script);
   }
   return '';
 }

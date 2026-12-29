@@ -3,8 +3,8 @@ import { FAQ } from '../src/help/faq';
 import { STRINGS } from '../src/i18n';
 
 const all = FAQ.flatMap((s) => s.items);
-/** Quoted words that are not this app's: the server's invitation page, and what Google shows. */
-const ELSEWHERE = new Set(['Open the invitation', 'Access blocked', 'Create account']);
+/** Quoted words that are not in the strings: the language button's two names, the server's invitation page, and what Google shows. */
+const ELSEWHERE = new Set(['मराठी', 'English', 'Open the invitation', 'Access blocked', 'Create account']);
 
 describe('help page', () => {
   it('has one address per question and an answer to each', () => {

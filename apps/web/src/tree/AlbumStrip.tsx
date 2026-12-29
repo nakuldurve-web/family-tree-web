@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TreeState } from '@ft/core';
 import { albumsOf, embedUrlOf, type Album } from '../domain/albums';
-import { t } from '../i18n';
+import { num, t } from '../i18n';
 import { safeLocalStorage } from '../sync/storage';
 import { Modal } from '../ui/common';
 import { Icon } from '../ui/Icon';
@@ -33,7 +33,7 @@ export function AlbumStrip({ state, onAll, canEdit }: { state: TreeState; onAll?
       <div className="album-strip-head">
         <button type="button" className="album-strip-all" aria-label={t('albums.open', { n: albums.length })} disabled={!onAll} onClick={onAll}>
           <Icon name="photos" />
-          {t('albums.title')} ({albums.length})
+          {t('albums.title')} ({num(albums.length)})
         </button>
         {canEdit && (
           <button type="button" className="album-strip-all" onClick={onAll}>

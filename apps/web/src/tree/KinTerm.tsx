@@ -116,7 +116,7 @@ export function KinTerm({ state, userId, role, personId, name, term, variant, on
           <select id={`${id}-v`} value={variant} onChange={(e) => onVariant(e.target.value)}>
             {VARIANTS.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.label}
+                {variantLabel(v.id)}
               </option>
             ))}
           </select>

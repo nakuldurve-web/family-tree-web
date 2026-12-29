@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
-import { t } from '../i18n';
+import { localeData, t, useLocale } from '../i18n';
 import type { Me } from '../session';
 import { AccountMenu } from '../ui/AccountMenu';
+import { LanguageButton } from '../ui/LanguageButton';
 import { BrandMark } from '../ui/Brand';
 import { Link } from '../ui/common';
 import { Icon } from '../ui/Icon';
@@ -10,6 +11,8 @@ import { FAQ, type Faq } from './faq';
 
 /** Help & FAQ (/help, /help#question). Open to everyone: invitees read it before signing in. */
 export function HelpScreen({ me }: { me: Me | null }) {
+  const locale = useLocale();
+  const faq = localeData()?.faq ?? FAQ;
   // The app is drawn after the page loads, so the browser has not found the #question yet.
   useEffect(() => {
     document.title = `${t('help.title')} · ${t('app.name')}`;
@@ -21,7 +24,7 @@ export function HelpScreen({ me }: { me: Me | null }) {
     open();
     window.addEventListener('hashchange', open);
     return () => window.removeEventListener('hashchange', open);
-  }, []);
+  }, [locale]);
 
   return (
     <div className="page">
@@ -34,13 +37,14 @@ export function HelpScreen({ me }: { me: Me | null }) {
           <BrandMark size={32} />
           {t('app.name')}
         </span>
+        <LanguageButton />
         {me && <AccountMenu me={me} />}
       </header>
       <main className="content narrow help">
         <h1>{t('help.title')}</h1>
         <p className="lead">{t('help.intro')}</p>
         <nav aria-label={t('help.topics')} className="row-wrap">
-          {FAQ.map((s) => (
+          {faq.map((s) => (
             <a
               key={s.id}
               className="chip"
@@ -56,7 +60,7 @@ export function HelpScreen({ me }: { me: Me | null }) {
             </a>
           ))}
         </nav>
-        {FAQ.map((s) => (
+        {faq.map((s) => (
           <section key={s.id} aria-labelledby={s.id}>
             <h2 id={s.id}>{s.title}</h2>
             {s.items.map((f) => (

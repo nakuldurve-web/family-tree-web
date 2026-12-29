@@ -3380,3 +3380,15 @@ body:has(.viewer) .toasts {
 .view-as-bar p {
   margin: 0;
 }
+
+/* ── language ── the button that switches the site between English and Marathi */
+.lang-button {
+  min-height: 40px;
+  padding: 0 0.9rem;
+  margin-right: 0.25rem;
+  white-space: nowrap;
+}
+.auth-card .lang-button {
+  align-self: flex-end;
+  margin: 0;
+}

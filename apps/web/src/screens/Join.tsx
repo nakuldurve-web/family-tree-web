@@ -6,6 +6,7 @@ import { navigate, routePath, type Route } from '../router';
 import { useSession, type Me } from '../session';
 import { JoinSteps } from '../help/JoinSteps';
 import { AccountMenu } from '../ui/AccountMenu';
+import { LanguageButton } from '../ui/LanguageButton';
 import { errorText } from '../ui/errors';
 import { BrandMark, WelcomeArt } from '../ui/Brand';
 import { Link } from '../ui/common';
@@ -105,6 +106,7 @@ export function JoinScreen({ code, me }: { code: string; me: Me | null }) {
           <BrandMark size={32} />
           {t('app.name')}
         </span>
+        <LanguageButton />
         {me && <AccountMenu me={me} />}
       </header>
       <main className="content narrow">

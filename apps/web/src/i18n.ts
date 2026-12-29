@@ -1,10 +1,14 @@
 /**
- * UI strings. Only English exists so far; Hindi and Marathi UI strings come later (they
- * need native speakers, like the pack's kinship terms). Kinship terms are not here: they
+ * UI strings in English, and the switch to another language. Marathi (src/locales) is loaded
+ * when someone chooses it; the choice is kept on the device. Kinship terms are not here: they
  * come from the culture pack in the variant the viewer chooses.
  *
- * `t(key, vars)` fills "{name}" placeholders.
+ * `t(key, vars)` fills "{name}" placeholders; numbers among them are written in the language's
+ * own digits.
  */
+import { useSyncExternalStore } from 'react';
+import type { FaqSection } from './help/faq';
+
 const en = {
   'app.name': 'Family Tree',
   'common.cancel': 'Cancel',
@@ -460,7 +464,7 @@ const en = {
   'form.moreNames': 'Middle name or nickname',
   'form.maiden': 'Name before marriage',
   'form.maidenOptional': 'Name before marriage (optional)',
-  'form.maidenHelp': 'The tree goes on showing the name above. This one is under it in her box, as “née Patil”, and she can be found by it.',
+  'form.maidenHelp': 'The tree shows the name above. This one appears below it in her box, such as “née Sudha Vishnu Patil”, and finds her too.',
   'form.maidenSurname': 'Surname before marriage',
   'form.maidenGiven': 'First name, if it was different',
   'form.maidenMiddle': 'Father’s name',
@@ -826,6 +830,74 @@ const en = {
 
   'notFound.title': 'Page not found',
   'notFound.home': 'Go to your trees',
+
+  'lang.switch': 'मराठीत पाहा (Marathi)',
+  'lang.failed': 'The other language could not be loaded. Check your internet connection and try again.',
+  'lang.name.mr': 'Marathi',
+  'lang.name.hi': 'Hindi',
+  'lang.name.en-IN': 'English (India)',
+
+  'date.month.1': 'January',
+  'date.month.2': 'February',
+  'date.month.3': 'March',
+  'date.month.4': 'April',
+  'date.month.5': 'May',
+  'date.month.6': 'June',
+  'date.month.7': 'July',
+  'date.month.8': 'August',
+  'date.month.9': 'September',
+  'date.month.10': 'October',
+  'date.month.11': 'November',
+  'date.month.12': 'December',
+  'date.about': 'about {date}',
+  'date.born': 'b. {year}',
+  'date.died': 'd. {year}',
+
+  'sum.someone': 'someone',
+  'sum.unknownParent': 'an unknown parent',
+  'sum.addUnknownParent': 'Add an unknown parent',
+  'sum.add': 'Add {name}',
+  'sum.parent': '{parent} is a parent of {child}',
+  'sum.couple': '{a} and {b} are a couple',
+  'sum.addDate': 'Add a {event} date for {name}',
+  'sum.addName': 'Add a name for {name}',
+  'sum.word': 'Use the word “{word}”',
+  'sum.wordFor': 'Use the word “{word}” for {relation}',
+  'sum.addThing': 'Add a {thing}',
+  'sum.changePerson': 'Change details of {name}',
+  'sum.changeThing': 'Change a {thing}',
+  'sum.remove': 'Remove {name}',
+  'sum.removeThing': 'Remove a {thing}',
+  'sum.restore': 'Bring back {name}',
+  'sum.restoreThing': 'Bring back a {thing}',
+  'sum.order': "Set the birth order of {name}'s children",
+  'sum.merge': 'Merge {from} into {into}',
+  'sum.claim': '{name} is me',
+  'sum.other': 'Another change',
+  'sum.thing.person': 'person',
+  'sum.thing.name': 'name',
+  'sum.thing.parentLink': 'parent link',
+  'sum.thing.union': 'couple',
+  'sum.thing.tie': 'tie',
+  'sum.thing.event': 'event',
+  'sum.thing.attribute': 'detail',
+  'sum.thing.place': 'place',
+  'sum.thing.media': 'photo or file',
+  'sum.thing.note': 'note',
+  'sum.thing.termOverride': 'kinship term',
+  'sum.event.birth': 'birth',
+  'sum.event.death': 'death',
+  'sum.event.burial': 'burial',
+  'sum.event.cremation': 'cremation',
+  'sum.event.marriage': 'marriage',
+  'sum.event.divorce': 'divorce',
+  'sum.event.naming': 'naming',
+  'sum.event.thread-ceremony': 'thread-ceremony',
+  'sum.event.graduation': 'graduation',
+  'sum.event.migration': 'migration',
+  'sum.event.residence': 'residence',
+  'sum.event.occupation': 'occupation',
+  'sum.event.custom': 'custom',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -833,16 +905,96 @@ export type Messages = Record<MessageKey, string>;
 /** Every UI string, for tests that check texts naming them. */
 export const STRINGS: Readonly<Messages> = en;
 
-const catalogs: Record<string, Messages> = { en };
-let active: Messages = en;
+export type Locale = 'en' | 'mr';
 
-/** Switches the UI language (only 'en' exists for now). */
-export function setLocale(locale: string): void {
-  active = catalogs[locale] ?? catalogs[locale.split('-')[0] ?? ''] ?? en;
+/** What a language brings: its strings, its help page and its wording of messages that code or the server writes in English. */
+export interface LocaleData {
+  messages: Messages;
+  faq: readonly FaqSection[];
+  /** The message in this language, or null when it is not a known one. */
+  translate(message: string): string | null;
+  /** A general sentence for a server error code, or null. */
+  forCode(code: string): string | null;
+}
+
+const LOCALE_KEY = 'ft.lang';
+const loaded = new Map<Locale, LocaleData>();
+let current: Locale = 'en';
+let active: LocaleData | null = null;
+const listeners = new Set<() => void>();
+
+const store = (): Storage | null => {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+};
+
+export const getLocale = (): Locale => current;
+export const localeData = (): LocaleData | null => active;
+export const useLocale = (): Locale => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), getLocale, getLocale);
+
+/** Switches the UI language, loading it if needed, and remembers it. Rejects (and changes nothing) when it cannot be loaded. */
+export async function setLocale(locale: Locale): Promise<void> {
+  if (locale !== 'en' && !loaded.has(locale)) loaded.set(locale, (await import('./locales/mr')).mr);
+  current = locale;
+  active = loaded.get(locale) ?? null;
+  try {
+    if (locale === 'en') store()?.removeItem(LOCALE_KEY);
+    else store()?.setItem(LOCALE_KEY, locale);
+  } catch {
+    // Until the page is reloaded.
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale;
+    document.title = t('app.name');
+  }
+  for (const l of listeners) l();
+}
+
+/** Before the first render: the language in the address (?lang=mr, from the invitation page), else the one chosen before. */
+export async function startLocale(): Promise<void> {
+  const url = new URL(location.href);
+  const asked = url.searchParams.get('lang');
+  if (asked !== null) {
+    url.searchParams.delete('lang');
+    history.replaceState(history.state, '', url);
+  }
+  let locale: string | null = asked;
+  try {
+    locale ??= store()?.getItem(LOCALE_KEY) ?? null;
+  } catch {
+    // English.
+  }
+  // Without a connection to load it, the app starts in English and the choice stays.
+  if (locale === 'mr' || (asked === 'en')) await setLocale(locale as Locale).catch(() => {});
+}
+
+const DEVA_DIGITS = '०१२३४५६७८९';
+/** A number (or text with digits) in the language's digits. */
+export function num(n: number | string): string {
+  return current === 'mr' ? String(n).replace(/[0-9]/g, (d) => DEVA_DIGITS[Number(d)]!) : String(n);
+}
+
+/** For the browser's own date formats and sorting; undefined: as the device is set. */
+export const localeTag = (): string | undefined => (current === 'mr' ? 'mr-IN' : undefined);
+
+/** "12 Mar 2026", for a time in milliseconds. */
+export const dayText = (ms: number): string => new Date(ms).toLocaleDateString(localeTag(), { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** A message written in English by the server or by code, in the chosen language: itself in English, else its translation, else a general one. */
+export function localMessage(message: string, code?: string): string {
+  if (!active) return message;
+  return active.translate(message) ?? (code ? active.forCode(code) : null) ?? t('common.error');
 }
 
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const s = active[key] ?? en[key] ?? key;
+  const s = active?.messages[key] ?? en[key] ?? key;
   if (!vars) return s;
-  return s.replace(/\{(\w+)\}/g, (m, k: string) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m));
+  return s.replace(/\{(\w+)\}/g, (m, k: string) => {
+    if (!Object.prototype.hasOwnProperty.call(vars, k)) return m;
+    const v = vars[k]!;
+    return typeof v === 'number' ? num(v) : v;
+  });
 }

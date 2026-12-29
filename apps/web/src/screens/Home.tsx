@@ -1,11 +1,12 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import type { GoogleSignInError } from '@ft/api-contract';
 import { api } from '../api/client';
-import { VARIANTS } from '../domain/culture';
+import { VARIANTS, variantLabel } from '../domain/culture';
 import { t, type MessageKey } from '../i18n';
 import { navigate } from '../router';
 import { useSession, type Me } from '../session';
 import { AccountMenu } from '../ui/AccountMenu';
+import { LanguageButton } from '../ui/LanguageButton';
 import { BrandMark, WelcomeArt } from '../ui/Brand';
 import { Field, Link } from '../ui/common';
 import { Icon } from '../ui/Icon';
@@ -53,6 +54,7 @@ export function HomeScreen({ me, signinError, usedInvite }: { me: Me; signinErro
           <BrandMark size={32} />
           {t('app.name')}
         </span>
+        <LanguageButton />
         <AccountMenu me={me} />
       </header>
       <main className="content narrow home">
@@ -99,7 +101,7 @@ export function HomeScreen({ me, signinError, usedInvite }: { me: Me; signinErro
               <select id={`${id}-variant`} value={variant} onChange={(e) => setVariant(e.target.value)}>
                 {VARIANTS.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.label}
+                    {variantLabel(v.id)}
                   </option>
                 ))}
               </select>

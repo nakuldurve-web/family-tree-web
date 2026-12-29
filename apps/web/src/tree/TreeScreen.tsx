@@ -1,15 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@ft/core';
 import { api, ApiError } from '../api/client';
-import { createBirthNamer, createCalls, createNamer, supportedVariant } from '../domain/culture';
+import { createBirthNamer, createCalls, createNamer, supportedVariant, variantOfLocale } from '../domain/culture';
 import { addSelfOp, importOrderOp } from '../domain/ops';
 import { nameFromAccount } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin, pendingClaimOf, realPersons, viewerPersonOf } from '../domain/roles';
-import { t, type MessageKey } from '../i18n';
+import { getLocale, localMessage, num, t, type MessageKey } from '../i18n';
 import { navigate, routePath } from '../router';
 import { useSession, type Me } from '../session';
 import { safeLocalStorage } from '../sync/storage';
 import { AccountMenu } from '../ui/AccountMenu';
+import { LanguageButton } from '../ui/LanguageButton';
 import { Link, Modal } from '../ui/common';
 import { Icon, type IconName } from '../ui/Icon';
 import { errorText } from '../ui/errors';
@@ -53,7 +54,8 @@ const SiblingOrder = lazy(() => import('./SiblingOrder').then((m) => ({ default:
 /** Loaded when first opened; its to-do count is computed by the same lazily loaded module. */
 const TidyScreen = lazy(() => import('./TidyScreen').then((m) => ({ default: m.TidyScreen })));
 
-const variantKey = (treeId: string, userId: string) => `ft.variant.${userId}.${treeId}`;
+/** The kinship language someone chose for a tree: one choice for each language of the site, whose own is the default. */
+const variantKey = (treeId: string, userId: string) => `ft.variant.${userId}.${treeId}${variantOfLocale() ? `.${getLocale()}` : ''}`;
 
 export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; personId?: string }) {
   const toast = useToast();
@@ -62,7 +64,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const here = routePath({ name: 'tree', treeId, ...(personId ? { personId } : {}) });
 
   const sync = useTreeSync(treeId, userId, {
-    onRejected: (message) => toast.show(t('tree.rejected', { message }), { kind: 'error', ms: 8000 }),
+    onRejected: (message) => toast.show(t('tree.rejected', { message: localMessage(message) }), { kind: 'error', ms: 8000 }),
     onSuggested: () => toast.show(t('tree.suggested')),
     onUnauthorized: () => {
       void refresh().then(() => navigate(routePath({ name: 'signin', next: here }), { replace: true }));
@@ -86,7 +88,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
       }
       return true;
     },
-    onError: (message) => toast.show(message, { kind: 'error' }),
+    onError: (message) => toast.show(localMessage(message), { kind: 'error' }),
   });
   const { state, status, pending, role, fatal, submit, undo } = sync;
 
@@ -111,7 +113,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
   const [tidyCounts, setTidyCounts] = useState<TidyCounts | null>(null);
   const [variantChoice, setVariantChoice] = useState<string | null>(() => safeLocalStorage()?.getItem(variantKey(treeId, userId)) ?? null);
 
-  const variant = supportedVariant(variantChoice ?? state?.settings.defaultVariant);
+  const variant = supportedVariant(variantChoice ?? variantOfLocale() ?? state?.settings.defaultVariant);
   const setVariant = useCallback(
     (v: string) => {
       setVariantChoice(v);
@@ -261,7 +263,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
         <span className={`status status-${status}`} role="status" title={pending ? t('tree.status.pending', { n: pending }) : undefined}>
           <span className="status-dot" aria-hidden="true" />
           <span className="status-text">{t(`tree.status.${status}` as MessageKey)}</span>
-          {pending > 0 && <span className="status-pending">{pending}</span>}
+          {pending > 0 && <span className="status-pending">{num(pending)}</span>}
         </span>
         {state && (
           <button type="button" className="icon-button tree-menu-button" aria-label={t('treeMenu.open')} onClick={() => setMenuOpen(true)}>
@@ -275,7 +277,7 @@ export function TreeScreen({ me, treeId, personId }: { me: Me; treeId: string; p
           <button key={x} type="button" className={tab === x ? 'tab tab-on' : 'tab'} aria-current={tab === x ? 'page' : undefined} onClick={() => setTab(x)}>
             <span className="tab-indicator">
               <Icon name={TAB_ICONS[x][tab === x ? 1 : 0]} />
-              {x === 'review' && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
+              {x === 'review' && reviewCount > 0 && <span className="badge">{num(reviewCount)}</span>}
               {x === 'review' && reviewCount === 0 && canTidy && !!tidyCount && <span className="badge badge-dot" aria-hidden="true" />}
             </span>
             {t(`tree.tabs.${x}` as MessageKey)}
@@ -625,6 +627,7 @@ function TreeMenu({
   return (
     <Modal title={t('treeMenu.title')} onClose={onClose}>
       <div className="menu-list">
+        <LanguageButton menu />
         {onAskAdmin && (
           <button type="button" className="menu-item" onClick={onAskAdmin}>
             <Icon name="person" />

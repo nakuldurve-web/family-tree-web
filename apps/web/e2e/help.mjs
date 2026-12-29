@@ -97,7 +97,7 @@ async function main() {
       await d.getByLabel('Surname before marriage').fill('Patil');
     });
     await pa.locator('.panel').getByRole('button', { name: 'Close' }).click();
-    await card(svg, 'Kamala').locator('text.card-nee', { hasText: 'née Patil' }).waitFor();
+    await card(svg, 'Kamala').locator('text.card-nee', { hasText: /^née Kamala (Govind )?Patil$/ }).waitFor();
     await pa.screenshot({ path: join(SHOTS, '00-nee.png') });
     step('the name before marriage is on her card');
     await card(svg, 'Ravi').tap();

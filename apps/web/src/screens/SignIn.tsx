@@ -8,11 +8,12 @@ import {
   type GoogleSignInError,
 } from '@ft/api-contract';
 import { api, ApiError } from '../api/client';
-import { t, type MessageKey } from '../i18n';
+import { localMessage, t, type MessageKey } from '../i18n';
 import { navigate, safeNext } from '../router';
 import { useSession } from '../session';
 import { safeLocalStorage } from '../sync/storage';
 import { WelcomeArt } from '../ui/Brand';
+import { LanguageButton } from '../ui/LanguageButton';
 import { Field, Link } from '../ui/common';
 import { JoinSteps } from '../help/JoinSteps';
 import { errorText } from '../ui/errors';
@@ -124,7 +125,7 @@ export function SignInScreen({ next, signinError, usedInvite }: { next: string; 
     e.preventDefault();
     const parsed = ProfileNameSchema.safeParse(displayName);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? t('common.error'));
+      setError(localMessage(parsed.error.issues[0]?.message ?? t('common.error'), 'validation-failed'));
       return;
     }
     setBusy(true);
@@ -146,6 +147,7 @@ export function SignInScreen({ next, signinError, usedInvite }: { next: string; 
     <main className="auth-page">
       <WelcomeArt className="auth-hero" />
       <div className="auth-card">
+        <LanguageButton />
         <h1 className="brand">{t('app.name')}</h1>
         {step.name === 'email' && (
           <>

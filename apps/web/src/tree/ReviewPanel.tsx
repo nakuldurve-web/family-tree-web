@@ -6,7 +6,7 @@ import { canReview, isAdmin } from '../domain/roles';
 import { summarizeOps } from '../domain/summary';
 import type { TidyCounts, TidySection } from '../domain/tidy';
 import { mailtoHref } from '../domain/profile';
-import { t, type MessageKey } from '../i18n';
+import { dayText, num, t, type MessageKey } from '../i18n';
 
 /** Pending suggestions and claims the viewer can act on (and their own suggestions). */
 export function pendingCounts(state: TreeState, userId: UserId, role: Role | null): number {
@@ -68,7 +68,7 @@ export function ReviewPanel({
             return (
               <div key={m.id} className="card review-card">
                 <p className="muted small">
-                  {m.fromName || t('review.someone')} · {new Date(m.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                  {m.fromName || t('review.someone')} · {dayText(m.createdAt)}
                 </p>
                 {about && (
                   <p>
@@ -173,7 +173,7 @@ export function ReviewPanel({
                     <span className="muted small">{t(`tidy.section.${s}.short` as MessageKey)}</span>
                   </span>
                   <span className="badge tidy-count" aria-label={t('tidy.left', { n })}>
-                    {n}
+                    {num(n)}
                   </span>
                 </button>
               </li>

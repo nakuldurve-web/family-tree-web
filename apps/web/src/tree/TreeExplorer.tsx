@@ -6,9 +6,9 @@
  */
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Id, TreeState } from '@ft/core';
-import { createSearch, VARIANTS, type Calls, type Namer } from '../domain/culture';
+import { createSearch, VARIANTS, variantLabel, type Calls, type Namer } from '../domain/culture';
 import { lifeYears } from '../domain/dates';
-import { t, type MessageKey } from '../i18n';
+import { localeTag, num, t, type MessageKey } from '../i18n';
 import { safeLocalStorage } from '../sync/storage';
 import { Modal } from '../ui/common';
 import { useToast } from '../ui/toast';
@@ -461,7 +461,7 @@ function Stepper({ label, value, onStep }: { label: string; value: number; onSte
         <Icon name="remove" />
       </button>
       <output className="stepper-value" aria-live="polite">
-        {value === Infinity ? t('tree.genAll') : value}
+        {value === Infinity ? t('tree.genAll') : num(value)}
       </output>
       <button type="button" className="icon-button raised" aria-label={`${label}: ${t('tree.more')}`} disabled={value === Infinity} onClick={() => onStep(1)}>
         <Icon name="add" />
@@ -563,7 +563,7 @@ function OptionsSheet({
           <select id={`${id}-lang`} value={variant} onChange={(e) => onVariant(e.target.value)}>
             {VARIANTS.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.label}
+                {variantLabel(v.id)}
               </option>
             ))}
           </select>
@@ -575,7 +575,7 @@ function OptionsSheet({
 
 function NotShownList({ ids, state, namer, onClose, onPick }: { ids: Id[]; state: TreeState; namer: Namer; onClose(): void; onPick(id: Id): void }) {
   const sorted = useMemo(() => {
-    const coll = new Intl.Collator(undefined, { sensitivity: 'base' });
+    const coll = new Intl.Collator(localeTag(), { sensitivity: 'base' });
     return ids.map((pid) => ({ pid, name: namer(pid) })).sort((a, b) => coll.compare(a.name, b.name));
   }, [ids, namer]);
   return (

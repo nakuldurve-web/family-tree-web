@@ -285,7 +285,7 @@ describe('resolveName: record choice', () => {
     const r = resolveName(joshiFamily(), 'asha', MARATHI_RULES, { script: 'Deva' });
     expect(r.script).toBe('Deva');
     // Father's name comes from his own Devanagari record.
-    expect(r.text).toBe('अशा विनायक जोशि');
+    expect(r.text).toBe('आशा विनायक जोशी');
   });
 
   it('keeps a script it cannot convert', () => {
@@ -300,7 +300,7 @@ describe('resolveName: record choice', () => {
     s.names['n-asha-deva'] = name('n-asha-deva', 'asha', parts({ given: 'आशा', surname: 'जोशी' }), { script: 'Deva' });
     delete s.names['n-vinayak-deva'];
     // Latin → Devanagari is a guess: "Vinayak" has no long-vowel marks to recover.
-    expect(resolveName(s, 'asha', MARATHI_RULES, { script: 'Deva' }).text).toBe('आशा विनयक जोशी');
+    expect(resolveName(s, 'asha', MARATHI_RULES, { script: 'Deva' }).text).toBe('आशा विनायक जोशी');
     s.names['n-vinayak-deva'] = name('n-vinayak-deva', 'vinayak', parts({ given: 'विनायक', surname: 'जोशी' }), { script: 'Deva' });
     delete s.names['n-vinayak'];
     expect(resolveName(s, 'asha', MARATHI_RULES).text).toBe('Asha Vinayak Joshi');

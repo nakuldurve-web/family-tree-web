@@ -25,7 +25,7 @@ import { profilePhotoOf } from '../domain/photos';
 import { addEmailOp, contactAudienceOf, emailOnCard, emailsOf, mailtoHref, removeAttributeOp } from '../domain/profile';
 import { canEditOthers, canPropose, isAdmin } from '../domain/roles';
 import { familyOf } from '../domain/siblings';
-import { t, type MessageKey } from '../i18n';
+import { localMessage, t, type MessageKey } from '../i18n';
 import { Field, Modal } from '../ui/common';
 import { Avatar } from '../ui/Avatar';
 import { NoteList, notesOf } from '../ui/NoteList';
@@ -140,7 +140,7 @@ export function PersonPanel(props: Props) {
       if (op) setForm(null);
       return !!op;
     } catch (err) {
-      toast.show(err instanceof BuildError ? err.message : err instanceof Error ? err.message : String(err), { kind: 'error' });
+      toast.show(localMessage(err instanceof Error ? err.message : String(err)), { kind: 'error' });
       return false;
     }
   }

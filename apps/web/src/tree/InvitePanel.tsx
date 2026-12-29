@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { Namer } from '../domain/culture';
 import { membersOf } from '../domain/members';
 import { isAdmin, realPersons } from '../domain/roles';
-import { t, type MessageKey } from '../i18n';
+import { dayText, t, type MessageKey } from '../i18n';
 import { CopyButton, Field } from '../ui/common';
 import { errorText } from '../ui/errors';
 import { useToast } from '../ui/toast';
@@ -17,7 +17,6 @@ export function whatsappLink(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function InvitePanel({
   treeId,
@@ -114,7 +113,7 @@ export function InvitePanel({
       </button>
       {created ? (
         <div className="card stack invite-result">
-          <Field label={t('invite.link')} help={t('invite.linkHelp', { date: fmtDate(created.expiresAt) })} htmlFor={`${id}-link`}>
+          <Field label={t('invite.link')} help={t('invite.linkHelp', { date: dayText(created.expiresAt) })} htmlFor={`${id}-link`}>
             <input id={`${id}-link`} readOnly value={created.url} onFocus={(e) => e.currentTarget.select()} data-testid="invite-link" />
           </Field>
           <div className="row-wrap">
@@ -198,7 +197,7 @@ export function InvitePanel({
                   <strong>{t(`role.${inv.role}` as MessageKey)}</strong>
                   {inv.personId && <span> {t('invite.for', { name: namer(inv.personId) || t('tree.noName') })}</span>}
                   <div className="muted small">
-                    {t('invite.usesOf', { uses: inv.uses, max: inv.maxUses })} · {t('invite.expires', { date: fmtDate(inv.expiresAt) })}
+                    {t('invite.usesOf', { uses: inv.uses, max: inv.maxUses })} · {t('invite.expires', { date: dayText(inv.expiresAt) })}
                   </div>
                 </div>
                 <button type="button" className="button button-secondary small" onClick={() => void revoke(inv)}>

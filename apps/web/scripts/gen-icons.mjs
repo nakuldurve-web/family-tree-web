@@ -36,6 +36,8 @@ export const ICONS = {
   check: 'check',
   chevron: 'chevron_right',
   palette: 'palette',
+  language: 'translate',
+  download: 'download',
   tidy: 'cleaning_services',
   notes: 'sticky_note_2',
   upload: 'upload_file',
